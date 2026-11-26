@@ -362,11 +362,22 @@ export class CreateBedrockProcessor extends WorkerHost {
           const srcKey = await this.sshKey.resolvePrivateKey(srcEnv.server);
           const srcPort = Number(srcEnv.server.ssh_port ?? 22);
           const keyTmp = `/tmp/cb_key_${job.id}`;
-          await executor.pushFile({ remotePath: keyTmp, content: srcKey });
-          await executor.execute(`chmod 600 ${shellQuote(keyTmp)}`);
+          const knownHostsTmp = `/tmp/cb_known_hosts_${job.id}`;
           try {
+            await executor.pushFile({ remotePath: keyTmp, content: srcKey });
+            await executor.execute(`chmod 600 ${shellQuote(keyTmp)}`);
+            const peerTrust = await this.sshKey.preparePeerKnownHosts(
+              executor,
+              {
+                name: srcEnv.server.name,
+                ip_address: srcEnv.server.ip_address,
+                ssh_port: srcEnv.server.ssh_port,
+                host_key_fingerprint: srcEnv.server.host_key_fingerprint ?? null,
+              },
+              knownHostsTmp,
+            );
             const pullResult = await executor.execute(
-              `ssh -o StrictHostKeyChecking=no -p ${srcPort} -i ${shellQuote(keyTmp)} ${shellQuote(srcEnv.server.ssh_user)}@${shellQuote(srcEnv.server.ip_address)} "tar -cz -C ${shellQuote(srcPath)} ." | tar -xz -C ${shellQuote(tgtPath)} --no-same-owner --no-same-permissions --touch --unlink-first --warning=no-timestamp`,
+              `ssh ${peerTrust.sshOptions} -p ${srcPort} -i ${shellQuote(keyTmp)} ${shellQuote(srcEnv.server.ssh_user)}@${shellQuote(srcEnv.server.ip_address)} "tar -cz -C ${shellQuote(srcPath)} ." | tar -xz -C ${shellQuote(tgtPath)} --no-same-owner --no-same-permissions --touch --unlink-first --warning=no-timestamp`,
             );
             if (pullResult.code !== 0) {
               throw new Error(
@@ -374,7 +385,20 @@ export class CreateBedrockProcessor extends WorkerHost {
               );
             }
           } finally {
-            await executor.execute(`rm -f ${shellQuote(keyTmp)}`).catch(() => {});
+            try {
+              const rmRes = await executor.execute(
+                `rm -f ${shellQuote(keyTmp)} ${shellQuote(knownHostsTmp)}`,
+              );
+              if (rmRes.code !== 0) {
+                this.logger.warn(
+                  `Cleanup of temp clone SSH artifacts exited ${rmRes.code}: ${rmRes.stderr}`,
+                );
+              }
+            } catch (cleanupErr) {
+              this.logger.warn(
+                `Failed to clean up temp clone SSH artifacts: ${cleanupErr instanceof Error ? cleanupErr.message : String(cleanupErr)}`,
+              );
+            }
           }
         }
         await job.updateProgress({ value: 70, step: "Files synced" });
