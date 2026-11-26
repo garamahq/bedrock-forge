@@ -405,7 +405,6 @@ export class BackupProcessor extends WorkerHost {
     const execTimeoutOpts = this.getExecTimeoutOptions();
 
     try {
-<<<<<<< HEAD
       const foundEnv = await this.prisma.environment.findUniqueOrThrow({
         where: { id: BigInt(environmentId) },
         include: { server: true, project: true },

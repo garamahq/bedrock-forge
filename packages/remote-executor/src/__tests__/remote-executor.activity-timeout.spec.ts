@@ -1,6 +1,6 @@
 import { EventEmitter } from "events";
 import { PassThrough } from "stream";
-import { SshPoolManager, sshPoolManager } from "../ssh-pool.manager";
+import { buildSshPoolKey, SshPoolManager, sshPoolManager } from "../ssh-pool.manager";
 import { RemoteExecutorService } from "../remote-executor.service";
 import type { Client } from "ssh2";
 
@@ -61,7 +61,7 @@ describe("RemoteExecutorService activity timeout, indeterminate SSH exit, and as
 
   describe("#59 SSH channel close without exit code or terminated by signal", () => {
     it("marks execution indeterminate and non-zero when close emits null/undefined exit code", async () => {
-      const client = await pool.getConnection("127.0.0.1:22", config);
+      const client = await pool.getConnection(buildSshPoolKey(config), config);
       (client as unknown as { exec: jest.Mock }).exec = jest.fn(
         (_cmd: string, cb: (err: null, stream: EventEmitter & { stderr: EventEmitter; destroy: jest.Mock }) => void) => {
           const stream = Object.assign(new EventEmitter(), {
@@ -75,7 +75,7 @@ describe("RemoteExecutorService activity timeout, indeterminate SSH exit, and as
           });
         },
       );
-      pool.releaseConnection("127.0.0.1:22", client);
+      pool.releaseConnection(buildSshPoolKey(config), client);
 
       const res = await executor.execute("php restore.php");
       expect(res.code).not.toBe(0);
@@ -83,7 +83,7 @@ describe("RemoteExecutorService activity timeout, indeterminate SSH exit, and as
     });
 
     it("marks execution indeterminate and non-zero when terminated by signal", async () => {
-      const client = await pool.getConnection("127.0.0.1:22", config);
+      const client = await pool.getConnection(buildSshPoolKey(config), config);
       (client as unknown as { exec: jest.Mock }).exec = jest.fn(
         (_cmd: string, cb: (err: null, stream: EventEmitter & { stderr: EventEmitter; destroy: jest.Mock }) => void) => {
           const stream = Object.assign(new EventEmitter(), {
@@ -96,7 +96,7 @@ describe("RemoteExecutorService activity timeout, indeterminate SSH exit, and as
           });
         },
       );
-      pool.releaseConnection("127.0.0.1:22", client);
+      pool.releaseConnection(buildSshPoolKey(config), client);
 
       const res = await executor.execute("php restore.php");
       expect(res.code).not.toBe(0);
@@ -105,7 +105,7 @@ describe("RemoteExecutorService activity timeout, indeterminate SSH exit, and as
     });
 
     it("returns indeterminate=undefined and code=0 on explicit zero close", async () => {
-      const client = await pool.getConnection("127.0.0.1:22", config);
+      const client = await pool.getConnection(buildSshPoolKey(config), config);
       (client as unknown as { exec: jest.Mock }).exec = jest.fn(
         (_cmd: string, cb: (err: null, stream: EventEmitter & { stderr: EventEmitter }) => void) => {
           const stream = Object.assign(new EventEmitter(), {
@@ -118,7 +118,7 @@ describe("RemoteExecutorService activity timeout, indeterminate SSH exit, and as
           });
         },
       );
-      pool.releaseConnection("127.0.0.1:22", client);
+      pool.releaseConnection(buildSshPoolKey(config), client);
 
       const res = await executor.execute("echo ok");
       expect(res.code).toBe(0);
@@ -131,7 +131,7 @@ describe("RemoteExecutorService activity timeout, indeterminate SSH exit, and as
     it("resets idleTimeoutMs whenever stdout or stderr chunks arrive and succeeds past single idle window", async () => {
       jest.useFakeTimers({ doNotFake: ["nextTick"] });
       let streamRef: EventEmitter & { stderr: EventEmitter; destroy: jest.Mock };
-      const client = await pool.getConnection("127.0.0.1:22", config);
+      const client = await pool.getConnection(buildSshPoolKey(config), config);
       (client as unknown as { exec: jest.Mock }).exec = jest.fn(
         (_cmd: string, cb: (err: null, stream: typeof streamRef) => void) => {
           const stream = Object.assign(new EventEmitter(), {
@@ -142,7 +142,7 @@ describe("RemoteExecutorService activity timeout, indeterminate SSH exit, and as
           cb(null, stream);
         },
       );
-      pool.releaseConnection("127.0.0.1:22", client);
+      pool.releaseConnection(buildSshPoolKey(config), client);
 
       const execPromise = executor.execute("tar -czf out.tar.gz /var/www", {
         idleTimeoutMs: 1_000,
@@ -170,7 +170,7 @@ describe("RemoteExecutorService activity timeout, indeterminate SSH exit, and as
     it("aborts after idleTimeoutMs when no output arrives even if maxTimeoutMs is larger", async () => {
       jest.useFakeTimers({ doNotFake: ["nextTick"] });
       const destroyMock = jest.fn();
-      const client = await pool.getConnection("127.0.0.1:22", config);
+      const client = await pool.getConnection(buildSshPoolKey(config), config);
       (client as unknown as { exec: jest.Mock }).exec = jest.fn(
         (_cmd: string, cb: (err: null, stream: EventEmitter & { stderr: EventEmitter; destroy: jest.Mock }) => void) => {
           const stream = Object.assign(new EventEmitter(), {
@@ -180,7 +180,7 @@ describe("RemoteExecutorService activity timeout, indeterminate SSH exit, and as
           cb(null, stream);
         },
       );
-      pool.releaseConnection("127.0.0.1:22", client);
+      pool.releaseConnection(buildSshPoolKey(config), client);
 
       const execPromise = executor.execute("hung-cmd", {
         idleTimeoutMs: 500,
@@ -199,7 +199,7 @@ describe("RemoteExecutorService activity timeout, indeterminate SSH exit, and as
       jest.useFakeTimers({ doNotFake: ["nextTick"] });
       const destroyMock = jest.fn();
       let streamRef: EventEmitter & { stderr: EventEmitter; destroy: jest.Mock };
-      const client = await pool.getConnection("127.0.0.1:22", config);
+      const client = await pool.getConnection(buildSshPoolKey(config), config);
       (client as unknown as { exec: jest.Mock }).exec = jest.fn(
         (_cmd: string, cb: (err: null, stream: typeof streamRef) => void) => {
           const stream = Object.assign(new EventEmitter(), {
@@ -210,7 +210,7 @@ describe("RemoteExecutorService activity timeout, indeterminate SSH exit, and as
           cb(null, stream);
         },
       );
-      pool.releaseConnection("127.0.0.1:22", client);
+      pool.releaseConnection(buildSshPoolKey(config), client);
 
       const execPromise = executor.execute("chatty-cmd", {
         idleTimeoutMs: 1_000,
@@ -243,11 +243,11 @@ describe("RemoteExecutorService activity timeout, indeterminate SSH exit, and as
         end: jest.fn(),
       };
 
-      const client = await pool.getConnection("127.0.0.1:22", config);
+      const client = await pool.getConnection(buildSshPoolKey(config), config);
       (client as unknown as { sftp: jest.Mock }).sftp = jest.fn((cb: (err: null, sftp: typeof mockSftp) => void) =>
         cb(null, mockSftp),
       );
-      pool.releaseConnection("127.0.0.1:22", client);
+      pool.releaseConnection(buildSshPoolKey(config), client);
 
       const readable = new PassThrough();
       const pushPromise = executor.pushFileFromStream(

@@ -324,12 +324,12 @@ describe("SSH Execution & Pooling Integration", () => {
         createWriteStream: jest.fn().mockReturnValue(mockWriteStream),
         end: jest.fn(),
       };
-      const client = await pool.getConnection("127.0.0.1:22", config);
+      const client = await pool.getConnection(buildSshPoolKey(config), config);
       const mockClientInstance = mockClients.find((c) => c === (client as any))!;
       mockClientInstance.sftp = jest.fn().mockImplementation((cb: (err: any, sftp: any) => void) => {
         cb(null, mockSftp);
       });
-      pool.releaseConnection("127.0.0.1:22", client);
+      pool.releaseConnection(buildSshPoolKey(config), client);
 
       const stream1 = new PassThrough();
       stream1.pipe = jest.fn(() => {
