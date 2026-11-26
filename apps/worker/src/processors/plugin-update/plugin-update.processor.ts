@@ -1,6 +1,5 @@
-import { Processor, WorkerHost } from "@nestjs/bullmq";
-import { Logger } from "@nestjs/common";
-import { InjectQueue } from "@nestjs/bullmq";
+import { Processor, WorkerHost, InjectQueue } from "@nestjs/bullmq";
+import { Logger, Optional } from "@nestjs/common";
 import { Job, Queue } from "bullmq";
 import { join } from "path";
 import { PrismaService } from "../../prisma/prisma.service";
@@ -14,7 +13,7 @@ import {
 } from "@bedrock-forge/shared";
 import { ConfigService } from "@nestjs/config";
 import { shellQuote, pushRemoteScript } from "../../utils/processor-utils";
-import { runPreFlightDbBackup } from "../../utils/preflight-backup";
+import { runPreflightSafetyBackup } from "../../utils/preflight-backup";
 
 @Processor(QUEUES.PLUGIN_UPDATES, { concurrency: 1 })
 export class PluginUpdateProcessor extends WorkerHost {
@@ -30,6 +29,9 @@ export class PluginUpdateProcessor extends WorkerHost {
     private readonly pluginScansQueue: Queue,
     @InjectQueue(QUEUES.NOTIFICATIONS)
     private readonly notificationsQueue: Queue,
+    @Optional()
+    @InjectQueue(QUEUES.BACKUPS)
+    private readonly backupsQueue?: Queue,
   ) {
     super();
   }
@@ -135,12 +137,34 @@ export class PluginUpdateProcessor extends WorkerHost {
             "Google Drive not configured for this environment. Proceeding without backup.",
         });
       } else {
-        await runPreFlightDbBackup({
-          prisma: this.prisma,
-          redisUrl: this.config.get<string>("redis.url")!,
-          environmentId,
-          tracker,
-          logger: this.logger,
+        await tracker.track({
+          step: "Queueing pre-flight backup",
+          level: "info",
+        });
+
+        const transientQueue = this.backupsQueue
+          ? null
+          : new Queue(QUEUES.BACKUPS, {
+              connection: { url: this.config.get<string>("redis.url")! },
+            });
+        const queueToUse = this.backupsQueue ?? transientQueue!;
+        try {
+          await runPreflightSafetyBackup({
+            prisma: this.prisma,
+            backupQueue: queueToUse,
+            environmentId,
+            tracker,
+            logger: this.logger,
+          });
+        } finally {
+          if (transientQueue) {
+            await transientQueue.close().catch(() => undefined);
+          }
+        }
+
+        await tracker.track({
+          step: "Pre-flight backup completed successfully",
+          level: "info",
         });
         await job.updateProgress(5);
       }

@@ -1,6 +1,6 @@
-import { Processor, WorkerHost } from "@nestjs/bullmq";
-import { Logger } from "@nestjs/common";
-import { Job } from "bullmq";
+import { Processor, WorkerHost, InjectQueue } from "@nestjs/bullmq";
+import { Logger, Optional } from "@nestjs/common";
+import { Job, Queue } from "bullmq";
 import { join } from "path";
 import { PrismaService } from "../../prisma/prisma.service";
 import { SshKeyService } from "../../services/ssh-key.service";
@@ -21,7 +21,7 @@ import {
   shellQuote,
   pushRemoteScript,
 } from "../../utils/processor-utils";
-import { runPreFlightDbBackup } from "../../utils/preflight-backup";
+import { runPreflightSafetyBackup } from "../../utils/preflight-backup";
 
 function parsePluginScanOutput(value: unknown): PluginScanOutput {
   const output = PluginScanOutputSchema.safeParse(value);
@@ -118,6 +118,9 @@ export class PluginScanProcessor extends WorkerHost {
     private readonly prisma: PrismaService,
     private readonly config: ConfigService,
     private readonly sshKey: SshKeyService,
+    @Optional()
+    @InjectQueue(QUEUES.BACKUPS)
+    private readonly backupsQueue?: Queue,
   ) {
     super();
   }
@@ -362,12 +365,34 @@ export class PluginScanProcessor extends WorkerHost {
           );
         }
 
-        await runPreFlightDbBackup({
-          prisma: this.prisma,
-          redisUrl: this.config.get<string>("redis.url")!,
-          environmentId,
-          tracker,
-          logger: this.logger,
+        await tracker.track({
+          step: "Queueing pre-flight backup",
+          level: "info",
+        });
+
+        const transientQueue = this.backupsQueue
+          ? null
+          : new Queue(QUEUES.BACKUPS, {
+              connection: { url: this.config.get<string>("redis.url")! },
+            });
+        const queueToUse = this.backupsQueue ?? transientQueue!;
+        try {
+          await runPreflightSafetyBackup({
+            prisma: this.prisma,
+            backupQueue: queueToUse,
+            environmentId,
+            tracker,
+            logger: this.logger,
+          });
+        } finally {
+          if (transientQueue) {
+            await transientQueue.close().catch(() => undefined);
+          }
+        }
+
+        await tracker.track({
+          step: "Pre-flight backup completed successfully",
+          level: "info",
         });
         await job.updateProgress(5);
       }
