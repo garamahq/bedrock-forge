@@ -29,7 +29,9 @@ export function SettingsPage() {
   if (!isAdmin) {
     return (
       <div className="space-y-6 w-full">
-        <h1 className="text-2xl font-bold">Settings</h1>
+        <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight bg-gradient-to-r from-foreground via-foreground/90 to-foreground/75 bg-clip-text text-transparent">
+          Settings
+        </h1>
         <AccountTab />
       </div>
     );
@@ -37,9 +39,11 @@ export function SettingsPage() {
 
   return (
     <div className="space-y-6 w-full">
-      <h1 className="text-2xl font-bold">Settings</h1>
+      <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight bg-gradient-to-r from-foreground via-foreground/90 to-foreground/75 bg-clip-text text-transparent">
+        Settings
+      </h1>
 
-      <div className="max-w-sm space-y-1.5">
+      <div className="md:hidden max-w-sm space-y-1.5">
         <Label
           htmlFor="settings-area"
           className="text-xs font-medium text-muted-foreground"
@@ -72,40 +76,55 @@ export function SettingsPage() {
       </div>
 
       <Tabs value={activeTab} onValueChange={setActiveTab}>
-        <TabsList className="hidden">
-          <TabsTrigger value="account" className="flex items-center gap-1.5">
+        <TabsList className="hidden md:flex flex-wrap items-center gap-1.5 p-1.5 bg-muted/40 rounded-xl border border-border/50 backdrop-blur-sm">
+          <TabsTrigger
+            value="account"
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-all data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-sm data-[state=active]:font-semibold"
+          >
             <Key className="h-3.5 w-3.5" />
-            <span className="hidden sm:inline">Account</span>
+            <span>Account</span>
           </TabsTrigger>
           <TabsTrigger
             value="integrations"
-            className="flex items-center gap-1.5"
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-all data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-sm data-[state=active]:font-semibold"
           >
             <Cloud className="h-3.5 w-3.5" />
-            <span className="hidden sm:inline">Integrations</span>
+            <span>Integrations</span>
           </TabsTrigger>
-          <TabsTrigger value="automation" className="flex items-center gap-1.5">
+          <TabsTrigger
+            value="automation"
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-all data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-sm data-[state=active]:font-semibold"
+          >
             <RefreshCw className="h-3.5 w-3.5" />
-            <span className="hidden sm:inline">Automation</span>
+            <span>Automation</span>
           </TabsTrigger>
-          <TabsTrigger value="plugins" className="flex items-center gap-1.5">
+          <TabsTrigger
+            value="plugins"
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-all data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-sm data-[state=active]:font-semibold"
+          >
             <Puzzle className="h-3.5 w-3.5" />
-            <span className="hidden sm:inline">Plugins</span>
+            <span>Plugins</span>
           </TabsTrigger>
-          <TabsTrigger value="billing" className="flex items-center gap-1.5">
+          <TabsTrigger
+            value="billing"
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-all data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-sm data-[state=active]:font-semibold"
+          >
             <CircleDollarSign className="h-3.5 w-3.5" />
-            <span className="hidden sm:inline">Billing</span>
+            <span>Billing</span>
           </TabsTrigger>
           <TabsTrigger
             value="system-backup"
-            className="flex items-center gap-1.5"
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-all data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-sm data-[state=active]:font-semibold"
           >
             <Database className="h-3.5 w-3.5" />
-            <span className="hidden sm:inline">Backup</span>
+            <span>Backup</span>
           </TabsTrigger>
-          <TabsTrigger value="advanced" className="flex items-center gap-1.5">
+          <TabsTrigger
+            value="advanced"
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-all data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-sm data-[state=active]:font-semibold"
+          >
             <SettingsIcon className="h-3.5 w-3.5" />
-            <span className="hidden sm:inline">Advanced</span>
+            <span>Advanced</span>
           </TabsTrigger>
         </TabsList>
 

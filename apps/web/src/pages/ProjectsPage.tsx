@@ -497,7 +497,9 @@ function ProjectCard({
 
   return (
     <Card
-      className={`group relative cursor-pointer hover:border-primary/50 transition-all duration-200 ${selected ? "border-primary bg-primary/5 ring-1 ring-primary" : ""}`}
+      className={`group relative cursor-pointer hover:border-primary/40 hover:shadow-lg transition-all duration-300 hover:-translate-y-0.5 bg-card/90 backdrop-blur-sm border-border/60 ${
+        selected ? "border-primary bg-primary/5 ring-1 ring-primary shadow-sm" : ""
+      }`}
       onClick={onClick}
     >
       {isAdmin && (
@@ -516,7 +518,7 @@ function ProjectCard({
       <CardHeader className="pb-3 pl-10">
         <div className="flex items-start justify-between gap-2">
           <div className="min-w-0 flex-1">
-            <h3 className="font-semibold text-sm truncate leading-tight">
+            <h3 className="font-semibold text-sm truncate leading-tight group-hover:text-primary transition-colors">
               {project.name}
             </h3>
             <p className="text-xs text-muted-foreground mt-0.5 truncate">
@@ -526,8 +528,17 @@ function ProjectCard({
           <div className="flex items-center gap-1.5 shrink-0">
             <Badge
               variant={STATUS_VARIANT[project.status] ?? "secondary"}
-              className="text-xs"
+              className="text-xs inline-flex items-center gap-1 shadow-xs"
             >
+              <span
+                className={`h-1.5 w-1.5 rounded-full ${
+                  project.status === "active"
+                    ? "bg-emerald-500 animate-pulse"
+                    : project.status === "archived"
+                    ? "bg-slate-400"
+                    : "bg-amber-500"
+                }`}
+              />
               {project.status}
             </Badge>
             <DropdownMenu>

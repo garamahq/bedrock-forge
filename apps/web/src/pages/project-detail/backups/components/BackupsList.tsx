@@ -49,21 +49,29 @@ export function BackupsList({
   }
 
   return (
-    <div className="border rounded-lg overflow-hidden">
+    <div className="border border-border/60 rounded-xl overflow-hidden shadow-xs bg-card/60 backdrop-blur-sm">
       <table className="w-full text-sm">
-        <thead className="border-b bg-muted/40">
+        <thead className="border-b border-border/50 bg-muted/40">
           <tr>
-            <th className="text-left px-4 py-3 font-medium">Type</th>
-            <th className="text-left px-4 py-3 font-medium">Size</th>
-            <th className="text-left px-4 py-3 font-medium">Status</th>
-            <th className="text-left px-4 py-3 font-medium">Created</th>
+            <th className="text-left px-4 py-3 text-xs font-semibold text-muted-foreground uppercase tracking-wider">
+              Type
+            </th>
+            <th className="text-left px-4 py-3 text-xs font-semibold text-muted-foreground uppercase tracking-wider">
+              Size
+            </th>
+            <th className="text-left px-4 py-3 text-xs font-semibold text-muted-foreground uppercase tracking-wider">
+              Status
+            </th>
+            <th className="text-left px-4 py-3 text-xs font-semibold text-muted-foreground uppercase tracking-wider">
+              Created
+            </th>
             <th className="w-36" />
           </tr>
         </thead>
-        <tbody className="divide-y">
+        <tbody className="divide-y divide-border/40">
           {data?.items.map((b) => (
             <Fragment key={b.id}>
-              <tr>
+              <tr className="hover:bg-muted/30 transition-colors">
                 <td className="px-4 py-3">
                   <Badge variant="outline" className="text-xs">
                     {BACKUP_TYPE_LABELS[b.type]}

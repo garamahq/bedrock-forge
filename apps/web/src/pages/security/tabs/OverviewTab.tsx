@@ -20,55 +20,55 @@ export function OverviewTab({ data }: { data: OverviewData }) {
   return (
     <div className="space-y-6">
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        <Card className="lg:col-span-1 overflow-hidden">
-          <CardContent className="p-6 flex flex-col items-center justify-center min-h-[240px] bg-gradient-to-br from-card to-accent/10">
+        <Card className="lg:col-span-1 overflow-hidden border-border/60 shadow-xs bg-card/90 backdrop-blur-sm">
+          <CardContent className="p-6 flex flex-col items-center justify-center min-h-[240px] bg-gradient-to-br from-card via-card/90 to-primary/5">
             <SecurityScoreGauge score={totals.global_score ?? 0} size={240} />
           </CardContent>
         </Card>
 
         <div className="lg:col-span-2 grid grid-cols-2 gap-4">
-          <Card className="bg-card/50">
+          <Card className="border-border/60 bg-card/80 shadow-xs backdrop-blur-sm hover:border-border transition-all">
             <CardContent className="p-6">
-              <p className="text-sm font-medium text-muted-foreground">
+              <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
                 Servers Scanned
               </p>
               <div className="flex items-baseline gap-2 mt-2">
-                <p className="text-3xl font-bold tracking-tight">
+                <p className="text-3xl font-extrabold tracking-tight">
                   {totals.servers_scanned}
                 </p>
-                <p className="text-xs text-muted-foreground">Total infra</p>
+                <p className="text-xs text-muted-foreground font-medium">Total infra</p>
               </div>
             </CardContent>
           </Card>
-          <Card className="bg-card/50">
+          <Card className="border-border/60 bg-card/80 shadow-xs backdrop-blur-sm hover:border-border transition-all">
             <CardContent className="p-6">
-              <p className="text-sm font-medium text-muted-foreground">
+              <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
                 Websites Scanned
               </p>
               <div className="flex items-baseline gap-2 mt-2">
-                <p className="text-3xl font-bold tracking-tight">
+                <p className="text-3xl font-extrabold tracking-tight">
                   {totals.environments_scanned}
                 </p>
-                <p className="text-xs text-muted-foreground">WP Envs</p>
+                <p className="text-xs text-muted-foreground font-medium">WP Envs</p>
               </div>
             </CardContent>
           </Card>
-          <Card className="border-destructive/20 bg-destructive/5">
+          <Card className="border-destructive/30 bg-destructive/5 shadow-xs hover:border-destructive/50 transition-all">
             <CardContent className="p-6">
-              <p className="text-sm font-medium text-destructive">
+              <p className="text-xs font-semibold uppercase tracking-wider text-destructive">
                 Critical Threats
               </p>
-              <p className="text-3xl font-bold mt-2 text-destructive tracking-tight">
+              <p className="text-3xl font-extrabold mt-2 text-destructive tracking-tight">
                 {totals.critical}
               </p>
             </CardContent>
           </Card>
-          <Card className="border-warning/20 bg-warning/5">
+          <Card className="border-warning/30 bg-warning/5 shadow-xs hover:border-warning/50 transition-all">
             <CardContent className="p-6">
-              <p className="text-sm font-medium text-warning">
+              <p className="text-xs font-semibold uppercase tracking-wider text-warning">
                 High Risk Findings
               </p>
-              <p className="text-3xl font-bold mt-2 text-warning tracking-tight">
+              <p className="text-3xl font-extrabold mt-2 text-warning tracking-tight">
                 {totals.high}
               </p>
             </CardContent>

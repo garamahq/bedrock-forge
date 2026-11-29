@@ -151,8 +151,9 @@ function ProjectHeader({
         return (
           <Badge
             variant="success"
-            className="font-semibold shadow-sm text-xs px-2.5 py-1 capitalize"
+            className="font-semibold shadow-sm text-xs px-2.5 py-1 capitalize inline-flex items-center gap-1.5 border-emerald-500/20 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
           >
+            <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />
             Active
           </Badge>
         );
@@ -160,8 +161,9 @@ function ProjectHeader({
         return (
           <Badge
             variant="warning"
-            className="font-semibold shadow-sm text-xs px-2.5 py-1 capitalize"
+            className="font-semibold shadow-sm text-xs px-2.5 py-1 capitalize inline-flex items-center gap-1.5 border-amber-500/20 bg-amber-500/10 text-amber-600 dark:text-amber-400"
           >
+            <span className="h-1.5 w-1.5 rounded-full bg-amber-500" />
             Inactive
           </Badge>
         );
@@ -191,36 +193,36 @@ function ProjectHeader({
       <Button
         variant="ghost"
         size="sm"
-        className="-ml-1 text-muted-foreground hover:text-foreground transition-colors"
+        className="-ml-1 text-muted-foreground hover:text-foreground transition-colors hover:bg-muted/60"
         onClick={() => navigate("/projects")}
       >
         <ArrowLeft className="h-4 w-4 mr-1.5" />
         All Projects
       </Button>
 
-      <div className="flex flex-wrap items-start gap-4 justify-between border-b pb-4">
+      <div className="flex flex-wrap items-start gap-4 justify-between border-b border-border/50 pb-5">
         <div>
           <div className="flex items-center gap-3 flex-wrap">
-            <h1 className="text-2xl sm:text-3xl lg:text-4xl font-extrabold tracking-tight bg-gradient-to-r from-foreground to-foreground/75 bg-clip-text text-transparent break-words">
+            <h1 className="text-2xl sm:text-3xl lg:text-4xl font-extrabold tracking-tight bg-gradient-to-r from-foreground via-foreground/90 to-foreground/70 bg-clip-text text-transparent break-words">
               {project.name}
             </h1>
             {getStatusBadge(project.status)}
           </div>
-          <div className="flex items-center gap-1.5 text-muted-foreground hover:text-foreground transition-colors text-sm mt-2">
-            <div className="flex items-center justify-center h-5 w-5 rounded-full bg-muted/80 text-muted-foreground">
+          <div className="flex items-center gap-2 text-muted-foreground hover:text-foreground transition-colors text-sm mt-2.5">
+            <div className="flex items-center justify-center h-5 w-5 rounded-full bg-primary/10 text-primary border border-primary/20">
               <User2 className="h-3 w-3" />
             </div>
-            <span className="font-medium">{project.client.name}</span>
+            <span className="font-medium text-foreground/90">{project.client.name}</span>
           </div>
         </div>
-        <div className="flex gap-2">
+        <div className="flex items-center gap-2.5">
           <Button
             variant="outline"
             size="sm"
-            className="shadow-sm hover:bg-accent/50 transition-colors"
+            className="shadow-sm hover:bg-accent/60 transition-all duration-200 border-border/60 hover:border-border"
             onClick={onEdit}
           >
-            <Pencil className="h-4 w-4 mr-1.5" />
+            <Pencil className="h-3.5 w-3.5 mr-1.5 text-muted-foreground" />
             Edit Project Details
           </Button>
 
@@ -231,7 +233,7 @@ function ProjectHeader({
               className="shadow-sm bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white border-0 transition-all duration-200 hover:shadow-md"
               onClick={onRestore}
             >
-              <RotateCcw className="h-4 w-4 mr-1.5" />
+              <RotateCcw className="h-3.5 w-3.5 mr-1.5" />
               Restore Archive
             </Button>
           ) : (
@@ -241,7 +243,7 @@ function ProjectHeader({
               className="shadow-sm text-destructive hover:text-destructive border-destructive/20 hover:border-destructive/40 hover:bg-destructive/5 transition-colors"
               onClick={onArchive}
             >
-              <Archive className="h-4 w-4 mr-1.5" />
+              <Archive className="h-3.5 w-3.5 mr-1.5" />
               Archive Project
             </Button>
           )}
@@ -893,7 +895,7 @@ export function ProjectDetailPage() {
             });
           }}
         >
-          <div className="mb-4 max-w-sm space-y-1.5">
+          <div className="md:hidden mb-4 max-w-sm space-y-1.5">
             <Label
               htmlFor="project-area"
               className="text-xs font-medium text-muted-foreground"
@@ -935,92 +937,92 @@ export function ProjectDetailPage() {
               </optgroup>
             </select>
           </div>
-          <TabsList aria-label="Project pages" className="hidden">
+          <TabsList aria-label="Project pages" className="hidden md:flex flex-wrap items-center gap-1.5 p-1.5 bg-muted/40 rounded-xl border border-border/50 backdrop-blur-sm">
             <TabsTrigger
               value="environments"
-              className="gap-1.5 px-3.5 py-2 rounded-lg text-xs md:text-sm font-medium transition-all data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-sm shrink-0"
+              className="gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-all data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-sm data-[state=active]:font-semibold shrink-0"
             >
               <Globe className="h-3.5 w-3.5 opacity-70" />
               Environments
               {environments.length > 0 && (
-                <span className="ml-1 text-xs opacity-60 bg-muted px-1.5 py-0.5 rounded-full font-semibold border border-border/30">
+                <span className="ml-1 text-[11px] opacity-80 bg-muted-foreground/10 px-1.5 py-0.5 rounded-full font-semibold border border-border/30">
                   {environments.length}
                 </span>
               )}
             </TabsTrigger>
             <TabsTrigger
               value="deploy"
-              className="gap-1.5 px-3.5 py-2 rounded-lg text-xs md:text-sm font-medium transition-all data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-sm shrink-0"
+              className="gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-all data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-sm data-[state=active]:font-semibold shrink-0"
             >
               <GitBranch className="h-3.5 w-3.5 opacity-70" />
               Git & Deploy
             </TabsTrigger>
             <TabsTrigger
               value="backups"
-              className="gap-1.5 px-3.5 py-2 rounded-lg text-xs md:text-sm font-medium transition-all data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-sm shrink-0"
+              className="gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-all data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-sm data-[state=active]:font-semibold shrink-0"
             >
               <History className="h-3.5 w-3.5 opacity-70" />
               Backups
             </TabsTrigger>
             <TabsTrigger
               value="plugins"
-              className="gap-1.5 px-3.5 py-2 rounded-lg text-xs md:text-sm font-medium transition-all data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-sm shrink-0"
+              className="gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-all data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-sm data-[state=active]:font-semibold shrink-0"
             >
               <Puzzle className="h-3.5 w-3.5 opacity-70" />
               Plugins
             </TabsTrigger>
             <TabsTrigger
               value="sync"
-              className="gap-1.5 px-3.5 py-2 rounded-lg text-xs md:text-sm font-medium transition-all data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-sm shrink-0"
+              className="gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-all data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-sm data-[state=active]:font-semibold shrink-0"
             >
               <RefreshCw className="h-3.5 w-3.5 opacity-70" />
               Sync
             </TabsTrigger>
             <TabsTrigger
               value="tools"
-              className="gap-1.5 px-3.5 py-2 rounded-lg text-xs md:text-sm font-medium transition-all data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-sm shrink-0"
+              className="gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-all data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-sm data-[state=active]:font-semibold shrink-0"
             >
               <Wrench className="h-3.5 w-3.5 opacity-70" />
               Tools
             </TabsTrigger>
             <TabsTrigger
               value="drift"
-              className="gap-1.5 px-3.5 py-2 rounded-lg text-xs md:text-sm font-medium transition-all data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-sm shrink-0"
+              className="gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-all data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-sm data-[state=active]:font-semibold shrink-0"
             >
               <GitCompare className="h-3.5 w-3.5 opacity-70" />
               Drift
             </TabsTrigger>
             <TabsTrigger
               value="themes"
-              className="gap-1.5 px-3.5 py-2 rounded-lg text-xs md:text-sm font-medium transition-all data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-sm shrink-0"
+              className="gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-all data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-sm data-[state=active]:font-semibold shrink-0"
             >
               <Palette className="h-3.5 w-3.5 opacity-70" />
               Themes
             </TabsTrigger>
             <TabsTrigger
               value="files-config"
-              className="gap-1.5 px-3.5 py-2 rounded-lg text-xs md:text-sm font-medium transition-all data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-sm shrink-0"
+              className="gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-all data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-sm data-[state=active]:font-semibold shrink-0"
             >
               <FileCog className="h-3.5 w-3.5 opacity-70" />
               Files & Config
             </TabsTrigger>
             <TabsTrigger
               value="wp-core"
-              className="gap-1.5 px-3.5 py-2 rounded-lg text-xs md:text-sm font-medium transition-all data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-sm shrink-0"
+              className="gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-all data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-sm data-[state=active]:font-semibold shrink-0"
             >
               <Cpu className="h-3.5 w-3.5 opacity-70" />
               WP Core
             </TabsTrigger>
             <TabsTrigger
               value="security"
-              className="gap-1.5 px-3.5 py-2 rounded-lg text-xs md:text-sm font-medium transition-all data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-sm shrink-0"
+              className="gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-all data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-sm data-[state=active]:font-semibold shrink-0"
             >
               <Shield className="h-3.5 w-3.5 opacity-70" />
               Security
             </TabsTrigger>
             <TabsTrigger
               value="activity"
-              className="gap-1.5 px-3.5 py-2 rounded-lg text-xs md:text-sm font-medium transition-all data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-sm shrink-0"
+              className="gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-all data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-sm data-[state=active]:font-semibold shrink-0"
             >
               <ListChecks className="h-3.5 w-3.5 opacity-70" />
               History

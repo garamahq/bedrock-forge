@@ -182,10 +182,12 @@ function StatCard({
   subtext?: string;
 }) {
   return (
-    <div className="bg-card border rounded-lg p-4 space-y-2">
-      <div className="flex items-center justify-between text-muted-foreground text-xs font-medium uppercase tracking-wide">
-        <span className="flex items-center gap-1.5">
-          <Icon className="h-3.5 w-3.5" />
+    <div className="bg-card/90 border border-border/60 rounded-xl p-4.5 space-y-2.5 shadow-xs hover:border-border transition-all duration-200 backdrop-blur-sm">
+      <div className="flex items-center justify-between text-muted-foreground text-xs font-semibold uppercase tracking-wider">
+        <span className="flex items-center gap-2">
+          <div className="p-1.5 rounded-lg bg-primary/10 text-primary border border-primary/20">
+            <Icon className="h-3.5 w-3.5" />
+          </div>
           {label}
         </span>
         {percent !== undefined && (
@@ -197,34 +199,34 @@ function StatCard({
                   ? "warning"
                   : "secondary"
             }
-            className="text-[10px] h-4 px-1.5"
+            className="text-[11px] h-5 px-2 font-mono font-semibold"
           >
             {percent}%
           </Badge>
         )}
       </div>
-      <div className="flex items-end gap-1">
-        <span className="text-2xl font-bold tabular-nums">{value}</span>
+      <div className="flex items-end gap-1.5 pt-1">
+        <span className="text-2xl font-extrabold tracking-tight tabular-nums">{value}</span>
         {unit && (
-          <span className="text-xs text-muted-foreground mb-0.5">{unit}</span>
+          <span className="text-xs text-muted-foreground mb-1 font-medium">{unit}</span>
         )}
       </div>
       {percent !== undefined && (
-        <div className="w-full bg-muted rounded-full h-1.5 overflow-hidden">
+        <div className="w-full bg-muted/60 rounded-full h-2 overflow-hidden">
           <div
-            className={`h-1.5 rounded-full transition-all duration-500 ${
+            className={`h-2 rounded-full transition-all duration-500 ${
               percent > 90
-                ? "bg-destructive"
+                ? "bg-gradient-to-r from-red-500 to-rose-600"
                 : percent > 75
-                  ? "bg-amber-500"
-                  : "bg-primary"
+                  ? "bg-gradient-to-r from-amber-500 to-orange-500"
+                  : "bg-gradient-to-r from-primary to-indigo-500"
             }`}
             style={{ width: `${Math.min(percent, 100)}%` }}
           />
         </div>
       )}
       {subtext && (
-        <p className="text-[11px] text-muted-foreground truncate">{subtext}</p>
+        <p className="text-[11px] text-muted-foreground/80 truncate font-medium">{subtext}</p>
       )}
     </div>
   );

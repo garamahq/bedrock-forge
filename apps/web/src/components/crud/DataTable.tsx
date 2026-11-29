@@ -154,13 +154,13 @@ export function DataTable<T>({
   }, [data, onSelectionChange, rowKey, selectedIds]);
 
   return (
-    <div className="bg-card border rounded-lg overflow-hidden shadow-sm">
+    <div className="bg-card/90 border border-border/60 rounded-xl overflow-hidden shadow-xs backdrop-blur-sm">
       {tableId && (
-        <div className="flex justify-end px-4 py-2 border-b bg-muted/20">
+        <div className="flex justify-end px-4 py-2 border-b border-border/40 bg-muted/20">
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <Button variant="outline" size="sm" className="h-8 text-xs">
-                <SlidersHorizontal className="h-3.5 w-3.5 mr-2" />
+              <Button variant="outline" size="sm" className="h-8 text-xs border-border/60 hover:bg-muted/60">
+                <SlidersHorizontal className="h-3.5 w-3.5 mr-2 text-muted-foreground" />
                 View
               </Button>
             </DropdownMenuTrigger>
@@ -186,7 +186,7 @@ export function DataTable<T>({
       )}
       <div className="overflow-x-auto" aria-busy={isLoading} aria-live="polite">
         <table className="w-full text-sm">
-          <thead className="border-b bg-muted/40">
+          <thead className="border-b border-border/50 bg-muted/40">
             <tr>
               {onSelectionChange && (
                 <th className="w-10 px-4 py-3">
@@ -201,7 +201,7 @@ export function DataTable<T>({
               {visibleColumns.map((col, i) => (
                 <th
                   key={i}
-                  className={`px-4 py-3 text-left font-medium text-muted-foreground ${col.headerClassName ?? ""}`}
+                  className={`px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-muted-foreground ${col.headerClassName ?? ""}`}
                 >
                   {col.header}
                 </th>
@@ -209,14 +209,14 @@ export function DataTable<T>({
               {renderActions && (
                 <th
                   scope="col"
-                  className="w-10 text-left px-4 py-3 font-medium"
+                  className="w-10 text-left px-4 py-3 text-xs font-semibold uppercase tracking-wider text-muted-foreground"
                 >
                   {actionsHeader ?? ""}
                 </th>
               )}
             </tr>
           </thead>
-          <tbody className="divide-y">
+          <tbody className="divide-y divide-border/40">
             {isLoading
               ? Array.from({ length: skeletonRows }).map((_, ri) => (
                   <tr key={ri}>
@@ -233,7 +233,7 @@ export function DataTable<T>({
                   return (
                     <React.Fragment key={key}>
                       <tr
-                        className={`hover:bg-muted/20 transition-colors ${onRowClick ? "cursor-pointer" : ""} ${isSelected ? "bg-muted/40" : ""}`}
+                        className={`hover:bg-muted/30 transition-colors duration-150 ${onRowClick ? "cursor-pointer" : ""} ${isSelected ? "bg-muted/50" : ""}`}
                         onClick={onRowClick ? () => onRowClick(row) : undefined}
                       >
                         {onSelectionChange && (

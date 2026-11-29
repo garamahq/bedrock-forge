@@ -274,7 +274,9 @@ export function ProblemsPage() {
   return (
     <div className="space-y-6 max-w-5xl">
       <div>
-        <h1 className="text-2xl font-bold">Work Queue</h1>
+        <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight bg-gradient-to-r from-foreground via-foreground/90 to-foreground/75 bg-clip-text text-transparent">
+          Work Queue
+        </h1>
         <p className="text-muted-foreground text-sm mt-1">
           Open operational issues and security work, with links to their source
           records.
@@ -434,14 +436,14 @@ export function ProblemsPage() {
         </div>
       ) : (
         <>
-          <div className="border rounded-lg divide-y overflow-hidden">
+          <div className="border border-border/60 rounded-xl divide-y divide-border/40 overflow-hidden shadow-xs bg-card/90 backdrop-blur-sm">
             {paged.map((item) => {
               const cfg = SEVERITY_CONFIG[item.severity];
               const SeverityIcon = cfg.icon;
               return (
                 <div
                   key={item.id}
-                  className={`flex items-start gap-4 px-4 py-3 bg-card ${cfg.rowClass}`}
+                  className={`flex items-start gap-4 px-4 py-3 bg-card hover:bg-muted/30 transition-colors ${cfg.rowClass}`}
                 >
                   <SeverityIcon
                     className={`h-4 w-4 shrink-0 mt-0.5 ${cfg.iconClass}`}

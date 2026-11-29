@@ -454,11 +454,18 @@ export function ActivityPage() {
     <div className="space-y-6">
       {/* Header */}
       <div className="flex flex-col gap-4">
-        <div className="flex flex-wrap items-center gap-2">
-          <ClipboardList className="h-5 w-5 text-muted-foreground" />
-          <h1 className="text-xl font-semibold">Activity Log</h1>
+        <div className="flex flex-wrap items-center gap-2.5">
+          <div className="p-2 rounded-xl bg-primary/10 text-primary border border-primary/20">
+            <ClipboardList className="h-5 w-5" />
+          </div>
+          <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight bg-gradient-to-r from-foreground via-foreground/90 to-foreground/75 bg-clip-text text-transparent">
+            Activity Log
+          </h1>
           {data && (
-            <span className="text-sm text-muted-foreground" aria-live="polite">
+            <span
+              className="text-xs font-semibold text-muted-foreground bg-muted/60 px-2.5 py-1 rounded-full border border-border/40"
+              aria-live="polite"
+            >
               {data.total} {data.total === 1 ? "job" : "jobs"}
               {searchFilter ||
               jobIdFilter ||
@@ -585,32 +592,32 @@ export function ActivityPage() {
       )}
 
       {/* Table */}
-      <div className="border rounded-lg overflow-x-auto">
+      <div className="border border-border/60 rounded-xl overflow-x-auto shadow-xs bg-card/90 backdrop-blur-sm">
         <table className="w-full text-sm">
-          <thead className="bg-muted/50">
+          <thead className="border-b border-border/50 bg-muted/40">
             <tr>
-              <th className="text-left py-2.5 pl-4 pr-2 text-xs font-medium text-muted-foreground whitespace-nowrap">
+              <th className="text-left py-3 pl-4 pr-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground whitespace-nowrap">
                 Status
               </th>
-              <th className="text-left py-2.5 px-2 text-xs font-medium text-muted-foreground whitespace-nowrap">
+              <th className="text-left py-3 px-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground whitespace-nowrap">
                 Queue
               </th>
-              <th className="text-left py-2.5 px-2 text-xs font-medium text-muted-foreground">
+              <th className="text-left py-3 px-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
                 Environment / Project
               </th>
-              <th className="text-left py-2.5 px-2 text-xs font-medium text-muted-foreground whitespace-nowrap">
+              <th className="text-left py-3 px-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground whitespace-nowrap">
                 Client
               </th>
-              <th className="text-left py-2.5 px-2 text-xs font-medium text-muted-foreground whitespace-nowrap">
+              <th className="text-left py-3 px-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground whitespace-nowrap">
                 Started
               </th>
-              <th className="text-left py-2.5 px-2 text-xs font-medium text-muted-foreground whitespace-nowrap">
+              <th className="text-left py-3 px-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground whitespace-nowrap">
                 Duration
               </th>
-              <th className="text-left py-2.5 px-2 text-xs font-medium text-muted-foreground">
+              <th className="text-left py-3 px-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
                 Details
               </th>
-              <th className="py-2.5 pr-4 pl-2" />
+              <th className="py-3 pr-4 pl-2" />
             </tr>
           </thead>
 

@@ -271,12 +271,16 @@ export function ReportsPage() {
     <div className="space-y-6 p-6 max-w-5xl mx-auto">
       {/* Header */}
       <div className="flex items-center gap-3">
-        <FileBarChart className="h-6 w-6 text-primary" />
-        <h1 className="text-2xl font-bold tracking-tight">Reports</h1>
+        <div className="p-2 rounded-xl bg-primary/10 text-primary border border-primary/20">
+          <FileBarChart className="h-6 w-6" />
+        </div>
+        <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight bg-gradient-to-r from-foreground via-foreground/90 to-foreground/75 bg-clip-text text-transparent">
+          Reports
+        </h1>
       </div>
 
       {/* ── Generate Report Card ───────────────────────────────────────── */}
-      <div className="border rounded-lg p-5 bg-card space-y-4">
+      <div className="border border-border/60 rounded-xl p-5 bg-card/90 space-y-4 shadow-xs backdrop-blur-sm">
         <h2 className="font-semibold text-base">Generate Report</h2>
         <p className="text-sm text-muted-foreground">
           Generate a PDF backup and monitor status report and send it

@@ -156,23 +156,29 @@ export function PushPanel({
       {/* Scope selector */}
       <div className="space-y-1.5">
         <label className="text-sm font-medium">What to sync</label>
-        <div className="grid grid-cols-3 gap-2">
+        <div className="grid grid-cols-3 gap-2.5">
           {SCOPE_OPTIONS.map(({ value, label, icon: Icon, desc }) => (
             <button
               key={value}
               type="button"
               onClick={() => setScope(value as Scope)}
-              className={`rounded-lg border p-3 text-left transition-colors space-y-0.5 ${
+              className={`rounded-xl border p-3.5 text-left transition-all duration-200 space-y-1 ${
                 scope === value
-                  ? "border-primary bg-primary/5"
-                  : "hover:border-muted-foreground/40"
+                  ? "border-primary/80 bg-primary/10 shadow-xs ring-1 ring-primary/30"
+                  : "border-border/60 hover:border-border hover:bg-muted/40"
               }`}
             >
-              <div className="flex items-center gap-1.5 text-sm font-medium">
-                <Icon className="h-3.5 w-3.5" />
+              <div className="flex items-center gap-2 text-sm font-semibold">
+                <Icon
+                  className={`h-4 w-4 ${
+                    scope === value ? "text-primary" : "text-muted-foreground"
+                  }`}
+                />
                 {label}
               </div>
-              <p className="text-xs text-muted-foreground">{desc}</p>
+              <p className="text-xs text-muted-foreground leading-relaxed">
+                {desc}
+              </p>
             </button>
           ))}
         </div>

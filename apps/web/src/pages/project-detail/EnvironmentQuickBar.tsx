@@ -147,7 +147,7 @@ export function EnvironmentQuickBar({
 
   return (
     <TooltipProvider delayDuration={200}>
-      <div className="w-full rounded-xl border border-border/50 bg-card/60 backdrop-blur-md p-3 sm:p-4 shadow-sm space-y-3">
+      <div className="w-full rounded-xl border border-border/60 bg-card/80 backdrop-blur-md p-3.5 sm:p-4 shadow-xs space-y-3">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 flex-wrap">
           {/* Left: Environment Switcher + Info */}
           <div className="flex items-center gap-2 flex-wrap w-full sm:w-auto">
@@ -158,7 +158,7 @@ export function EnvironmentQuickBar({
               value={String(currentEnv.id)}
               onValueChange={(val) => onSelectEnv(Number(val))}
             >
-              <SelectTrigger className="h-8 w-full sm:w-48 md:w-52 text-xs font-medium bg-background border-border/60">
+              <SelectTrigger className="h-8 w-full sm:w-48 md:w-52 text-xs font-medium bg-background border-border/60 hover:border-border transition-colors">
                 <SelectValue placeholder="Select environment" />
               </SelectTrigger>
               <SelectContent>
@@ -182,7 +182,7 @@ export function EnvironmentQuickBar({
                   ? "warning"
                   : "secondary"
               }
-              className="text-[11px] capitalize px-2 py-0.5"
+              className="text-[11px] capitalize px-2 py-0.5 shadow-xs"
             >
               {currentEnv.type}
             </Badge>
@@ -191,7 +191,7 @@ export function EnvironmentQuickBar({
             {currentEnv.git_branch && (
               <Badge
                 variant="outline"
-                className="text-[11px] font-mono gap-1 text-muted-foreground border-border/60"
+                className="text-[11px] font-mono gap-1 text-muted-foreground border-border/60 bg-muted/30"
               >
                 <GitBranch className="h-3 w-3 text-primary/70" />
                 <span className="truncate max-w-[90px] sm:max-w-[140px]">{currentEnv.git_branch}</span>
@@ -205,7 +205,7 @@ export function EnvironmentQuickBar({
 
             {/* Maintenance Mode Live Status */}
             {isMaintActive && (
-              <Badge variant="warning" className="text-[11px] gap-1 animate-pulse">
+              <Badge variant="warning" className="text-[11px] gap-1 animate-pulse shadow-xs">
                 <Lock className="h-3 w-3" />
                 <span className="hidden xs:inline">Maintenance </span>Mode On
               </Badge>
@@ -219,7 +219,7 @@ export function EnvironmentQuickBar({
               <Button
                 variant="outline"
                 size="sm"
-                className="h-8 text-xs gap-1 px-2 sm:px-2.5"
+                className="h-8 text-xs gap-1.5 px-2.5 sm:px-3 hover:bg-accent/60 border-border/60 hover:border-border transition-all shadow-xs"
                 asChild
               >
                 <a href={currentEnv.url} target="_blank" rel="noopener noreferrer">
@@ -235,7 +235,7 @@ export function EnvironmentQuickBar({
               <Button
                 variant="outline"
                 size="sm"
-                className="h-8 text-xs gap-1 px-2 sm:px-2.5"
+                className="h-8 text-xs gap-1.5 px-2.5 sm:px-3 hover:bg-accent/60 border-border/60 hover:border-border transition-all shadow-xs"
                 asChild
               >
                 <a href={wpAdminUrl} target="_blank" rel="noopener noreferrer">
@@ -252,7 +252,7 @@ export function EnvironmentQuickBar({
                 <Button
                   variant="outline"
                   size="sm"
-                  className="h-8 text-xs gap-1 px-2 sm:px-2.5 hover:border-primary/50"
+                  className="h-8 text-xs gap-1.5 px-2.5 sm:px-3 hover:border-primary/50 hover:bg-primary/5 transition-all shadow-xs"
                   onClick={() => flushCacheMutation.mutate()}
                   disabled={flushCacheMutation.isPending}
                 >
@@ -275,8 +275,8 @@ export function EnvironmentQuickBar({
                 <Button
                   variant={isMaintActive ? "default" : "outline"}
                   size="sm"
-                  className={`h-8 text-xs gap-1 px-2 sm:px-2.5 ${
-                    isMaintActive ? "bg-amber-600 hover:bg-amber-700 text-white" : ""
+                  className={`h-8 text-xs gap-1.5 px-2.5 sm:px-3 transition-all shadow-xs ${
+                    isMaintActive ? "bg-amber-600 hover:bg-amber-700 text-white border-transparent" : "border-border/60 hover:border-border hover:bg-accent/60"
                   }`}
                   onClick={() => toggleMaintMutation.mutate(!isMaintActive)}
                   disabled={toggleMaintMutation.isPending || isMaintFetching}

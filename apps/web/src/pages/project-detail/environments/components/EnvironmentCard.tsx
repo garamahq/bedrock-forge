@@ -120,9 +120,9 @@ export function EnvironmentCard({
   }
 
   return (
-    <Card className="flex flex-col">
+    <Card className="flex flex-col border-border/60 hover:border-border transition-all duration-200 shadow-xs hover:shadow-md bg-card/90 backdrop-blur-sm">
       {isProvisioning && (
-        <div className="px-4 py-2 bg-blue-50 dark:bg-blue-950/40 border-b flex items-center gap-2 text-sm text-blue-700 dark:text-blue-300 rounded-t-lg">
+        <div className="px-4 py-2 bg-blue-50 dark:bg-blue-950/40 border-b border-blue-200/50 dark:border-blue-800/50 flex items-center gap-2 text-sm text-blue-700 dark:text-blue-300 rounded-t-lg">
           <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" />
           <span className="flex-1">
             {job.status === "queued"
@@ -132,7 +132,7 @@ export function EnvironmentCard({
         </div>
       )}
       {isProvisionFailed && (
-        <div className="px-4 py-2 bg-red-50 dark:bg-red-950/40 border-b flex items-start gap-2 text-sm text-red-700 dark:text-red-300 rounded-t-lg">
+        <div className="px-4 py-2 bg-red-50 dark:bg-red-950/40 border-b border-red-200/50 dark:border-red-800/50 flex items-start gap-2 text-sm text-red-700 dark:text-red-300 rounded-t-lg">
           <AlertTriangle className="h-3.5 w-3.5 shrink-0 mt-0.5" />
           <span className="flex-1 line-clamp-2">
             Environment job failed
@@ -146,13 +146,29 @@ export function EnvironmentCard({
       <CardHeader className="pb-3">
         <div className="flex items-start justify-between gap-2">
           <div className="flex items-center gap-2 flex-wrap">
-            <Badge variant="outline" className="text-xs font-mono capitalize">
+            <Badge
+              variant={
+                env.type === "production"
+                  ? "destructive"
+                  : env.type === "staging"
+                    ? "warning"
+                    : "outline"
+              }
+              className="text-xs font-mono capitalize"
+            >
               {env.type}
             </Badge>
             <Badge
               variant={SERVER_STATUS_VARIANT[env.server.status] ?? "secondary"}
-              className="text-xs"
+              className="text-xs inline-flex items-center gap-1"
             >
+              <span
+                className={`h-1.5 w-1.5 rounded-full ${
+                  env.server.status === "online"
+                    ? "bg-emerald-500"
+                    : "bg-muted-foreground"
+                }`}
+              />
               {env.server.status}
             </Badge>
           </div>
@@ -160,7 +176,7 @@ export function EnvironmentCard({
             <Button
               variant="ghost"
               size="icon"
-              className="h-7 w-7"
+              className="h-7 w-7 text-muted-foreground hover:text-foreground"
               onClick={() => onEdit(env)}
               title="Edit environment"
             >
@@ -169,7 +185,7 @@ export function EnvironmentCard({
             <Button
               variant="ghost"
               size="icon"
-              className="h-7 w-7 text-destructive hover:text-destructive"
+              className="h-7 w-7 text-muted-foreground hover:text-destructive"
               onClick={() => onDelete(env)}
               title="Delete environment"
             >
@@ -279,34 +295,34 @@ export function EnvironmentCard({
           </div>
         )}
 
-        <div className="flex items-center gap-1.5 pt-2 mt-auto border-t">
+        <div className="flex items-center gap-2 pt-3 mt-auto border-t border-border/40">
           <Button
-            variant="secondary"
+            variant="outline"
             size="sm"
-            className="flex-1 text-xs h-7"
+            className="flex-1 text-xs h-8 hover:bg-muted/80 shadow-xs"
             disabled={backupMutation.isPending}
             onClick={triggerBackup}
             title="Create a full backup of this environment"
           >
             {backupMutation.isPending ? (
-              <Loader2 className="h-3 w-3 mr-1 animate-spin" />
+              <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" />
             ) : (
-              <HardDrive className="h-3 w-3 mr-1" />
+              <HardDrive className="h-3.5 w-3.5 mr-1.5 text-muted-foreground" />
             )}
             Backup
           </Button>
           <Button
-            variant="secondary"
+            variant="outline"
             size="sm"
-            className="flex-1 text-xs h-7"
+            className="flex-1 text-xs h-8 hover:bg-muted/80 shadow-xs"
             disabled={pluginScanMutation.isPending}
             onClick={triggerScan}
             title="Scan WordPress plugins"
           >
             {pluginScanMutation.isPending ? (
-              <Loader2 className="h-3 w-3 mr-1 animate-spin" />
+              <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" />
             ) : (
-              <ScanLine className="h-3 w-3 mr-1" />
+              <ScanLine className="h-3.5 w-3.5 mr-1.5 text-muted-foreground" />
             )}
             Scan
           </Button>
