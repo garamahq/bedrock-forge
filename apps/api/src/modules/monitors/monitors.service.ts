@@ -1,4 +1,9 @@
-import { Injectable, NotFoundException, Logger } from "@nestjs/common";
+import {
+  Injectable,
+  NotFoundException,
+  ConflictException,
+  Logger,
+} from "@nestjs/common";
 import { InjectQueue } from "@nestjs/bullmq";
 import { Queue } from "bullmq";
 import { MonitorsRepository } from "./monitors.repository";
@@ -33,6 +38,15 @@ export class MonitorsService {
   }
 
   async create(dto: CreateMonitorDto) {
+    const existing = await this.repo.findByEnvironmentId(
+      BigInt(dto.environment_id),
+    );
+    if (existing) {
+      throw new ConflictException(
+        `A monitor already exists for environment ${dto.environment_id}`,
+      );
+    }
+
     const monitor = await this.repo.create({
       environment_id: BigInt(dto.environment_id),
       interval_seconds: dto.interval_seconds,

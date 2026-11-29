@@ -34,6 +34,7 @@ export type BackupRestorePayload = z.infer<typeof BackupRestorePayloadSchema>;
 
 export const BackupDeleteFilePayloadSchema = z.object({
   filePath: z.string().min(1),
+  backupId: z.number().int().positive().optional(),
 });
 export type BackupDeleteFilePayload = z.infer<
   typeof BackupDeleteFilePayloadSchema
@@ -112,21 +113,31 @@ export type PluginScheduledUpdatePayload = z.infer<
   typeof PluginScheduledUpdatePayloadSchema
 >;
 
-export const SyncClonePayloadSchema = z.object({
-  sourceEnvironmentId: z.number().int().positive(),
-  targetEnvironmentId: z.number().int().positive(),
-  jobExecutionId: z.number().int().positive(),
-  skipSafetyBackup: z.boolean().default(false).optional(),
-});
+export const SyncClonePayloadSchema = z
+  .object({
+    sourceEnvironmentId: z.number().int().positive(),
+    targetEnvironmentId: z.number().int().positive(),
+    jobExecutionId: z.number().int().positive(),
+    skipSafetyBackup: z.boolean().default(false).optional(),
+  })
+  .refine((d) => d.sourceEnvironmentId !== d.targetEnvironmentId, {
+    message: "Source and target environments must be different",
+    path: ["targetEnvironmentId"],
+  });
 export type SyncClonePayload = z.infer<typeof SyncClonePayloadSchema>;
 
-export const SyncPushPayloadSchema = z.object({
-  sourceEnvironmentId: z.number().int().positive(),
-  targetEnvironmentId: z.number().int().positive(),
-  scope: z.enum(["database", "files", "both"]),
-  jobExecutionId: z.number().int().positive(),
-  skipSafetyBackup: z.boolean().default(false).optional(),
-});
+export const SyncPushPayloadSchema = z
+  .object({
+    sourceEnvironmentId: z.number().int().positive(),
+    targetEnvironmentId: z.number().int().positive(),
+    scope: z.enum(["database", "files", "both"]),
+    jobExecutionId: z.number().int().positive(),
+    skipSafetyBackup: z.boolean().default(false).optional(),
+  })
+  .refine((d) => d.sourceEnvironmentId !== d.targetEnvironmentId, {
+    message: "Source and target environments must be different",
+    path: ["targetEnvironmentId"],
+  });
 export type SyncPushPayload = z.infer<typeof SyncPushPayloadSchema>;
 
 export const MonitorCheckPayloadSchema = z.object({
@@ -175,6 +186,17 @@ export const DomainWhoisPayloadSchema = z.object({
 });
 export type DomainWhoisPayload = z.infer<typeof DomainWhoisPayloadSchema>;
 
+export const SAFE_DB_HOST_RE = /^[a-zA-Z0-9._:\-\[\]\/]+$/;
+
+export function isValidDbHost(host: string): boolean {
+  const trimmed = host.trim();
+  return (
+    trimmed.length > 0 &&
+    trimmed.length <= 255 &&
+    SAFE_DB_HOST_RE.test(trimmed)
+  );
+}
+
 // Workers fetch project/server/rootPath from Prisma using the environmentId.
 export const CreateBedrockPayloadSchema = z.object({
   environmentId: z.number().int().positive(),
@@ -186,7 +208,7 @@ export const CreateBedrockPayloadSchema = z.object({
       dbName: z.string(),
       dbUser: z.string(),
       dbPassword: z.string().optional(),
-      dbHost: z.string().default("localhost"),
+      dbHost: z.string().trim().min(1).max(255).default("localhost"),
       phpVersion: z.string().default("8.3"),
       adminEmail: z.string().optional(),
     })

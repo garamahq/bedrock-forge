@@ -1,5 +1,9 @@
 import { Test } from "@nestjs/testing";
-import { NotFoundException, BadRequestException } from "@nestjs/common";
+import {
+  NotFoundException,
+  BadRequestException,
+  ConflictException,
+} from "@nestjs/common";
 import { getQueueToken } from "@nestjs/bullmq";
 import { BackupsService } from "./backups.service";
 import { BackupsRepository } from "./backups.repository";
@@ -16,10 +20,14 @@ function makeRepo() {
     updateStatus: jest.fn(),
     delete: jest.fn(),
     createJobExecution: jest.fn(),
+    createJobExecutionIfIdle: jest.fn(),
     createJobExecutionAndBackup: jest.fn(),
+    createJobExecutionAndBackupIfIdle: jest.fn(),
     findJobExecutionById: jest.fn(),
     updateJobExecution: jest.fn(),
     cancelJobExecutionIfActive: jest.fn(),
+    markCancellationRequestedIfActive: jest.fn(),
+    cancelQueuedJobExecution: jest.fn(),
     findJobExecutionLog: jest.fn(),
     hasActiveJob: jest.fn(),
   };
@@ -28,6 +36,7 @@ function makeRepo() {
 function makeQueue() {
   return {
     add: jest.fn(),
+    getJob: jest.fn().mockResolvedValue(null),
     client: Promise.resolve({ set: jest.fn() }),
   };
 }
@@ -45,7 +54,7 @@ function makeBackup(
     environment_id: BigInt(1),
     type: "full",
     status: "completed",
-    file_path: "backups/site_prod_2026.tar.gz",
+    file_path: "gdrive:gdrive-folder-abc/site_prod_2026.tar.gz",
     size_bytes: BigInt(1024),
     created_at: new Date(),
     ...overrides,
@@ -128,18 +137,18 @@ describe("BackupsService", () => {
       expect(repo.createJobExecutionAndBackup).not.toHaveBeenCalled();
     });
 
-    it("throws BadRequestException when there is already an active job for the environment", async () => {
+    it("throws ConflictException when there is already an active job for the environment", async () => {
       repo.findEnvironment.mockResolvedValue(makeEnv());
-      repo.hasActiveJob.mockResolvedValue(true);
+      repo.createJobExecutionAndBackupIfIdle.mockResolvedValue(null);
       await expect(
         svc.enqueueCreate({ environmentId: 1, type: "full" }),
-      ).rejects.toThrow(BadRequestException);
-      expect(repo.createJobExecutionAndBackup).not.toHaveBeenCalled();
+      ).rejects.toThrow(ConflictException);
+      expect(queue.add).not.toHaveBeenCalled();
     });
 
     it("creates job execution, backup row, and enqueues job on success", async () => {
       repo.findEnvironment.mockResolvedValue(makeEnv());
-      repo.createJobExecutionAndBackup.mockResolvedValue({
+      repo.createJobExecutionAndBackupIfIdle.mockResolvedValue({
         exec: { id: BigInt(55) },
         backup: { id: BigInt(20) },
       });
@@ -150,7 +159,7 @@ describe("BackupsService", () => {
         type: "db_only",
       });
 
-      expect(repo.createJobExecutionAndBackup).toHaveBeenCalledWith(
+      expect(repo.createJobExecutionAndBackupIfIdle).toHaveBeenCalledWith(
         expect.objectContaining({
           queue_name: QUEUES.BACKUPS,
           job_type: JOB_TYPES.BACKUP_CREATE,
@@ -172,6 +181,37 @@ describe("BackupsService", () => {
         bullJobId: "bull-uuid-123",
         backupId: 20,
       });
+    });
+
+    it("reconciles orphaned queued execution with missing BullMQ job instead of blocking new backup (#43)", async () => {
+      repo.findEnvironment.mockResolvedValue(makeEnv());
+      (repo as any).findActiveJobExecutions = jest.fn().mockResolvedValue([
+        {
+          id: BigInt(999),
+          queue_name: QUEUES.BACKUPS,
+          bull_job_id: "missing-redis-job",
+          status: "queued",
+          created_at: new Date(Date.now() - 60_000),
+        },
+      ]);
+      (repo as any).reconcileMissingJobExecution = jest.fn().mockResolvedValue(undefined);
+      (queue as any).getJob = jest.fn().mockResolvedValue(null);
+      repo.createJobExecutionAndBackupIfIdle.mockResolvedValue({
+        exec: { id: BigInt(56) },
+        backup: { id: BigInt(21) },
+      });
+      queue.add.mockResolvedValue({ id: "fresh-bull-id" });
+
+      const result = await svc.enqueueCreate({
+        environmentId: 1,
+        type: "db_only",
+      });
+
+      expect((repo as any).reconcileMissingJobExecution).toHaveBeenCalledWith(
+        BigInt(999),
+        expect.stringContaining("no longer exists"),
+      );
+      expect(result.backupId).toBe(21);
     });
   });
 
@@ -215,13 +255,13 @@ describe("BackupsService", () => {
       expect(queue.add).not.toHaveBeenCalled();
     });
 
-    it("throws BadRequestException when target environment has an active job", async () => {
+    it("throws ConflictException when target environment has an active job", async () => {
       const backup = makeBackup({ id: BigInt(10), environment_id: BigInt(3) });
       repo.findById.mockResolvedValue(backup);
-      repo.hasActiveJob.mockResolvedValue(true);
+      repo.createJobExecutionIfIdle.mockResolvedValue(null);
 
       await expect(svc.enqueueRestore({ backupId: 10 })).rejects.toThrow(
-        BadRequestException,
+        ConflictException,
       );
       expect(queue.add).not.toHaveBeenCalled();
     });
@@ -229,12 +269,12 @@ describe("BackupsService", () => {
     it("creates job execution and enqueues restore job", async () => {
       const backup = makeBackup({ id: BigInt(10), environment_id: BigInt(3) });
       repo.findById.mockResolvedValue(backup);
-      repo.createJobExecution.mockResolvedValue({ id: BigInt(66) });
+      repo.createJobExecutionIfIdle.mockResolvedValue({ id: BigInt(66) });
       queue.add.mockResolvedValue({ id: "bull-restore-456" });
 
       const result = await svc.enqueueRestore({ backupId: 10 });
 
-      expect(repo.createJobExecution).toHaveBeenCalledWith(
+      expect(repo.createJobExecutionIfIdle).toHaveBeenCalledWith(
         expect.objectContaining({
           queue_name: QUEUES.BACKUPS,
           job_type: JOB_TYPES.BACKUP_RESTORE,
@@ -256,20 +296,24 @@ describe("BackupsService", () => {
   // ── remove ───────────────────────────────────────────────────────────────
 
   describe("remove", () => {
-    it("enqueues GDrive file deletion when backup has file_path", async () => {
+    it("marks backup as deleting and enqueues GDrive file deletion when backup has file_path", async () => {
       const backup = makeBackup({ file_path: "backups/mysite.tar.gz" });
       repo.findById.mockResolvedValue(backup);
-      repo.delete.mockResolvedValue(backup);
+      repo.updateStatus.mockResolvedValue({ ...backup, status: "deleting" });
       queue.add.mockResolvedValue({ id: "del-job" });
 
       await svc.remove(10);
 
+      expect(repo.updateStatus).toHaveBeenCalledWith(BigInt(10), {
+        status: "deleting",
+        error_message: null,
+      });
       expect(queue.add).toHaveBeenCalledWith(
         JOB_TYPES.BACKUP_DELETE_FILE,
-        { filePath: "backups/mysite.tar.gz" },
+        { filePath: "backups/mysite.tar.gz", backupId: 10 },
         expect.any(Object),
       );
-      expect(repo.delete).toHaveBeenCalledWith(BigInt(10));
+      expect(repo.delete).not.toHaveBeenCalled();
     });
 
     it("does not enqueue GDrive deletion when backup has no file_path", async () => {
@@ -288,6 +332,30 @@ describe("BackupsService", () => {
       await expect(svc.remove(404)).rejects.toThrow(NotFoundException);
       expect(repo.delete).not.toHaveBeenCalled();
     });
+
+    it("refuses to delete a pending or running backup or one with an active execution (#49)", async () => {
+      repo.findById.mockResolvedValueOnce(
+        makeBackup({ status: "running", file_path: null }),
+      );
+      await expect(svc.remove(10)).rejects.toThrow(BadRequestException);
+      expect(queue.add).not.toHaveBeenCalled();
+      expect(repo.delete).not.toHaveBeenCalled();
+
+      repo.findById.mockResolvedValueOnce({
+        ...makeBackup({ status: "pending", file_path: null }),
+        jobExecution: { id: BigInt(9), status: "queued" },
+      });
+      await expect(svc.remove(10)).rejects.toThrow(BadRequestException);
+      expect(repo.delete).not.toHaveBeenCalled();
+
+      // Atomic race fallback when markDeletingIfTerminal sees status flipped in DB
+      (repo as any).markDeletingIfTerminal = jest.fn().mockResolvedValue(0);
+      repo.findById.mockResolvedValueOnce(
+        makeBackup({ status: "completed", file_path: "gdrive:f/x.tar.gz" }),
+      );
+      await expect(svc.remove(10)).rejects.toThrow(BadRequestException);
+      expect(queue.add).not.toHaveBeenCalled();
+    });
   });
 
   // ── cancelJobExecution ───────────────────────────────────────────────────
@@ -300,9 +368,11 @@ describe("BackupsService", () => {
       );
     });
 
-    it("throws BadRequestException when execution is not active", async () => {
+    it("throws BadRequestException when execution is not active or queued", async () => {
       repo.findJobExecutionById.mockResolvedValue({
         id: BigInt(1),
+        queue_name: QUEUES.BACKUPS,
+        job_type: JOB_TYPES.BACKUP_CREATE,
         status: "completed",
         bull_job_id: "some-id",
       });
@@ -311,27 +381,33 @@ describe("BackupsService", () => {
       );
     });
 
-    it("sets Redis cancellation key and marks execution as failed", async () => {
+    it("sets Redis cancellation key and marks cancellation requested while staying active", async () => {
       const redisSet = jest.fn().mockResolvedValue("OK");
       (queue as any).client = Promise.resolve({ set: redisSet });
 
       repo.findJobExecutionById.mockResolvedValue({
         id: BigInt(1),
+        queue_name: QUEUES.BACKUPS,
+        job_type: JOB_TYPES.BACKUP_CREATE,
         status: "active",
         bull_job_id: "some-bull-id",
       });
-      repo.cancelJobExecutionIfActive.mockResolvedValue(true);
+      repo.markCancellationRequestedIfActive.mockResolvedValue(true);
 
       const result = await svc.cancelJobExecution(1);
 
       expect(redisSet).toHaveBeenCalledWith("forge:cancel:some-bull-id", "1", {
         EX: 3600,
       });
-      expect(repo.cancelJobExecutionIfActive).toHaveBeenCalledWith(
+      expect(repo.markCancellationRequestedIfActive).toHaveBeenCalledWith(
         BigInt(1),
-        "Cancelled by user",
+        "Cancellation requested by user",
       );
-      expect(result).toEqual({ cancelled: true });
+      expect(result).toEqual({
+        cancelled: true,
+        terminated: false,
+        status: "cancellation_requested",
+      });
     });
   });
 

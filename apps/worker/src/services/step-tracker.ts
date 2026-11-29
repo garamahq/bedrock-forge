@@ -156,6 +156,25 @@ export class StepTracker {
     });
   }
 
+  /**
+   * Track a mandatory remote command and throw with stderr/exit context on failure.
+   */
+  async trackRequiredCommand(
+    step: string,
+    command: string,
+    result: ExecuteResult,
+    durationMs: number = 0,
+    errorPrefix?: string,
+  ): Promise<void> {
+    await this.trackCommand(step, command, result, durationMs);
+    if (result.code !== 0) {
+      const detail = result.stderr?.trim() || result.stdout?.trim() || "Unknown error";
+      throw new Error(
+        `${errorPrefix ?? step} (exit ${result.code}): ${detail}`,
+      );
+    }
+  }
+
   /** Update BullMQ progress and persist the same percentage for the API/UI. */
   async updateProgress(
     progress: number | { value: number; step?: string },
@@ -190,15 +209,19 @@ export class StepTracker {
 
   /**
    * Complete helper: marks the JobExecution status as completed, sets completed_at, updates progress, and writes execution log.
+   *
+   * Uses updateMany with a status guard so a concurrent cancellation or failure
+   * that has already set a terminal status is never overwritten.
    */
   async complete(data?: {
     progress?: number;
     executionLog?: Prisma.InputJsonValue;
   }): Promise<void> {
-    await this.prisma.jobExecution.update({
-      where: { id: this.jobExecutionId },
+    await this.prisma.jobExecution.updateMany({
+      where: { id: this.jobExecutionId, status: { in: ["queued", "active"] } },
       data: {
         status: "completed",
+        last_error: null,
         completed_at: new Date(),
         progress: data?.progress ?? 100,
         execution_log:
@@ -211,6 +234,9 @@ export class StepTracker {
 
   /**
    * Fail helper: marks the JobExecution status as failed, updates last_error and completed_at, and logs the error.
+   *
+   * Uses updateMany with a status guard so a concurrent completion that has
+   * already set a terminal status is never overwritten.
    */
   async fail(err: unknown, stepLabel?: string): Promise<void> {
     const msg = err instanceof Error ? err.message : String(err);
@@ -223,8 +249,8 @@ export class StepTracker {
       detail: msg,
     }).catch(() => {});
     await this.prisma.jobExecution
-      .update({
-        where: { id: this.jobExecutionId },
+      .updateMany({
+        where: { id: this.jobExecutionId, status: { in: ["queued", "active"] } },
         data: { status: "failed", last_error: msg, completed_at: new Date() },
       })
       .catch(() => {});

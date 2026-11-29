@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import { Link, useSearchParams } from "react-router-dom";
 import { api } from "@/lib/api-client";
+import { triggerAuthenticatedBackupDownload } from "@/lib/download";
 import { useAuthStore } from "@/store/auth.store";
 import { useWebSocketEvent, useSubscribeEnvironment } from "@/lib/websocket";
 import { WS_EVENTS } from "@bedrock-forge/shared";
@@ -34,6 +35,7 @@ import {
 } from "@/components/ui/dialog";
 import { AlertDialog } from "@/components/ui/alert-dialog";
 import { Pagination } from "@/components/crud";
+import { resolveGdriveFolderUrl } from "@/lib/backup-links";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -56,6 +58,7 @@ interface Backup {
   id: number;
   type: string;
   status: string;
+  file_path?: string | null;
   size_bytes: number | null;
   error_message: string | null;
   created_at: string;
@@ -79,6 +82,15 @@ function fmt(bytes: number | null) {
   if (!bytes) return "—";
   if (bytes > 1073741824) return `${(bytes / 1073741824).toFixed(1)} GB`;
   return `${(bytes / 1048576).toFixed(1)} MB`;
+}
+
+function isBackupInProgress(b: Backup): boolean {
+  return (
+    b.status === "pending" ||
+    b.status === "running" ||
+    b.jobExecution?.status === "queued" ||
+    b.jobExecution?.status === "active"
+  );
 }
 
 const BACKUP_TYPES = [
@@ -328,11 +340,22 @@ export function BackupsPage() {
   const totalPages = backupsData ? Math.ceil(backupsData.total / 10) : 1;
   const [expandedLogId, setExpandedLogId] = useState<number | null>(null);
 
+  const deletableBackupIds = useMemo(
+    () =>
+      (backupsData?.items ?? [])
+        .filter((b) => !isBackupInProgress(b))
+        .map((b) => b.id),
+    [backupsData?.items],
+  );
+
   const toggleSelectAll = () => {
-    if (selectedIds.length === (backupsData?.items.length ?? 0)) {
+    if (
+      deletableBackupIds.length > 0 &&
+      selectedIds.length === deletableBackupIds.length
+    ) {
       setSelectedIds([]);
     } else {
-      setSelectedIds(backupsData?.items.map((b) => b.id) ?? []);
+      setSelectedIds(deletableBackupIds);
     }
   };
 
@@ -550,9 +573,10 @@ export function BackupsPage() {
                     <th className="w-10 px-4 py-3">
                       <Checkbox
                         checked={
-                          selectedIds.length > 0 &&
-                          selectedIds.length === backupsData?.items.length
+                          deletableBackupIds.length > 0 &&
+                          selectedIds.length === deletableBackupIds.length
                         }
+                        disabled={deletableBackupIds.length === 0}
                         onCheckedChange={toggleSelectAll}
                       />
                     </th>
@@ -583,6 +607,7 @@ export function BackupsPage() {
                           <td className="px-4 py-3">
                             <Checkbox
                               checked={selectedIds.includes(b.id)}
+                              disabled={isBackupInProgress(b)}
                               onCheckedChange={() => toggleSelect(b.id)}
                             />
                           </td>
@@ -656,35 +681,51 @@ export function BackupsPage() {
                                     size="icon"
                                     className="h-7 w-7 text-muted-foreground hover:text-foreground"
                                     title="Download backup"
-                                    onClick={() =>
-                                      window.open(
+                                    onClick={() => {
+                                      void triggerAuthenticatedBackupDownload(
+                                        `/backups/${b.id}/download-ticket`,
                                         `/api/backups/${b.id}/download`,
-                                        "_blank",
-                                      )
-                                    }
+                                      ).catch((err) => {
+                                        toast({
+                                          title: "Download failed",
+                                          description:
+                                            err instanceof Error
+                                              ? err.message
+                                              : "Could not start backup download",
+                                          variant: "destructive",
+                                        });
+                                      });
+                                    }}
                                   >
                                     <Download className="h-3.5 w-3.5" />
                                   </Button>
-                                  {selectedEnv?.google_drive_folder_id && (
-                                    <Button
-                                      variant="ghost"
-                                      size="icon"
-                                      className="h-7 w-7 text-muted-foreground hover:text-primary"
-                                      title="Open Drive"
-                                      onClick={() =>
-                                        window.open(
-                                          `https://drive.google.com/drive/folders/${selectedEnv.google_drive_folder_id}`,
-                                          "_blank",
-                                          "noopener",
-                                        )
-                                      }
-                                    >
-                                      <ExternalLink className="h-3.5 w-3.5" />
-                                    </Button>
-                                  )}
+                                  {(() => {
+                                    const driveUrl = resolveGdriveFolderUrl(
+                                      b.file_path,
+                                      selectedEnv?.google_drive_folder_id,
+                                    );
+                                    if (!driveUrl) return null;
+                                    return (
+                                      <Button
+                                        variant="ghost"
+                                        size="icon"
+                                        className="h-7 w-7 text-muted-foreground hover:text-primary"
+                                        title="Open Drive"
+                                        onClick={() =>
+                                          window.open(
+                                            driveUrl,
+                                            "_blank",
+                                            "noopener",
+                                          )
+                                        }
+                                      >
+                                        <ExternalLink className="h-3.5 w-3.5" />
+                                      </Button>
+                                    );
+                                  })()}
                                 </>
                               )}
-                              {isAdmin && (
+                              {isAdmin && !isBackupInProgress(b) && (
                                 <Button
                                   variant="ghost"
                                   size="icon"

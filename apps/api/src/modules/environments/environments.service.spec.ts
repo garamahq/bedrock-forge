@@ -655,6 +655,76 @@ describe("EnvironmentsService", () => {
       ).rejects.toThrow("Invalid deploy webhook token or signature");
     });
 
+    it("triggerDeployWebhook skips tag pushes (#93)", async () => {
+      repo.findById.mockResolvedValue(mockEnvWithGit);
+      const deploySpy = jest.spyOn(svc, "deployGit");
+
+      const res = await svc.triggerDeployWebhook(1, {
+        token: "secret-token-123456",
+        event: "push",
+        body: {
+          ref: "refs/tags/v1.0.0",
+          after: "deadbeef00112233445566778899001122334455",
+        },
+      });
+
+      expect(res).toMatchObject({ status: "skipped" });
+      expect(deploySpy).not.toHaveBeenCalled();
+      expect(repo.createJobExecution).not.toHaveBeenCalled();
+    });
+
+    it("triggerDeployWebhook skips branch-deletion push events (#93)", async () => {
+      repo.findById.mockResolvedValue(mockEnvWithGit);
+      const deploySpy = jest.spyOn(svc, "deployGit");
+
+      const resDeleted = await svc.triggerDeployWebhook(1, {
+        token: "secret-token-123456",
+        event: "push",
+        body: {
+          ref: "refs/heads/main",
+          deleted: true,
+          after: "0000000000000000000000000000000000000000",
+        },
+      });
+      expect(resDeleted).toMatchObject({ status: "skipped" });
+
+      const resZeroAfter = await svc.triggerDeployWebhook(1, {
+        token: "secret-token-123456",
+        event: "push",
+        body: {
+          ref: "refs/heads/main",
+          after: "0000000000000000000000000000000000000000",
+        },
+      });
+      expect(resZeroAfter).toMatchObject({ status: "skipped" });
+      expect(deploySpy).not.toHaveBeenCalled();
+    });
+
+    it("triggerDeployWebhook skips non-push GitHub events such as delete/create (#93)", async () => {
+      repo.findById.mockResolvedValue(mockEnvWithGit);
+      const deploySpy = jest.spyOn(svc, "deployGit");
+
+      const res = await svc.triggerDeployWebhook(1, {
+        token: "secret-token-123456",
+        event: "delete",
+        body: { ref: "feature/old", ref_type: "branch" },
+      });
+
+      expect(res).toMatchObject({ status: "skipped" });
+      expect(deploySpy).not.toHaveBeenCalled();
+    });
+
+    it("triggerDeployWebhook still allows manual token-only triggers without x-github-event (#93)", async () => {
+      repo.findById.mockResolvedValue(mockEnvWithGit);
+
+      const res = await svc.triggerDeployWebhook(1, {
+        token: "secret-token-123456",
+        body: {},
+      });
+
+      expect(res).toHaveProperty("jobExecutionId");
+    });
+
     it("getServerDeployKey returns existing server public SSH key", async () => {
       repo.findById.mockResolvedValue(mockEnvWithGit);
       serversService.getServerSshConfig.mockResolvedValue({
@@ -687,9 +757,12 @@ describe("EnvironmentsService", () => {
   describe("createFull credential hygiene (#108)", () => {
     it("stores encrypted DB credentials and omits dbPassword from JobExecution log and queue payload", async () => {
       const env = makeEnv({ id: BigInt(42) });
-      repo.createEnvironment.mockResolvedValue(env);
-      repo.upsertDbCredentials.mockResolvedValue({});
-      repo.createJobExecution.mockResolvedValue({ id: BigInt(99) });
+      (repo as any).createProvisioningRecords = jest
+        .fn()
+        .mockImplementation(async (input: { bullJobId: string }) => ({
+          environment: env,
+          jobExecution: { id: BigInt(99), bull_job_id: input.bullJobId },
+        }));
       const projectsQueue = (svc as unknown as { projectsQueue: { add: jest.Mock } }).projectsQueue;
 
       const syntheticPass = "syntHetic-Db-Pass-98765!";
@@ -703,14 +776,18 @@ describe("EnvironmentsService", () => {
         db_host: "localhost",
       } as any);
 
-      expect(repo.upsertDbCredentials).toHaveBeenCalledWith(BigInt(42), {
-        dbName: "wp_sec",
-        dbUser: "u_sec",
-        dbPassword: syntheticPass,
-        dbHost: "localhost",
-      });
+      expect((repo as any).createProvisioningRecords).toHaveBeenCalledWith(
+        expect.objectContaining({
+          dbCredentials: {
+            dbName: "wp_sec",
+            dbUser: "u_sec",
+            dbPassword: syntheticPass,
+            dbHost: "localhost",
+          },
+        }),
+      );
 
-      const execCall = repo.createJobExecution.mock.calls[0][0];
+      const execCall = (repo as any).createProvisioningRecords.mock.calls[0][0];
       const serializedPayload = JSON.stringify(execCall.payload);
       expect(serializedPayload).not.toContain(syntheticPass);
       expect(serializedPayload).not.toContain("dbPassword");
@@ -718,6 +795,67 @@ describe("EnvironmentsService", () => {
       const queueCall = projectsQueue.add.mock.calls[0][1];
       expect(JSON.stringify(queueCall)).not.toContain(syntheticPass);
       expect(JSON.stringify(queueCall)).not.toContain("dbPassword");
+    });
+  });
+
+  describe("createFull enqueue failure and job-ID linking (#109)", () => {
+    it("pre-allocates bull_job_id UUID and marks JobExecution failed when queue.add throws", async () => {
+      const env = makeEnv({ id: BigInt(42) });
+      (repo as any).createProvisioningRecords = jest
+        .fn()
+        .mockImplementation(async (input: { bullJobId: string }) => ({
+          environment: env,
+          jobExecution: { id: BigInt(99), bull_job_id: input.bullJobId },
+        }));
+      const projectsQueue = (
+        svc as unknown as { projectsQueue: { add: jest.Mock } }
+      ).projectsQueue;
+      projectsQueue.add.mockRejectedValueOnce(new Error("Redis connection lost"));
+
+      await expect(
+        svc.createFull(10, {
+          server_id: 5,
+          domain: "envfail.example.test",
+          admin_email: "admin@example.test",
+        } as any),
+      ).rejects.toThrow("Redis connection lost");
+
+      expect((repo as any).createProvisioningRecords).toHaveBeenCalledWith(
+        expect.objectContaining({
+          bullJobId: expect.stringMatching(/^[0-9a-f-]{36}$/i),
+        }),
+      );
+      expect(repo.updateJobExecution).toHaveBeenCalledWith(
+        BigInt(99),
+        expect.objectContaining({
+          status: "failed",
+          last_error: expect.stringContaining("Redis connection lost"),
+        }),
+      );
+    });
+
+    it("keeps pre-allocated bull_job_id valid when post-enqueue bull_job_id update rejects", async () => {
+      const env = makeEnv({ id: BigInt(42) });
+      (repo as any).createProvisioningRecords = jest
+        .fn()
+        .mockImplementation(async (input: { bullJobId: string }) => ({
+          environment: env,
+          jobExecution: { id: BigInt(99), bull_job_id: input.bullJobId },
+        }));
+      const projectsQueue = (
+        svc as unknown as { projectsQueue: { add: jest.Mock } }
+      ).projectsQueue;
+      projectsQueue.add.mockResolvedValueOnce({ id: "override-id" });
+      repo.updateJobExecution.mockRejectedValueOnce(new Error("DB busy"));
+
+      const result = await svc.createFull(10, {
+        server_id: 5,
+        domain: "envlinkfail.example.test",
+        admin_email: "admin@example.test",
+      } as any);
+
+      expect(result.jobExecutionId).toBe(99);
+      expect(repo.updateJobExecution).toHaveBeenCalledTimes(1);
     });
   });
 });

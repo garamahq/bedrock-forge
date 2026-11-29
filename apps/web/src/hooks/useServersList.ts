@@ -21,7 +21,7 @@ export function useServersList(
     queryKey: ["servers-list"],
     queryFn: () =>
       api
-        .get<{ items: ServerListItem[] }>("/servers?limit=200")
+        .get<{ items: ServerListItem[] }>("/servers?limit=100")
         .then((r) => r.items),
     staleTime: 60_000,
     ...options,

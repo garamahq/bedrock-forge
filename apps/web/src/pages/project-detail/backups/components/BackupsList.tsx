@@ -14,7 +14,10 @@ import {
   ExpandLogButton,
 } from "@/components/ui/execution-log-panel";
 import { Backup, Environment } from "../types";
+import { resolveGdriveFolderUrl } from "@/lib/backup-links";
 import { BACKUP_TYPE_LABELS, STATUS_VARIANT, formatBytes } from "../utils";
+import { triggerAuthenticatedBackupDownload } from "@/lib/download";
+import { toast } from "@/hooks/use-toast";
 
 export function BackupsList({
   data,
@@ -135,35 +138,51 @@ export function BackupsList({
                           size="icon"
                           className="h-7 w-7"
                           title="Download backup (stream from Drive)"
-                          onClick={() =>
-                            window.open(
+                          onClick={() => {
+                            void triggerAuthenticatedBackupDownload(
+                              `/backups/${b.id}/download-ticket`,
                               `/api/backups/${b.id}/download`,
-                              "_blank",
-                            )
-                          }
+                            ).catch((err) => {
+                              toast({
+                                title: "Download failed",
+                                description:
+                                  err instanceof Error
+                                    ? err.message
+                                    : "Could not start backup download",
+                                variant: "destructive",
+                              });
+                            });
+                          }}
                         >
                           <Download className="h-3.5 w-3.5" />
                         </Button>
-                        {selectedEnv?.google_drive_folder_id && (
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            className="h-7 w-7 text-muted-foreground hover:text-primary"
-                            title="Open in Google Drive"
-                            onClick={() =>
-                              window.open(
-                                `https://drive.google.com/drive/folders/${selectedEnv.google_drive_folder_id}`,
-                                "_blank",
-                                "noopener",
-                              )
-                            }
-                          >
-                            <ExternalLink className="h-3.5 w-3.5" />
-                          </Button>
-                        )}
+                        {(() => {
+                          const driveUrl = resolveGdriveFolderUrl(
+                            b.file_path,
+                            selectedEnv?.google_drive_folder_id,
+                          );
+                          if (!driveUrl) return null;
+                          return (
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              className="h-7 w-7 text-muted-foreground hover:text-primary"
+                              title="Open in Google Drive"
+                              onClick={() =>
+                                window.open(driveUrl, "_blank", "noopener")
+                              }
+                            >
+                              <ExternalLink className="h-3.5 w-3.5" />
+                            </Button>
+                          );
+                        })()}
                       </>
                     )}
-                    {canDelete && (
+                    {canDelete &&
+                      b.status !== "pending" &&
+                      b.status !== "running" &&
+                      b.jobExecution?.status !== "queued" &&
+                      b.jobExecution?.status !== "active" && (
                       <Button
                         variant="ghost"
                         size="icon"

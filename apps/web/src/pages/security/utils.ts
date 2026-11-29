@@ -5,7 +5,8 @@ import {
 } from "./constants";
 
 /** Maps scan_type enum values to human-readable labels. */
-export function formatScanType(scanType: string): string {
+export function formatScanType(scanType: string | null | undefined): string {
+  if (!scanType) return "Scan";
   const labels: Record<string, string> = {
     SSH_AUDIT: "SSH Audit",
     SERVER_HARDENING: "Server Hardening",

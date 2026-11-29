@@ -4,9 +4,13 @@ import { useAuthStore } from "@/store/auth.store";
 import { accountApi } from "./api";
 
 export function useSshKeyStatus() {
+  const isAdmin = useAuthStore(
+    (s) => s.user?.roles?.includes("admin") ?? false,
+  );
   return useQuery({
     queryKey: ["ssh-key-status"],
     queryFn: accountApi.getSshKeyStatus,
+    enabled: isAdmin,
   });
 }
 

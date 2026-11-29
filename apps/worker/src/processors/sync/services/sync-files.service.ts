@@ -58,21 +58,66 @@ export class SyncFilesService {
 
   constructor(private readonly sshKey: SshKeyService) {}
 
+  hasBroadUploadsProtection(
+    sourceType?: string | null,
+    targetType?: string | null,
+  ): boolean {
+    return this.getProductionPromotionExcludes(sourceType, targetType).some(
+      (rule) => rule.endsWith("/uploads/"),
+    );
+  }
+
+  async assertSourceDirectoryExists(
+    sourceExecutor: Executor,
+    sourceSite: string,
+    tracker: StepTracker,
+  ): Promise<void> {
+    if (!sourceSite?.trim()) {
+      throw new Error("Source site root_path is empty or missing");
+    }
+
+    await tracker.track({
+      step: "Checking source site directory",
+      level: "info",
+      detail: sourceSite,
+    });
+
+    const checkResult = await sourceExecutor.execute(
+      `test -d ${shellQuote(sourceSite)} && echo ok || echo missing`,
+    );
+    if (checkResult.code !== 0 || checkResult.stdout.trim() !== "ok") {
+      await tracker.track({
+        step: "Source site directory not found",
+        level: "error",
+        detail: `${sourceSite} does not exist or is unreachable`,
+      });
+      throw new Error(`Source site directory not found: ${sourceSite}`);
+    }
+  }
+
   /**
    * Sync site files from source → target via rsync over SSH.
    */
   async pushFiles(
     job: Job,
-    sourceEnv: { root_path: string; type?: string | null },
+    sourceEnv: {
+      root_path: string;
+      type?: string | null;
+      server_id?: bigint | number;
+      server?: { id?: bigint | number };
+    },
     targetEnv: {
       root_path: string;
       type?: string | null;
+      server_id?: bigint | number;
       server: {
+        id?: bigint | number;
         ip_address: string;
         ssh_port: number;
         ssh_user: string;
         name: string;
         ssh_private_key_encrypted: string | null;
+        host_key_fingerprint?: string | null;
       };
     },
     sourceExecutor: Executor,
@@ -82,6 +127,13 @@ export class SyncFilesService {
   ): Promise<void> {
     const sourceSite = sourceEnv.root_path;
     const targetSite = targetEnv.root_path;
+    const sameServer =
+      (sourceEnv.server_id != null &&
+        targetEnv.server_id != null &&
+        String(sourceEnv.server_id) === String(targetEnv.server_id)) ||
+      (sourceEnv.server?.id != null &&
+        targetEnv.server?.id != null &&
+        String(sourceEnv.server.id) === String(targetEnv.server.id));
     const productionSafetyExcludes = this.getProductionPromotionExcludes(
       sourceEnv.type,
       targetEnv.type,
@@ -100,33 +152,9 @@ export class SyncFilesService {
       });
     }
 
-    await tracker.track({
-      step: "Checking source site directory",
-      level: "info",
-      detail: sourceSite,
-    });
+    await this.assertSourceDirectoryExists(sourceExecutor, sourceSite, tracker);
 
-    // Verify root_path exists on source
-    const checkResult = await sourceExecutor.execute(
-      `test -d ${shellQuote(sourceSite)} && echo ok || echo missing`,
-    );
-    if (checkResult.code !== 0 || checkResult.stdout.trim() === "missing") {
-      await tracker.track({
-        step: "Source site directory not found — skipping file sync",
-        level: "warn",
-        detail: `${sourceSite} does not exist`,
-      });
-      return;
-    }
-
-    // Pre-sync: proactively unlock permissions and immutable attributes on target
-    await targetExecutor
-      .execute(
-        `chattr -R -i -a ${shellQuote(targetSite)} 2>/dev/null || true; chmod -R u+w ${shellQuote(targetSite)} 2>/dev/null || true; find ${shellQuote(targetSite)} -type d -exec chmod 755 {} + 2>/dev/null || true; find ${shellQuote(targetSite)} -type f -exec chmod 644 {} + 2>/dev/null || true`,
-      )
-      .catch(() => {});
-
-    // Check if rsync is available on both source and target
+    // Check if rsync is available on both source and target without mutating target permissions pre-transfer (#86)
     const [rsyncSrcCheck, rsyncTgtCheck] = await Promise.all([
       sourceExecutor.execute(
         "command -v rsync > /dev/null 2>&1 && echo ok || echo missing",
@@ -148,6 +176,7 @@ export class SyncFilesService {
         sourceExecutor,
         tracker,
         allProtectedFileExcludes,
+        sameServer,
       );
     } else {
       await tracker.track({
@@ -166,10 +195,15 @@ export class SyncFilesService {
       );
     }
 
-    await fixCyberPanelOwnership(targetExecutor, targetSite, tracker);
+    // Post-transfer scoped ownership & permissions preserving excluded paths, executables, and private configs (#86)
+    await fixCyberPanelOwnership(targetExecutor, targetSite, tracker, {
+      excludePaths: this.buildFileSyncExcludes(allProtectedFileExcludes),
+      preserveExecutable: true,
+      preservePrivateFiles: true,
+    });
   }
 
-  /** rsync source → target using SSH, executed on the source server. */
+  /** rsync source → target directly when same-server, otherwise over SSH with pinned known_hosts. */
   private async pushFilesViaRsync(
     job: Job,
     sourceRoot: string,
@@ -181,78 +215,144 @@ export class SyncFilesService {
         ssh_user: string;
         name: string;
         ssh_private_key_encrypted: string | null;
+        host_key_fingerprint?: string | null;
       };
     },
     sourceExecutor: Executor,
     tracker: StepTracker,
     protectedFileExcludes: string[] = [],
+    sameServer = false,
   ): Promise<void> {
-    // Upload worker's private key to source as a temp file
     const keyPath = `/tmp/forge_push_key_${job.id}`;
     const excludeFilePath = `/tmp/forge_rsync_exclude_${job.id}.txt`;
-    const rawKey = await this.sshKey.resolvePrivateKey(targetEnv.server);
-    await sourceExecutor.pushFile({
-      remotePath: keyPath,
-      content: Buffer.from(rawKey),
-    });
-    await sourceExecutor.execute(`chmod 600 ${shellQuote(keyPath)}`);
+    const knownHostsPath = `/tmp/forge_known_hosts_${job.id}`;
 
-    // Prepend '/' to anchor each pattern to the transfer root, so rsync won't
-    // strip nested directories with the same name inside plugins or themes.
     const allExcludes = this.buildFileSyncExcludes(protectedFileExcludes);
     const excludeFileContent =
       allExcludes.map((e) => `/${e}`).join("\n") + "\n";
-    await sourceExecutor.pushFile({
-      remotePath: excludeFilePath,
-      content: Buffer.from(excludeFileContent, "utf8"),
-    });
 
-    const rsyncCmd = [
-      "rsync",
-      "-az",
-      "--delete",
-      "--no-owner",
-      "--no-group",
-      "--no-perms",
-      "--ignore-errors",
-      "--timeout=300",
-      `--exclude-from=${shellQuote(excludeFilePath)}`,
-      "-e",
-      shellQuote(
-        `ssh -i ${keyPath} -p ${targetEnv.server.ssh_port} -o StrictHostKeyChecking=no -o ConnectTimeout=30`,
-      ),
-      `${shellQuote(sourceRoot)}/`,
-      `${shellQuote(targetEnv.server.ssh_user)}@${targetEnv.server.ip_address}:${shellQuote(targetRoot)}/`,
-    ].join(" ");
+    let rsyncResult: { code: number; stdout: string; stderr: string };
+    try {
+      await sourceExecutor.pushFile({
+        remotePath: excludeFilePath,
+        content: Buffer.from(excludeFileContent, "utf8"),
+      });
 
-    const customCount = protectedFileExcludes.length;
-    const loggedExcludes =
-      customCount > 0
-        ? `.env, wp-config.php, .htaccess, storage/, node_modules/, builder & disk caches (+ ${customCount} protected uploads/files)`
-        : `.env, wp-config.php, .htaccess, storage/, node_modules/, builder & disk caches`;
+      const customCount = protectedFileExcludes.length;
+      const loggedExcludes =
+        customCount > 0
+          ? `.env, wp-config.php, .htaccess, storage/, node_modules/, builder & disk caches (+ ${customCount} protected uploads/files)`
+          : `.env, wp-config.php, .htaccess, storage/, node_modules/, builder & disk caches`;
 
-    await tracker.track({
-      step: "Syncing site files via rsync",
-      level: "info",
-      detail: `${sourceRoot} → ${targetEnv.server.ip_address}:${targetRoot} (excluding: ${loggedExcludes})`,
-      command:
-        "rsync -az --delete --no-perms --exclude-from=[excludes] (key redacted)",
-    });
+      let rsyncCmd: string;
+      let redactedCmd: string;
+      let detailTarget: string;
 
-    const rsyncStart = Date.now();
-    const rsyncResult = await sourceExecutor.execute(rsyncCmd);
+      if (sameServer) {
+        await sourceExecutor.execute(`mkdir -p ${shellQuote(targetRoot)}`);
+        rsyncCmd = [
+          "rsync",
+          "-az",
+          "--delete",
+          "--no-owner",
+          "--no-group",
+          "--no-perms",
+          "--executability",
+          "--timeout=300",
+          `--exclude-from=${shellQuote(excludeFilePath)}`,
+          `${shellQuote(sourceRoot)}/`,
+          `${shellQuote(targetRoot)}/`,
+        ].join(" ");
+        redactedCmd =
+          "rsync -az --delete --no-perms --executability --exclude-from=[excludes] (same-server local)";
+        detailTarget = targetRoot;
+      } else {
+        const rawKey = await this.sshKey.resolvePrivateKey(targetEnv.server);
+        await sourceExecutor.pushFile({
+          remotePath: keyPath,
+          content: Buffer.from(rawKey),
+        });
+        await sourceExecutor.execute(`chmod 600 ${shellQuote(keyPath)}`);
 
-    // Cleanup key and exclude file regardless of outcome
-    await sourceExecutor
-      .execute(`rm -f ${shellQuote(keyPath)} ${shellQuote(excludeFilePath)}`)
-      .catch(() => {});
+        const peerTrust = await this.sshKey.preparePeerKnownHosts(
+          sourceExecutor,
+          {
+            name: targetEnv.server.name,
+            ip_address: targetEnv.server.ip_address,
+            ssh_port: targetEnv.server.ssh_port,
+            host_key_fingerprint: targetEnv.server.host_key_fingerprint ?? null,
+          },
+          knownHostsPath,
+        );
 
-    await tracker.trackCommand(
-      "rsync site files",
-      "rsync -az --delete --no-perms --exclude-from=[excludes] (key redacted)",
-      rsyncResult,
-      Date.now() - rsyncStart,
-    );
+        rsyncCmd = [
+          "rsync",
+          "-az",
+          "--delete",
+          "--no-owner",
+          "--no-group",
+          "--no-perms",
+          "--executability",
+          "--timeout=300",
+          `--exclude-from=${shellQuote(excludeFilePath)}`,
+          "-e",
+          shellQuote(
+            `ssh -i ${keyPath} -p ${targetEnv.server.ssh_port} ${peerTrust.sshOptions} -o ConnectTimeout=30`,
+          ),
+          `${shellQuote(sourceRoot)}/`,
+          `${shellQuote(targetEnv.server.ssh_user)}@${targetEnv.server.ip_address}:${shellQuote(targetRoot)}/`,
+        ].join(" ");
+        redactedCmd =
+          "rsync -az --delete --no-perms --executability --exclude-from=[excludes] (key redacted)";
+        detailTarget = `${targetEnv.server.ip_address}:${targetRoot}`;
+      }
+
+      await tracker.track({
+        step: "Syncing site files via rsync",
+        level: "info",
+        detail: `${sourceRoot} → ${detailTarget} (excluding: ${loggedExcludes})`,
+        command: redactedCmd,
+      });
+
+      const rsyncStart = Date.now();
+      rsyncResult = await sourceExecutor.execute(rsyncCmd);
+
+      await tracker.trackCommand(
+        "rsync site files",
+        redactedCmd,
+        rsyncResult,
+        Date.now() - rsyncStart,
+      );
+    } finally {
+      const cleanupPaths = sameServer
+        ? shellQuote(excludeFilePath)
+        : `${shellQuote(keyPath)} ${shellQuote(excludeFilePath)} ${shellQuote(knownHostsPath)}`;
+      try {
+        const rmRes = await sourceExecutor.execute(`rm -f ${cleanupPaths}`);
+        if (rmRes.code !== 0) {
+          const detail = `rm -f ${cleanupPaths} exited ${rmRes.code}: ${rmRes.stderr || rmRes.stdout}`;
+          this.logger.error(`Temporary SSH key/transfer cleanup failed: ${detail}`);
+          await tracker
+            .track({
+              step: "Temporary SSH key cleanup warning",
+              level: "warn",
+              detail,
+            })
+            .catch(() => {});
+        }
+      } catch (cleanupErr) {
+        const detail =
+          cleanupErr instanceof Error ? cleanupErr.message : String(cleanupErr);
+        this.logger.error(`Temporary SSH key/transfer cleanup failed: ${detail}`);
+        await tracker
+          .track({
+            step: "Temporary SSH key cleanup warning",
+            level: "warn",
+            detail,
+          })
+          .catch(() => {});
+      }
+    }
 
     const RSYNC_PARTIAL = 23; // partial transfer / some attrs not set
     const rsyncOutput = rsyncResult.stderr || rsyncResult.stdout || "";
@@ -298,6 +398,15 @@ export class SyncFilesService {
   }
 
   private isRsyncPermissionOnlyPartial(output: string): boolean {
+    const contentFailurePattern =
+      /\b(?:send_files|failed to open|failed to read|read error|write error|mkstemp|stat\b|recv_generator|Input\/output error|Permission denied|No such file)/i;
+    if (contentFailurePattern.test(output)) {
+      return false;
+    }
+
+    const attrOnlyPattern =
+      /^(?:rsync(?:\s+\[[^\]]+\])?:\s+)?(?:failed to set (?:permissions|times)\b|(?:chown|chgrp|chmod|utimensat|chtimes|set_file_attrs)\s+.*(?:Operation not permitted|failed))/i;
+
     const meaningfulLines = output
       .split("\n")
       .map((line) => line.trim())
@@ -306,11 +415,7 @@ export class SyncFilesService {
 
     return (
       meaningfulLines.length > 0 &&
-      meaningfulLines.every(
-        (line) =>
-          line.includes("Operation not permitted") ||
-          line.includes("failed to set permissions"),
-      )
+      meaningfulLines.every((line) => attrOnlyPattern.test(line))
     );
   }
 
@@ -433,33 +538,151 @@ export class SyncFilesService {
 
     await targetExecutor.execute(`mkdir -p ${shellQuote(targetContent)}`);
     const extractCmd = `tar -xzf ${shellQuote(remoteTar)} -C ${shellQuote(targetContent)} --no-same-owner --no-same-permissions --touch --unlink-first --warning=no-timestamp`;
-    await tracker.track({
-      step: "Extracting site files on target",
-      level: "info",
-      command: extractCmd,
-    });
-    const extractStart = Date.now();
-    const extractResult = await targetExecutor.execute(extractCmd);
-    await targetExecutor
-      .execute(`rm -f ${shellQuote(remoteTar)}`)
-      .catch(() => {});
-    await tracker.trackCommand(
-      "tar extract on target",
-      extractCmd,
-      extractResult,
-      Date.now() - extractStart,
-    );
-
-    if (extractResult.code > 1) {
-      throw new Error(
-        `tar extract failed (exit ${extractResult.code}): ${extractResult.stderr}`,
+    try {
+      const manifestRes = await targetExecutor.execute(
+        `tar -tzf ${shellQuote(remoteTar)}`,
       );
+      if (manifestRes.code !== 0) {
+        throw new Error(
+          `tar manifest inspection failed (exit ${manifestRes.code}): ${manifestRes.stderr || manifestRes.stdout}`,
+        );
+      }
+
+      await tracker.track({
+        step: "Extracting site files on target",
+        level: "info",
+        command: extractCmd,
+      });
+      const extractStart = Date.now();
+      const extractResult = await targetExecutor.execute(extractCmd);
+      await tracker.trackCommand(
+        "tar extract on target",
+        extractCmd,
+        extractResult,
+        Date.now() - extractStart,
+      );
+
+      if (extractResult.code > 1) {
+        throw new Error(
+          `tar extract failed (exit ${extractResult.code}): ${extractResult.stderr}`,
+        );
+      }
+
+      // Reconcile stale target-only files cleanly while preserving exclusions (#88)
+      const targetFilesRes = await targetExecutor.execute(
+        `cd ${shellQuote(targetContent)} && find . -mindepth 1 \\( -type f -o -type l \\) | sed 's|^\\./||'`,
+      );
+      if (targetFilesRes.code !== 0) {
+        throw new Error(
+          `Failed to enumerate target files for stale cleanup (exit ${targetFilesRes.code}): ${targetFilesRes.stderr || targetFilesRes.stdout}`,
+        );
+      }
+      const staleFiles = this.computeStaleTargetFiles(
+        targetFilesRes.stdout.split(/\r?\n/),
+        manifestRes.stdout.split(/\r?\n/),
+        allExcludes,
+      );
+      if (staleFiles.length > 0) {
+        const pruneFile = `/tmp/forge_tar_prune_${job.id}.txt`;
+        await targetExecutor.pushFile({
+          remotePath: pruneFile,
+          content: Buffer.from(staleFiles.join("\n") + "\n", "utf8"),
+        });
+        try {
+          const pruneResult = await targetExecutor.execute(
+            `cd ${shellQuote(targetContent)} && xargs -d '\\n' rm -f < ${shellQuote(pruneFile)}`,
+          );
+          if (pruneResult.code !== 0) {
+            throw new Error(
+              `Failed to remove stale target files after tar extract (exit ${pruneResult.code}): ${pruneResult.stderr || pruneResult.stdout}`,
+            );
+          }
+          await tracker.track({
+            step: `Pruned ${staleFiles.length} stale target file(s) (tar relay)`,
+            level: "info",
+          });
+        } finally {
+          await targetExecutor
+            .execute(`rm -f ${shellQuote(pruneFile)}`)
+            .catch(() => {});
+        }
+      }
+    } finally {
+      await targetExecutor
+        .execute(`rm -f ${shellQuote(remoteTar)}`)
+        .catch(() => {});
     }
 
     await tracker.track({
       step: "File sync complete (tar relay)",
       level: "info",
     });
+  }
+
+  isPathExcludedByRules(rawPath: string, excludeRules: string[]): boolean {
+    const rel = rawPath
+      .trim()
+      .replace(/^\/+/, "")
+      .replace(/^\.\//, "");
+    if (!rel) return false;
+
+    for (const rawRule of excludeRules) {
+      const rule = rawRule
+        .trim()
+        .replace(/^\/+/, "")
+        .replace(/^\.\//, "");
+      if (!rule) continue;
+
+      if (rule.endsWith("/")) {
+        const dir = rule.slice(0, -1);
+        if (rel === dir || rel.startsWith(rule)) return true;
+        continue;
+      }
+
+      if (rule.includes("*")) {
+        const escaped = rule
+          .replace(/[.+?^${}()|[\]\\]/g, "\\$&")
+          .replace(/\*/g, "[^/]*");
+        if (new RegExp(`^${escaped}$`).test(rel)) return true;
+        continue;
+      }
+
+      if (rel === rule || rel.startsWith(`${rule}/`)) return true;
+    }
+
+    return false;
+  }
+
+  computeStaleTargetFiles(
+    targetRelPaths: string[],
+    archiveEntries: string[],
+    excludeRules: string[],
+  ): string[] {
+    const archiveSet = new Set(
+      archiveEntries
+        .map((entry) =>
+          entry
+            .trim()
+            .replace(/^\.\//, "")
+            .replace(/^\/+/, "")
+            .replace(/\/+$/, ""),
+        )
+        .filter((entry) => entry.length > 0 && entry !== "."),
+    );
+
+    const stale: string[] = [];
+    for (const rawTargetPath of targetRelPaths) {
+      const rel = rawTargetPath
+        .trim()
+        .replace(/^\.\//, "")
+        .replace(/^\/+/, "");
+      if (!rel || rel === "." || rel.includes("..")) continue;
+      if (archiveSet.has(rel)) continue;
+      if (this.isPathExcludedByRules(rel, excludeRules)) continue;
+      stale.push(rel);
+    }
+
+    return stale;
   }
 
   /**

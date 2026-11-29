@@ -106,6 +106,20 @@ export class LighthouseRepository {
     });
   }
 
+  async failQueuedExecution(id: bigint, message: string): Promise<void> {
+    const completedAt = new Date();
+    await this.prisma.$transaction([
+      this.prisma.jobExecution.updateMany({
+        where: { id, status: "queued" },
+        data: { status: "failed", last_error: message, completed_at: completedAt },
+      }),
+      this.prisma.lighthouseAudit.updateMany({
+        where: { job_execution_id: id, status: "queued" },
+        data: { status: "failed", error_message: message, completed_at: completedAt },
+      }),
+    ]);
+  }
+
   createAudit(data: {
     environment_id: bigint;
     monitor_id?: bigint | null;

@@ -27,9 +27,12 @@ import {
 import type {
   Severity,
   SecurityFinding,
+  SecurityFindingItem,
   FindingRow,
   ScanSummary,
 } from "./types";
+
+export type FindingEntry = FindingRow | SecurityFindingItem;
 import {
   getFixAction,
   formatScanType,
@@ -209,9 +212,9 @@ export function FindingItem({
   targetType,
 }: {
   finding: SecurityFinding;
-  row?: FindingRow;
-  onAck?: (row: FindingRow) => void;
-  onUnAck?: (row: FindingRow) => void;
+  row?: FindingEntry;
+  onAck?: (row: FindingEntry) => void;
+  onUnAck?: (row: FindingEntry) => void;
   onFix?: (actionId: string) => void;
   targetType?: "server" | "environment";
 }) {
@@ -258,6 +261,39 @@ export function FindingItem({
         ? "warning"
         : "success";
 
+  const scanType = row
+    ? "scan_type" in row && row.scan_type
+      ? row.scan_type
+      : "scan" in row
+        ? row.scan?.scan_type
+        : undefined
+    : undefined;
+  const serverName = row
+    ? "server_name" in row && row.server_name
+      ? row.server_name
+      : "server" in row
+        ? (row.server?.name ?? null)
+        : null
+    : null;
+  const projectName = row
+    ? "project_name" in row && row.project_name
+      ? row.project_name
+      : "environment" in row
+        ? (row.environment?.project?.name ?? null)
+        : null
+    : null;
+  const environmentType = row
+    ? "environment_type" in row && row.environment_type
+      ? row.environment_type
+      : "environment" in row
+        ? (row.environment?.type ?? null)
+        : null
+    : null;
+  const ackInfo = row && "ack" in row ? row.ack : null;
+  const isReviewed =
+    Boolean(ackInfo) ||
+    Boolean(row && "status" in row && row.status === "acknowledged");
+
   return (
     <div className="border rounded-md overflow-hidden bg-card">
       <button
@@ -270,18 +306,18 @@ export function FindingItem({
           <div className="flex items-center gap-2 flex-wrap">
             <SeverityBadge severity={finding.severity} />
             <span className="text-xs text-muted-foreground">
-              {finding.category.replace(/_/g, " ")}
+              {(finding.category ?? "general").replace(/_/g, " ")}
             </span>
             {row && (
               <span className="text-[10px] bg-muted text-muted-foreground px-1.5 py-0.5 rounded font-mono">
-                {row.server_name
-                  ? `${row.server_name} · ${formatScanType(row.scan_type)}`
-                  : row.project_name
-                    ? `${row.project_name} / ${row.environment_type} · ${formatScanType(row.scan_type)}`
-                    : formatScanType(row.scan_type)}
+                {serverName
+                  ? `${serverName} · ${formatScanType(scanType)}`
+                  : projectName
+                    ? `${projectName} / ${environmentType ?? "environment"} · ${formatScanType(scanType)}`
+                    : formatScanType(scanType)}
               </span>
             )}
-            {row?.ack && (
+            {isReviewed && (
               <span className="inline-flex items-center gap-1 text-xs text-green-600 dark:text-green-400 font-medium">
                 <CheckCircle2 className="h-3 w-3" aria-hidden="true" />
                 Reviewed
@@ -289,9 +325,9 @@ export function FindingItem({
             )}
           </div>
           <p className="text-sm font-medium mt-0.5">{finding.title}</p>
-          {row?.ack?.note && (
+          {ackInfo?.note && (
             <p className="text-xs text-muted-foreground italic mt-0.5">
-              {row.ack.note}
+              {ackInfo.note}
             </p>
           )}
         </div>
@@ -400,16 +436,18 @@ export function FindingItem({
                     </Button>
                   ) : null;
                 })()}
-              {row.ack ? (
+              {isReviewed ? (
                 <>
                   <span className="text-xs text-muted-foreground flex items-center gap-1">
                     <CheckCircle2
                       className="h-3 w-3 text-green-500"
                       aria-hidden="true"
                     />
-                    Reviewed by {row.ack.acknowledged_by_name}
+                    {ackInfo?.acknowledged_by_name
+                      ? `Reviewed by ${ackInfo.acknowledged_by_name}`
+                      : "Reviewed"}
                   </span>
-                  {onUnAck && (
+                  {ackInfo && onUnAck && (
                     <Button
                       variant="ghost"
                       size="sm"
@@ -457,23 +495,36 @@ export function AcknowledgeFindingDialog({
 }: {
   open: boolean;
   onClose: () => void;
-  finding: FindingRow | null;
+  finding: FindingEntry | null;
 }) {
   const queryClient = useQueryClient();
   const [note, setNote] = useState("");
 
   const mutation = useMutation({
-    mutationFn: () =>
-      api.post("/security/findings/ack", {
-        scope_key: finding!.scope_key,
-        category: finding!.category,
-        title: finding!.title,
-        note: note.trim() || null,
-      }),
+    mutationFn: () => {
+      if ("scope_key" in finding! && finding.scope_key) {
+        return api.post("/security/findings/ack", {
+          scope_key: finding.scope_key,
+          category: finding.category,
+          title: finding.title,
+          note: note.trim() || null,
+        });
+      }
+      if ("id" in finding!) {
+        return api.post(`/security/findings/${finding.id}/transition`, {
+          status: "acknowledged",
+          note: note.trim() || undefined,
+        });
+      }
+      throw new Error("Finding cannot be acknowledged");
+    },
     onSuccess: () => {
       toast({ title: "Finding acknowledged" });
       void queryClient.invalidateQueries({
         queryKey: ["security", "findings"],
+      });
+      void queryClient.invalidateQueries({
+        queryKey: ["security-findings"],
       });
       setNote("");
       onClose();
@@ -483,6 +534,16 @@ export function AcknowledgeFindingDialog({
   });
 
   if (!finding) return null;
+
+  const targetLabel =
+    ("server_name" in finding && finding.server_name) ||
+    ("project_name" in finding && finding.project_name) ||
+    ("scope_key" in finding && finding.scope_key) ||
+    ("server" in finding ? finding.server?.name : undefined) ||
+    ("environment" in finding
+      ? finding.environment?.project?.name ?? finding.environment?.type
+      : undefined) ||
+    "target";
 
   return (
     <Dialog open={open} onOpenChange={(v) => !v && onClose()}>
@@ -496,10 +557,8 @@ export function AcknowledgeFindingDialog({
             <div className="min-w-0">
               <p className="text-sm font-medium">{finding.title}</p>
               <p className="text-xs text-muted-foreground">
-                {finding.category.replace(/_/g, " ")} ·{" "}
-                {finding.server_name ??
-                  finding.project_name ??
-                  finding.scope_key}
+                {(finding.category ?? "general").replace(/_/g, " ")} ·{" "}
+                {targetLabel}
               </p>
             </div>
           </div>

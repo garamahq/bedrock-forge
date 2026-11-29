@@ -44,7 +44,6 @@ export function DbSearchReplaceCard({
   const [search, setSearch] = useState("");
   const [replace, setReplace] = useState("");
   const [dryRun, setDryRun] = useState(true);
-  const [skipTransients, setSkipTransients] = useState(true);
   const [tables, setTables] = useState("");
   const [result, setResult] = useState<SearchReplaceResponse | null>(null);
   const [copied, setCopied] = useState(false);
@@ -58,7 +57,6 @@ export function DbSearchReplaceCard({
           search: search.trim(),
           replace: replace.trim(),
           dry_run: dryRun,
-          skip_transients: skipTransients,
           tables: tables.trim() || undefined,
         },
       );
@@ -187,15 +185,6 @@ export function DbSearchReplaceCard({
                   disabled={srMutation.isPending}
                 />
                 <span className="font-medium">Dry Run (Preview only)</span>
-              </label>
-
-              <label className="flex items-center gap-2 cursor-pointer text-xs select-none">
-                <Checkbox
-                  checked={skipTransients}
-                  onCheckedChange={(c) => setSkipTransients(!!c)}
-                  disabled={srMutation.isPending}
-                />
-                <span className="text-muted-foreground">Skip Transients</span>
               </label>
             </div>
 

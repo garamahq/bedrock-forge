@@ -95,8 +95,8 @@ interface Project {
   name: string;
   status: "active" | "inactive" | "archived";
   client: { id: number; name: string };
-  hosting_package: { name: string } | null;
-  support_package: { name: string } | null;
+  hosting_package: { id: number; name: string } | null;
+  support_package: { id: number; name: string } | null;
   _count: { environments: number };
   environments: ProjectEnvironment[];
 }
@@ -234,8 +234,8 @@ export function ProjectFormDialog({
           ? "inactive"
           : (initial?.status ?? "active"),
       client_id: initial?.client.id ?? undefined,
-      hosting_package_id: undefined,
-      support_package_id: undefined,
+      hosting_package_id: initial?.hosting_package?.id ?? undefined,
+      support_package_id: initial?.support_package?.id ?? undefined,
     },
   });
 
@@ -341,6 +341,7 @@ export function ProjectFormDialog({
             <div className="space-y-1">
               <Label>Hosting Package</Label>
               <Select
+                defaultValue={initial?.hosting_package?.id?.toString()}
                 onValueChange={(v) =>
                   setValue("hosting_package_id", v ? Number(v) : undefined)
                 }
@@ -363,6 +364,7 @@ export function ProjectFormDialog({
             <div className="space-y-1">
               <Label>Support Package</Label>
               <Select
+                defaultValue={initial?.support_package?.id?.toString()}
                 onValueChange={(v) =>
                   setValue("support_package_id", v ? Number(v) : undefined)
                 }

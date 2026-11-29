@@ -141,12 +141,56 @@ export async function detectSiteOwnerAndGroup(
  *   - Sensitive configs          →  owner:webGroup  mode 440  (-r--r-----)
  *   - Uploads / Cache folders    →  owner:owner     mode 755  (drwxr-xr-x)
  */
+export interface ScopedOwnershipOptions {
+  excludePaths?: string[];
+  preserveExecutable?: boolean;
+  preservePrivateFiles?: boolean;
+}
+
+function buildFindPruneClause(root: string, excludePaths: string[]): string {
+  const cleaned = Array.from(
+    new Set(
+      excludePaths
+        .map((p) => p.trim().replace(/^\/+/, "").replace(/\/+$/, ""))
+        .filter((p) => p.length > 0 && !p.includes("..") && !p.includes("*")),
+    ),
+  );
+  if (cleaned.length === 0) return "";
+  const conditions = cleaned.map(
+    (rel) => `-path ${shellQuote(`${root}/${rel}`)}`,
+  );
+  return `\\( ${conditions.join(" -o ")} \\) -prune -o`;
+}
+
+function isSubPathExcluded(
+  candidatePath: string,
+  root: string,
+  excludePaths: string[],
+): boolean {
+  const rel = candidatePath.startsWith(`${root}/`)
+    ? candidatePath.slice(root.length + 1)
+    : candidatePath;
+  return excludePaths.some((rawRule) => {
+    const rule = rawRule.trim().replace(/^\/+/, "").replace(/\/+$/, "");
+    if (!rule) return false;
+    return rel === rule || rel.startsWith(`${rule}/`);
+  });
+}
+
 export async function fixCyberPanelOwnership(
   executor: RemoteExecutorService,
   rootPath: string,
   tracker?: StepTracker,
+  options?: ScopedOwnershipOptions,
 ): Promise<{ owner: string | null; webGroup: string }> {
   const root = rootPath.replace(/\/+$/, "");
+  const excludePaths = options?.excludePaths ?? [];
+  const isScoped =
+    excludePaths.length > 0 ||
+    Boolean(options?.preserveExecutable) ||
+    Boolean(options?.preservePrivateFiles);
+  const prunePrefix = buildFindPruneClause(root, excludePaths);
+  const scopedFilter = prunePrefix ? `${prunePrefix} ` : "";
 
   const log = async (
     step: string,
@@ -168,37 +212,52 @@ export async function fixCyberPanelOwnership(
     );
   } else {
     await log(
-      `Fixing ownership & permissions: ${owner}:${owner} (recursive), ${owner}:${webGroup} on docroot (750)`,
+      `Fixing ownership & permissions: ${owner}:${owner} (${isScoped ? "scoped" : "recursive"}), ${owner}:${webGroup} on docroot (750)`,
       "info",
       root,
     );
   }
 
   // Step 0 — unlock immutable attributes & make writable before changing perms
-  await executor
-    .execute(
-      `chattr -R -i -a ${shellQuote(root)} 2>/dev/null || true; chmod -R u+w ${shellQuote(root)} 2>/dev/null || true`,
-    )
-    .catch(() => {});
+  // When scoped exclusions are requested, never strip immutable bits or chmod excluded paths (#86).
+  if (!isScoped) {
+    await executor
+      .execute(
+        `chattr -R -i -a ${shellQuote(root)} 2>/dev/null || true; chmod -R u+w ${shellQuote(root)} 2>/dev/null || true`,
+      )
+      .catch(() => {});
+  }
 
-  // Step 1 — standard directory modes (755) and file modes (644)
-  await executor
-    .execute(
-      `find ${shellQuote(root)} -type d -exec chmod 755 {} + 2>/dev/null; find ${shellQuote(root)} -type f -exec chmod 644 {} + 2>/dev/null`,
-    )
-    .catch(() => {});
+  // Step 1 — standard directory modes (755) and file modes (preserving +x and private modes when scoped)
+  const dirCmd = `find ${shellQuote(root)} ${scopedFilter}-type d -exec chmod 755 {} + 2>/dev/null`;
+  let fileCmd: string;
+  if (options?.preserveExecutable && options?.preservePrivateFiles) {
+    fileCmd =
+      `find ${shellQuote(root)} ${scopedFilter}-type f -perm /111 -exec chmod 755 {} + 2>/dev/null; ` +
+      `find ${shellQuote(root)} ${scopedFilter}-type f ! -perm /111 -perm /077 -exec chmod 644 {} + 2>/dev/null`;
+  } else if (options?.preserveExecutable) {
+    fileCmd =
+      `find ${shellQuote(root)} ${scopedFilter}-type f -perm /111 -exec chmod 755 {} + 2>/dev/null; ` +
+      `find ${shellQuote(root)} ${scopedFilter}-type f ! -perm /111 -exec chmod 644 {} + 2>/dev/null`;
+  } else if (options?.preservePrivateFiles) {
+    fileCmd = `find ${shellQuote(root)} ${scopedFilter}-type f -perm /077 -exec chmod 644 {} + 2>/dev/null`;
+  } else {
+    fileCmd = `find ${shellQuote(root)} ${scopedFilter}-type f -exec chmod 644 {} + 2>/dev/null`;
+  }
+  await executor.execute(`${dirCmd}; ${fileCmd}`).catch(() => {});
 
   if (owner) {
-    // Step 2 — inner files & dirs: owner:owner (recursive)
-    await executor
-      .execute(`chown -R ${shellQuote(`${owner}:${owner}`)} ${shellQuote(root)}`)
-      .catch(async (e: unknown) => {
-        await log(
-          "chown -R failed — inner files may have wrong ownership",
-          "warn",
-          e instanceof Error ? e.message : String(e),
-        );
-      });
+    // Step 2 — inner files & dirs: owner:owner
+    const chownCmd = excludePaths.length > 0
+      ? `find ${shellQuote(root)} ${scopedFilter}-exec chown ${shellQuote(`${owner}:${owner}`)} {} +`
+      : `chown -R ${shellQuote(`${owner}:${owner}`)} ${shellQuote(root)}`;
+    await executor.execute(chownCmd).catch(async (e: unknown) => {
+      await log(
+        "chown failed — inner files may have wrong ownership",
+        "warn",
+        e instanceof Error ? e.message : String(e),
+      );
+    });
 
     // Step 3 — docroot folder itself: owner:webGroup (non-recursive override for OLS/Nginx traversal)
     await executor
@@ -223,7 +282,7 @@ export async function fixCyberPanelOwnership(
       );
     });
 
-  // Step 5 — secure sensitive configuration files (chmod 440, owner:webGroup)
+  // Step 5 — secure sensitive configuration files (chmod 440, owner:webGroup) unless excluded (#86)
   const sensitiveFiles = [
     `${root}/wp-config.php`,
     `${root}/web/wp-config.php`,
@@ -234,6 +293,9 @@ export async function fixCyberPanelOwnership(
     `${root}/config/application.php`,
   ];
   for (const file of sensitiveFiles) {
+    if (excludePaths.length > 0 && isSubPathExcluded(file, root, excludePaths)) {
+      continue;
+    }
     if (owner) {
       await executor
         .execute(
@@ -248,7 +310,7 @@ export async function fixCyberPanelOwnership(
       .catch(() => {});
   }
 
-  // Step 6 — ensure uploads & cache folders are writable (755, owner:owner)
+  // Step 6 — ensure uploads & cache folders are writable (755, owner:owner) unless excluded (#86)
   const writableDirs = [
     `${root}/wp-content/uploads`,
     `${root}/web/app/uploads`,
@@ -257,6 +319,9 @@ export async function fixCyberPanelOwnership(
     `${root}/storage`,
   ];
   for (const dir of writableDirs) {
+    if (excludePaths.length > 0 && isSubPathExcluded(dir, root, excludePaths)) {
+      continue;
+    }
     await executor
       .execute(
         `[ -d ${shellQuote(dir)} ] && chmod 755 ${shellQuote(dir)} 2>/dev/null || true`,
@@ -279,6 +344,155 @@ export async function fixCyberPanelOwnership(
   );
 
   return { owner, webGroup };
+}
+
+export type PhpExtensionRequirement = "json" | "mysqli";
+
+/**
+ * Discover OpenLiteSpeed/CyberPanel lsphp candidates in preference order:
+ * 1. Site's vhost.conf configured lsphp version (prefer CLI `bin/php` over `bin/lsphp`)
+ * 2. Highest installed `/usr/local/lsws/lsphpXX/bin/php`
+ */
+async function discoverSiteLsphpCandidates(
+  executor: RemoteExecutorService,
+  wpPath: string,
+): Promise<string[]> {
+  const candidates: string[] = [];
+
+  try {
+    let domain: string | null = null;
+    const match = wpPath.match(/\/home\/([^\/]+)\/public_html/);
+    if (match) {
+      domain = match[1];
+    } else {
+      const parts = wpPath.split("/");
+      const idx = parts.indexOf("public_html");
+      if (idx > 0) {
+        domain = parts[idx - 1];
+      }
+    }
+
+    if (domain) {
+      const vhostConfigPath = `/usr/local/lsws/conf/vhosts/${domain}/vhost.conf`;
+      const vhostResult = await executor.execute(
+        `grep -oE '/usr/local/lsws/lsphp[0-9]+/bin/(ls)?php' ${shellQuote(vhostConfigPath)} 2>/dev/null | head -1`,
+      );
+      const vhostPhp = vhostResult.stdout.trim();
+      if (
+        vhostPhp &&
+        /^\/usr\/local\/lsws\/lsphp\d+\/bin\/(ls)?php$/.test(vhostPhp)
+      ) {
+        const cliPhp = vhostPhp.replace(/\/bin\/lsphp$/, "/bin/php");
+        const checkResult = await executor.execute(
+          `[ -f ${shellQuote(cliPhp)} ] && echo yes || echo no`,
+        );
+        if (checkResult.stdout.trim() === "yes") {
+          candidates.push(cliPhp);
+        }
+        if (vhostPhp !== cliPhp) {
+          const checkOrigResult = await executor.execute(
+            `[ -f ${shellQuote(vhostPhp)} ] && echo yes || echo no`,
+          );
+          if (checkOrigResult.stdout.trim() === "yes") {
+            candidates.push(vhostPhp);
+          }
+        }
+      }
+    }
+  } catch {
+    // Ignore and fallback
+  }
+
+  try {
+    const lsphpResult = await executor.execute(
+      `ls /usr/local/lsws/lsphp*/bin/php 2>/dev/null | sort -V | tail -1`,
+    );
+    const bin = lsphpResult.stdout.trim();
+    if (
+      bin &&
+      /^\/usr\/local\/lsws\/lsphp\d+\/bin\/php$/.test(bin) &&
+      !candidates.includes(bin)
+    ) {
+      candidates.push(bin);
+    }
+  } catch {
+    // lsphp not found — fall through
+  }
+
+  return candidates;
+}
+
+/**
+ * Resolve a verified PHP CLI interpreter on the remote host that satisfies
+ * PHP >= 7.0 and all requested extensions (e.g. `json`, `mysqli`/`pdo_mysql`).
+ * Prefers the site's configured OLS/CyberPanel lsphp binary before system PHP.
+ */
+export async function resolveSitePhpBinary(
+  executor: RemoteExecutorService,
+  docroot: string,
+  requiredExtensions: PhpExtensionRequirement[] = ["json"],
+): Promise<string> {
+  const candidates = await discoverSiteLsphpCandidates(executor, docroot);
+
+  try {
+    const cmdWhich = await executor.execute("command -v php 2>/dev/null");
+    const sysPhp = cmdWhich.stdout.trim();
+    if (
+      sysPhp &&
+      /^\/[a-zA-Z0-9_.\/-]+$/.test(sysPhp) &&
+      !candidates.includes(sysPhp)
+    ) {
+      const check = await executor.execute(
+        `[ -x ${shellQuote(sysPhp)} ] && echo yes || echo no`,
+      );
+      if (check.stdout.trim() === "yes") {
+        candidates.push(sysPhp);
+      }
+    }
+  } catch {
+    // ignore
+  }
+
+  for (const fallback of ["/usr/bin/php", "/usr/local/bin/php"]) {
+    if (!candidates.includes(fallback)) {
+      try {
+        const check = await executor.execute(
+          `[ -x ${shellQuote(fallback)} ] && echo yes || echo no`,
+        );
+        if (check.stdout.trim() === "yes") {
+          candidates.push(fallback);
+        }
+      } catch {
+        // ignore
+      }
+    }
+  }
+
+  const checks = ["PHP_VERSION_ID >= 70000"];
+  if (requiredExtensions.includes("json")) {
+    checks.push("extension_loaded('json')");
+  }
+  if (requiredExtensions.includes("mysqli")) {
+    checks.push("(extension_loaded('mysqli') || extension_loaded('pdo_mysql'))");
+  }
+  const probeExpr = `exit((${checks.join(" && ")}) ? 0 : 1);`;
+
+  for (const bin of candidates) {
+    try {
+      const res = await executor.execute(
+        `${shellQuote(bin)} -r ${shellQuote(probeExpr)} >/dev/null 2>&1`,
+      );
+      if (res.code === 0) {
+        return bin;
+      }
+    } catch {
+      // probe next candidate
+    }
+  }
+
+  throw new Error(
+    `No supported PHP interpreter found for ${docroot} (required PHP >= 7.0 with extensions: ${requiredExtensions.join(", ")})`,
+  );
 }
 
 /**
@@ -330,79 +544,26 @@ export async function buildWpCliPrefix(
     }
 
     if (owner) {
-      prefix = `sudo -u ${owner}`;
-      allowRootFlag = "";
+      const sudoCheck = await executor
+        .execute("command -v sudo >/dev/null 2>&1 || echo no")
+        .catch(() => ({ code: 1, stdout: "no", stderr: "" }));
+      if (sudoCheck.stdout.trim() !== "no") {
+        prefix = `sudo -u ${owner}`;
+        allowRootFlag = "";
+      }
     }
   } catch {
     // detection failed — proceed with --allow-root
   }
+
   // Detect LiteSpeed PHP binary and WP-CLI path for direct phar invocation.
   // On CyberPanel, system PHP (/usr/bin/php) often lacks mysqli; lsphpXX does not.
   // When wp is installed as a PHP Phar (common on CyberPanel), WP_CLI_PHP env var
   // is silently ignored because the Phar shebang (#!/usr/bin/env php) is hardcoded.
   // The only reliable fix is to call:  lsphpXX /path/to/wp.phar args
-  let lsphpBin: string | null = null;
+  const lsphpCandidates = await discoverSiteLsphpCandidates(executor, wpPath);
+  const lsphpBin: string | null = lsphpCandidates[0] ?? null;
   let wpBin: string | null = null;
-
-  // 1. Try to extract domain from wpPath and parse vhost.conf config
-  try {
-    let domain: string | null = null;
-    const match = wpPath.match(/\/home\/([^\/]+)\/public_html/);
-    if (match) {
-      domain = match[1];
-    } else {
-      const parts = wpPath.split("/");
-      const idx = parts.indexOf("public_html");
-      if (idx > 0) {
-        domain = parts[idx - 1];
-      }
-    }
-
-    if (domain) {
-      const vhostConfigPath = `/usr/local/lsws/conf/vhosts/${domain}/vhost.conf`;
-      const vhostResult = await executor.execute(
-        `grep -oE '/usr/local/lsws/lsphp[0-9]+/bin/(ls)?php' ${shellQuote(vhostConfigPath)} 2>/dev/null | head -1`,
-      );
-      const vhostPhp = vhostResult.stdout.trim();
-      if (
-        vhostPhp &&
-        /^\/usr\/local\/lsws\/lsphp\d+\/bin\/(ls)?php$/.test(vhostPhp)
-      ) {
-        const cliPhp = vhostPhp.replace(/\/bin\/lsphp$/, "/bin/php");
-        const checkResult = await executor.execute(
-          `[ -f ${shellQuote(cliPhp)} ] && echo yes || echo no`,
-        );
-        if (checkResult.stdout.trim() === "yes") {
-          lsphpBin = cliPhp;
-        } else {
-          const checkOrigResult = await executor.execute(
-            `[ -f ${shellQuote(vhostPhp)} ] && echo yes || echo no`,
-          );
-          if (checkOrigResult.stdout.trim() === "yes") {
-            lsphpBin = vhostPhp;
-          }
-        }
-      }
-    }
-  } catch {
-    // Ignore and fallback
-  }
-
-  // 2. Fallback: Find the highest version of OpenLiteSpeed PHP
-  if (!lsphpBin) {
-    try {
-      const lsphpResult = await executor.execute(
-        `ls /usr/local/lsws/lsphp*/bin/php 2>/dev/null | sort -V | tail -1`,
-      );
-      const bin = lsphpResult.stdout.trim();
-      // Strict path validation — only accept canonical CyberPanel/OpenLiteSpeed paths
-      if (bin && /^\/usr\/local\/lsws\/lsphp\d+\/bin\/php$/.test(bin)) {
-        lsphpBin = bin;
-      }
-    } catch {
-      // lsphp not found — proceed without PHP override
-    }
-  }
 
   try {
     const wpResult = await executor.execute(`which wp 2>/dev/null`);

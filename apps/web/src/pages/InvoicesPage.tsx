@@ -297,7 +297,7 @@ function GenerateDialog({
     queryKey: ["projects-for-invoice", selectedClientId],
     queryFn: () =>
       api.get<{ items: DialogProject[] }>(
-        `/projects?client_id=${selectedClientId}&limit=200`,
+        `/projects?client_id=${selectedClientId}&limit=100`,
       ),
     enabled: mode === "client" && !!selectedClientId,
   });
