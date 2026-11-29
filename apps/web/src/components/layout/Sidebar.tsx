@@ -100,17 +100,25 @@ function NavItem({
       to={to}
       onClick={onNavigate}
       className={cn(
-        "flex items-center text-sm font-medium transition-colors relative group w-full",
+        "flex items-center text-sm font-medium transition-all relative group w-full",
         collapsed
-          ? "justify-center px-0 py-3 rounded-none"
-          : "rounded-md gap-3 px-3 py-2",
+          ? "justify-center px-0 py-2.5 rounded-lg mx-auto w-10 h-10"
+          : "rounded-lg gap-3 px-3 py-2",
         isActive
-          ? "bg-primary text-primary-foreground"
-          : "text-muted-foreground hover:bg-accent hover:text-foreground",
+          ? "bg-primary/10 text-primary font-semibold dark:bg-primary/15"
+          : "text-muted-foreground hover:bg-accent/70 hover:text-foreground",
       )}
     >
-      <Icon className="h-4 w-4 shrink-0" />
-      {!collapsed && <span>{label}</span>}
+      <Icon
+        className={cn(
+          "h-4 w-4 shrink-0 transition-transform duration-150 group-hover:scale-105",
+          isActive && "text-primary",
+        )}
+      />
+      {!collapsed && <span className="truncate">{label}</span>}
+      {isActive && !collapsed && (
+        <span className="ml-auto w-1.5 h-1.5 rounded-full bg-primary" />
+      )}
     </NavLink>
   );
 

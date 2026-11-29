@@ -309,7 +309,7 @@ export function Header({ onOpenSearch }: { onOpenSearch?: () => void }) {
   };
 
   return (
-    <header className="h-14 border-b flex items-center justify-between px-4 bg-card shrink-0 gap-4">
+    <header className="h-14 border-b border-border/60 flex items-center justify-between px-4 bg-card/85 backdrop-blur-md sticky top-0 z-30 shrink-0 gap-4 transition-colors">
       <div className="flex items-center gap-3">
         {/* Mobile sidebar trigger */}
         <Sheet open={mobileOpen} onOpenChange={setMobileOpen}>
@@ -356,13 +356,13 @@ export function Header({ onOpenSearch }: { onOpenSearch?: () => void }) {
             variant="outline"
             size="sm"
             onClick={onOpenSearch}
-            className="flex h-9 w-9 shrink-0 items-center justify-center px-0 text-muted-foreground md:h-8 md:w-48 md:justify-start md:gap-2 md:px-3 md:text-xs"
+            className="flex h-8.5 w-8.5 shrink-0 items-center justify-center rounded-lg border-border/70 bg-background/50 px-0 text-muted-foreground hover:bg-accent/80 hover:text-foreground md:h-8.5 md:w-52 md:justify-start md:gap-2.5 md:px-3 md:text-xs transition-all shadow-2xs"
             aria-label="Search pages, projects, and operations"
             title="Search"
           >
-            <Search className="h-3.5 w-3.5" />
-            <span className="sr-only md:not-sr-only">Search…</span>
-            <kbd className="ml-auto hidden font-mono text-xs md:inline-flex">
+            <Search className="h-3.5 w-3.5 shrink-0 opacity-70" />
+            <span className="sr-only md:not-sr-only text-muted-foreground/90">Search platform…</span>
+            <kbd className="ml-auto hidden rounded border border-border/80 bg-muted/60 px-1.5 py-0.5 font-mono text-[10px] font-medium text-muted-foreground md:inline-flex">
               ⌘K
             </kbd>
           </Button>
