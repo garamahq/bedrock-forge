@@ -16,7 +16,7 @@ import {
 } from "fs/promises";
 import { dirname } from "path";
 import { randomUUID } from "crypto";
-import type { Readable } from "stream";
+import { PassThrough, type Readable } from "stream";
 import {
   GdriveFilePath,
   normalizeGoogleDriveFolderId,
@@ -383,7 +383,13 @@ export class RcloneService {
     child.once("close", () => {
       void this.syncRefreshedConfig().catch(() => undefined);
     });
-    return { child, stream: child.stdout as Readable };
+    // ChildProcess drains stdout on exit. Buffer it immediately so short
+    // archives survive until the asynchronous SSH/SFTP connection is ready.
+    const stream = new PassThrough();
+    child.stdout.on("error", (error: Error) => stream.destroy(error));
+    stream.once("close", () => child.stdout.destroy());
+    child.stdout.pipe(stream);
+    return { child, stream };
   }
 
   /**

@@ -10,6 +10,9 @@ import { ModuleRef } from "@nestjs/core";
 import { getQueueToken } from "@nestjs/bullmq";
 import { Queue } from "bullmq";
 import { JOB_TYPES, QUEUES, QueueName } from "@bedrock-forge/shared";
+import { validateSync } from "class-validator";
+import { LighthouseService } from "../lighthouse/lighthouse.service";
+import { TriggerLighthouseAuditDto } from "../lighthouse/dto/lighthouse-audit.dto";
 import {
   JobExecutionsRepository,
   JobExecutionFilter,
@@ -98,6 +101,31 @@ export class JobExecutionsService {
       throw new BadRequestException(
         `Job execution ${id} has status '${jobExec.status}' and cannot be retried.`,
       );
+    }
+
+    if (jobExec.job_type === JOB_TYPES.LIGHTHOUSE_AUDIT) {
+      if (
+        jobExec.queue_name !== QUEUES.MONITORS ||
+        !["failed", "dead_letter"].includes(jobExec.status)
+      ) {
+        throw new BadRequestException("Only failed Lighthouse audits can be retried.");
+      }
+      const payload = jobExec.payload;
+      if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
+        throw new BadRequestException("Lighthouse execution has no valid saved payload.");
+      }
+      const dto = Object.assign(new TriggerLighthouseAuditDto(), {
+        environment_id: jobExec.environment_id
+          ? Number(jobExec.environment_id)
+          : payload.environmentId,
+        url: payload.url,
+        strategy: payload.strategy,
+      });
+      if (validateSync(dto).length > 0) {
+        throw new BadRequestException("Lighthouse execution has invalid target or strategy.");
+      }
+      const lighthouse = this.moduleRef.get(LighthouseService, { strict: false });
+      return lighthouse.trigger(dto);
     }
 
     const payload = readPayloadRecord(jobExec.payload);

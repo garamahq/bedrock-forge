@@ -100,11 +100,18 @@ export class SyncFilesService {
    */
   async pushFiles(
     job: Job,
-    sourceEnv: { root_path: string; type?: string | null },
+    sourceEnv: {
+      root_path: string;
+      type?: string | null;
+      server_id?: bigint | number;
+      server?: { id?: bigint | number };
+    },
     targetEnv: {
       root_path: string;
       type?: string | null;
+      server_id?: bigint | number;
       server: {
+        id?: bigint | number;
         ip_address: string;
         ssh_port: number;
         ssh_user: string;
@@ -120,6 +127,13 @@ export class SyncFilesService {
   ): Promise<void> {
     const sourceSite = sourceEnv.root_path;
     const targetSite = targetEnv.root_path;
+    const sameServer =
+      (sourceEnv.server_id != null &&
+        targetEnv.server_id != null &&
+        String(sourceEnv.server_id) === String(targetEnv.server_id)) ||
+      (sourceEnv.server?.id != null &&
+        targetEnv.server?.id != null &&
+        String(sourceEnv.server.id) === String(targetEnv.server.id));
     const productionSafetyExcludes = this.getProductionPromotionExcludes(
       sourceEnv.type,
       targetEnv.type,
@@ -162,6 +176,7 @@ export class SyncFilesService {
         sourceExecutor,
         tracker,
         allProtectedFileExcludes,
+        sameServer,
       );
     } else {
       await tracker.track({
@@ -188,7 +203,7 @@ export class SyncFilesService {
     });
   }
 
-  /** rsync source → target using SSH, executed on the source server. */
+  /** rsync source → target directly when same-server, otherwise over SSH with pinned known_hosts. */
   private async pushFilesViaRsync(
     job: Job,
     sourceRoot: string,
@@ -206,11 +221,11 @@ export class SyncFilesService {
     sourceExecutor: Executor,
     tracker: StepTracker,
     protectedFileExcludes: string[] = [],
+    sameServer = false,
   ): Promise<void> {
     const keyPath = `/tmp/forge_push_key_${job.id}`;
     const excludeFilePath = `/tmp/forge_rsync_exclude_${job.id}.txt`;
     const knownHostsPath = `/tmp/forge_known_hosts_${job.id}`;
-    const rawKey = await this.sshKey.resolvePrivateKey(targetEnv.server);
 
     const allExcludes = this.buildFileSyncExcludes(protectedFileExcludes);
     const excludeFileContent =
@@ -219,44 +234,9 @@ export class SyncFilesService {
     let rsyncResult: { code: number; stdout: string; stderr: string };
     try {
       await sourceExecutor.pushFile({
-        remotePath: keyPath,
-        content: Buffer.from(rawKey),
-      });
-      await sourceExecutor.execute(`chmod 600 ${shellQuote(keyPath)}`);
-
-      const peerTrust = await this.sshKey.preparePeerKnownHosts(
-        sourceExecutor,
-        {
-          name: targetEnv.server.name,
-          ip_address: targetEnv.server.ip_address,
-          ssh_port: targetEnv.server.ssh_port,
-          host_key_fingerprint: targetEnv.server.host_key_fingerprint ?? null,
-        },
-        knownHostsPath,
-      );
-
-      await sourceExecutor.pushFile({
         remotePath: excludeFilePath,
         content: Buffer.from(excludeFileContent, "utf8"),
       });
-
-      const rsyncCmd = [
-        "rsync",
-        "-az",
-        "--delete",
-        "--no-owner",
-        "--no-group",
-        "--no-perms",
-        "--executability",
-        "--timeout=300",
-        `--exclude-from=${shellQuote(excludeFilePath)}`,
-        "-e",
-        shellQuote(
-          `ssh -i ${keyPath} -p ${targetEnv.server.ssh_port} ${peerTrust.sshOptions} -o ConnectTimeout=30`,
-        ),
-        `${shellQuote(sourceRoot)}/`,
-        `${shellQuote(targetEnv.server.ssh_user)}@${targetEnv.server.ip_address}:${shellQuote(targetRoot)}/`,
-      ].join(" ");
 
       const customCount = protectedFileExcludes.length;
       const loggedExcludes =
@@ -264,12 +244,74 @@ export class SyncFilesService {
           ? `.env, wp-config.php, .htaccess, storage/, node_modules/, builder & disk caches (+ ${customCount} protected uploads/files)`
           : `.env, wp-config.php, .htaccess, storage/, node_modules/, builder & disk caches`;
 
+      let rsyncCmd: string;
+      let redactedCmd: string;
+      let detailTarget: string;
+
+      if (sameServer) {
+        await sourceExecutor.execute(`mkdir -p ${shellQuote(targetRoot)}`);
+        rsyncCmd = [
+          "rsync",
+          "-az",
+          "--delete",
+          "--no-owner",
+          "--no-group",
+          "--no-perms",
+          "--executability",
+          "--timeout=300",
+          `--exclude-from=${shellQuote(excludeFilePath)}`,
+          `${shellQuote(sourceRoot)}/`,
+          `${shellQuote(targetRoot)}/`,
+        ].join(" ");
+        redactedCmd =
+          "rsync -az --delete --no-perms --executability --exclude-from=[excludes] (same-server local)";
+        detailTarget = targetRoot;
+      } else {
+        const rawKey = await this.sshKey.resolvePrivateKey(targetEnv.server);
+        await sourceExecutor.pushFile({
+          remotePath: keyPath,
+          content: Buffer.from(rawKey),
+        });
+        await sourceExecutor.execute(`chmod 600 ${shellQuote(keyPath)}`);
+
+        const peerTrust = await this.sshKey.preparePeerKnownHosts(
+          sourceExecutor,
+          {
+            name: targetEnv.server.name,
+            ip_address: targetEnv.server.ip_address,
+            ssh_port: targetEnv.server.ssh_port,
+            host_key_fingerprint: targetEnv.server.host_key_fingerprint ?? null,
+          },
+          knownHostsPath,
+        );
+
+        rsyncCmd = [
+          "rsync",
+          "-az",
+          "--delete",
+          "--no-owner",
+          "--no-group",
+          "--no-perms",
+          "--executability",
+          "--timeout=300",
+          `--exclude-from=${shellQuote(excludeFilePath)}`,
+          "-e",
+          shellQuote(
+            `ssh -i ${keyPath} -p ${targetEnv.server.ssh_port} ${peerTrust.sshOptions} -o ConnectTimeout=30`,
+          ),
+          `${shellQuote(sourceRoot)}/`,
+          `${shellQuote(targetEnv.server.ssh_user)}@${targetEnv.server.ip_address}:${shellQuote(targetRoot)}/`,
+        ].join(" ");
+        redactedCmd =
+          "rsync -az --delete --no-perms --executability --exclude-from=[excludes] (key redacted)";
+        detailTarget = `${targetEnv.server.ip_address}:${targetRoot}`;
+      }
+
       await tracker.track({
         step: "Syncing site files via rsync",
         level: "info",
-        detail: `${sourceRoot} → ${targetEnv.server.ip_address}:${targetRoot} (excluding: ${loggedExcludes})`,
-        command:
-          "rsync -az --delete --no-perms --executability --exclude-from=[excludes] (key redacted)",
+        detail: `${sourceRoot} → ${detailTarget} (excluding: ${loggedExcludes})`,
+        command: redactedCmd,
       });
 
       const rsyncStart = Date.now();
@@ -277,12 +319,14 @@ export class SyncFilesService {
 
       await tracker.trackCommand(
         "rsync site files",
-        "rsync -az --delete --no-perms --executability --exclude-from=[excludes] (key redacted)",
+        redactedCmd,
         rsyncResult,
         Date.now() - rsyncStart,
       );
     } finally {
-      const cleanupPaths = `${shellQuote(keyPath)} ${shellQuote(excludeFilePath)} ${shellQuote(knownHostsPath)}`;
+      const cleanupPaths = sameServer
+        ? shellQuote(excludeFilePath)
+        : `${shellQuote(keyPath)} ${shellQuote(excludeFilePath)} ${shellQuote(knownHostsPath)}`;
       try {
         const rmRes = await sourceExecutor.execute(`rm -f ${cleanupPaths}`);
         if (rmRes.code !== 0) {

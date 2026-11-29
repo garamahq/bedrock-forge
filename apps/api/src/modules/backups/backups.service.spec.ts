@@ -196,7 +196,7 @@ describe("BackupsService", () => {
       ]);
       (repo as any).reconcileMissingJobExecution = jest.fn().mockResolvedValue(undefined);
       (queue as any).getJob = jest.fn().mockResolvedValue(null);
-      repo.createJobExecutionAndBackup.mockResolvedValue({
+      repo.createJobExecutionAndBackupIfIdle.mockResolvedValue({
         exec: { id: BigInt(56) },
         backup: { id: BigInt(21) },
       });
@@ -348,8 +348,8 @@ describe("BackupsService", () => {
       await expect(svc.remove(10)).rejects.toThrow(BadRequestException);
       expect(repo.delete).not.toHaveBeenCalled();
 
-      // Atomic race fallback when deleteIfTerminal sees status flipped in DB
-      (repo as any).deleteIfTerminal = jest.fn().mockResolvedValue(0);
+      // Atomic race fallback when markDeletingIfTerminal sees status flipped in DB
+      (repo as any).markDeletingIfTerminal = jest.fn().mockResolvedValue(0);
       repo.findById.mockResolvedValueOnce(
         makeBackup({ status: "completed", file_path: "gdrive:f/x.tar.gz" }),
       );

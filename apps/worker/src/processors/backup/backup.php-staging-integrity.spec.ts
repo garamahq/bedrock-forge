@@ -90,7 +90,7 @@ describe("Phase 6C Backup/Restore interpreter, stdout JSON, collisions, staging 
     let prisma: {
       environment: { findUniqueOrThrow: jest.Mock };
       backup: { update: jest.Mock; findUniqueOrThrow: jest.Mock };
-      jobExecution: { update: jest.Mock };
+      jobExecution: { update: jest.Mock; updateMany: jest.Mock };
       wpDbCredentials: { findUnique: jest.Mock };
     };
     let rclone: {
@@ -152,7 +152,10 @@ describe("Phase 6C Backup/Restore interpreter, stdout JSON, collisions, staging 
           update: jest.fn().mockResolvedValue({}),
           findUniqueOrThrow: jest.fn(),
         },
-        jobExecution: { update: jest.fn().mockResolvedValue({}) },
+        jobExecution: {
+          update: jest.fn().mockResolvedValue({}),
+          updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+        },
         wpDbCredentials: { findUnique: jest.fn().mockResolvedValue(null) },
       };
 
@@ -170,7 +173,18 @@ describe("Phase 6C Backup/Restore interpreter, stdout JSON, collisions, staging 
           { provide: SshKeyService, useValue: { getSshConfig: jest.fn().mockResolvedValue({}) } },
           { provide: EncryptionService, useValue: { decrypt: jest.fn((v: string) => v) } },
           { provide: ConfigService, useValue: { get: jest.fn().mockReturnValue("/scripts") } },
-          { provide: getQueueToken(QUEUES.BACKUPS), useValue: { add: jest.fn(), client: Promise.resolve({ get: jest.fn().mockResolvedValue(null) }) } },
+          {
+            provide: getQueueToken(QUEUES.BACKUPS),
+            useValue: {
+              add: jest.fn(),
+              client: Promise.resolve({
+                get: jest.fn().mockResolvedValue(null),
+                set: jest.fn().mockResolvedValue("OK"),
+                eval: jest.fn().mockResolvedValue(1),
+                pexpire: jest.fn().mockResolvedValue(1),
+              }),
+            },
+          },
         ],
       }).compile();
 

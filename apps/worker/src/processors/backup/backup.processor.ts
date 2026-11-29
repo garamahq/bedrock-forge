@@ -1161,7 +1161,7 @@ export class BackupProcessor extends WorkerHost {
 
       const isCrossRestore = backup.environment_id !== BigInt(environmentId);
       const siteUrlArg = isCrossRestore ? ` --site-url=${shellQuote(env.url)}` : "";
-      const restoreCmd = `${shellQuote(restorePhpBin)} ${shellQuote(remoteScript)} --restore --file=${shellQuote(remoteBackupPath)} --docroot=${shellQuote(env.root_path)} --staging-dir=${shellQuote(remoteWorkDir)}${storedCredsArgs}${siteUrlArg}`;
+      const restoreCmd = `${shellQuote(restorePhpBin)} ${shellQuote(remoteScript)} --restore --type=${shellQuote(backup.type ?? "full")} --file=${shellQuote(remoteBackupPath)} --docroot=${shellQuote(env.root_path)} --staging-dir=${shellQuote(remoteWorkDir)}${storedCredsArgs}${siteUrlArg}`;
       const maskedCmd = myCnfPath
         ? restoreCmd.replace(myCnfPath, "/tmp/forge_restore_mycnf_***.cnf")
         : restoreCmd;
@@ -1238,7 +1238,9 @@ export class BackupProcessor extends WorkerHost {
       });
 
       // ── Step D+: Fix file ownership ─────────────────────────────────────
-      await fixCyberPanelOwnership(executor, env.root_path, tracker);
+      if (backup.type !== "db_only") {
+        await fixCyberPanelOwnership(executor, env.root_path, tracker);
+      }
 
       // ── Step D++: Run URL search-replace if Cross-Environment Restore ──
       if (isCrossRestore) {

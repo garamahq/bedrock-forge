@@ -20,13 +20,19 @@ describe("BackupProcessor scheduled retention, failures, orphan cleanup, and res
   let processor: BackupProcessor;
   let prisma: {
     backupSchedule: { findUnique: jest.Mock; update: jest.Mock };
-    jobExecution: { create: jest.Mock; update: jest.Mock };
+    jobExecution: {
+      create: jest.Mock;
+      findFirst: jest.Mock;
+      update: jest.Mock;
+      updateMany: jest.Mock;
+    };
     environment: { findUniqueOrThrow: jest.Mock };
     backup: {
       create: jest.Mock;
       update: jest.Mock;
       findUniqueOrThrow: jest.Mock;
       findMany: jest.Mock;
+      updateMany: jest.Mock;
       deleteMany: jest.Mock;
     };
     wpDbCredentials: { findUnique: jest.Mock };
@@ -42,7 +48,12 @@ describe("BackupProcessor scheduled retention, failures, orphan cleanup, and res
     getRepeatableJobs: jest.Mock;
     removeRepeatableByKey: jest.Mock;
     removeJobScheduler: jest.Mock;
-    client: Promise<{ get: jest.Mock }>;
+    client: Promise<{
+      get: jest.Mock;
+      set: jest.Mock;
+      eval: jest.Mock;
+      pexpire: jest.Mock;
+    }>;
   };
   let executor: {
     execute: jest.Mock;
@@ -72,7 +83,9 @@ describe("BackupProcessor scheduled retention, failures, orphan cleanup, and res
       },
       jobExecution: {
         create: jest.fn().mockResolvedValue({ id: BigInt(88) }),
+        findFirst: jest.fn().mockResolvedValue(null),
         update: jest.fn().mockResolvedValue({}),
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
       },
       environment: {
         findUniqueOrThrow: jest.fn().mockResolvedValue({
@@ -89,6 +102,7 @@ describe("BackupProcessor scheduled retention, failures, orphan cleanup, and res
         update: jest.fn().mockResolvedValue({}),
         findUniqueOrThrow: jest.fn(),
         findMany: jest.fn().mockResolvedValue([]),
+        updateMany: jest.fn().mockResolvedValue({ count: 0 }),
         deleteMany: jest.fn().mockResolvedValue({ count: 0 }),
       },
       wpDbCredentials: { findUnique: jest.fn().mockResolvedValue(null) },
@@ -106,7 +120,12 @@ describe("BackupProcessor scheduled retention, failures, orphan cleanup, and res
       getRepeatableJobs: jest.fn().mockResolvedValue([]),
       removeRepeatableByKey: jest.fn().mockResolvedValue(true),
       removeJobScheduler: jest.fn().mockResolvedValue(true),
-      client: Promise.resolve({ get: jest.fn().mockResolvedValue(null) }),
+      client: Promise.resolve({
+        get: jest.fn().mockResolvedValue(null),
+        set: jest.fn().mockResolvedValue("OK"),
+        eval: jest.fn().mockResolvedValue(1),
+        pexpire: jest.fn().mockResolvedValue(1),
+      }),
     };
 
     const module = await Test.createTestingModule({
@@ -125,7 +144,7 @@ describe("BackupProcessor scheduled retention, failures, orphan cleanup, and res
   });
 
   it("persists job_type=backup:scheduled and handles legacy scheduled records in retention while preserving manual backups (#25)", async () => {
-    jest.spyOn(processor as unknown as { handleCreate: jest.Mock }, "handleCreate").mockResolvedValue(undefined);
+    jest.spyOn(processor as unknown as { _runCreate: jest.Mock }, "_runCreate").mockResolvedValue(undefined);
 
     await processor.process({
       id: "sched-job-1",
@@ -178,24 +197,24 @@ describe("BackupProcessor scheduled retention, failures, orphan cleanup, and res
 
     expect(backupsQueue.add).toHaveBeenCalledWith(
       JOB_TYPES.BACKUP_DELETE_FILE,
-      { filePath: "gdrive:folderABC123/recent_sched.tar.gz" },
+      { backupId: 54, filePath: "gdrive:folderABC123/recent_sched.tar.gz" },
       expect.any(Object),
     );
     expect(backupsQueue.add).toHaveBeenCalledWith(
       JOB_TYPES.BACKUP_DELETE_FILE,
-      { filePath: "gdrive:folderABC123/legacy_sched.tar.gz" },
+      { backupId: 53, filePath: "gdrive:folderABC123/legacy_sched.tar.gz" },
       expect.any(Object),
     );
     expect(backupsQueue.add).not.toHaveBeenCalledWith(
       JOB_TYPES.BACKUP_DELETE_FILE,
-      { filePath: "gdrive:folderABC123/manual.tar.gz" },
+      expect.objectContaining({ filePath: "gdrive:folderABC123/manual.tar.gz" }),
       expect.any(Object),
     );
   });
 
   it("marks BOTH Backup and JobExecution as failed when scheduled backup fails before or after running (#26)", async () => {
     jest
-      .spyOn(processor as unknown as { handleCreate: jest.Mock }, "handleCreate")
+      .spyOn(processor as unknown as { _runCreate: jest.Mock }, "_runCreate")
       .mockRejectedValueOnce(new Error("GDrive upload quota exceeded"));
 
     await expect(

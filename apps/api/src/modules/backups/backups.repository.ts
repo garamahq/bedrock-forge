@@ -113,6 +113,24 @@ export class BackupsRepository {
     return result.count;
   }
 
+  async markDeletingIfTerminal(id: bigint): Promise<number> {
+    const result = await this.prisma.backup.updateMany({
+      where: {
+        id,
+        status: { in: ["completed", "failed"] },
+        OR: [
+          { job_execution_id: null },
+          { jobExecution: { status: { notIn: ["queued", "active"] } } },
+        ],
+      },
+      data: {
+        status: "deleting",
+        error_message: null,
+      },
+    });
+    return result.count;
+  }
+
   createJobExecution(data: {
     queue_name: string;
     job_type?: string;

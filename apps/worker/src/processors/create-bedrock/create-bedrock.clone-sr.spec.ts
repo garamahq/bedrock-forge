@@ -24,12 +24,27 @@ jest.mock("../../utils/processor-utils", () => {
 describe("CreateBedrockProcessor clone serialized URL replace & Bedrock layout (#111, #112)", () => {
   let processor: CreateBedrockProcessor;
   let prisma: any;
-  let srcExecutor: { execute: jest.Mock; pushFile: jest.Mock; pullFile: jest.Mock };
-  let tgtExecutor: { execute: jest.Mock; pushFile: jest.Mock; pullFile: jest.Mock };
+  let srcExecutor: {
+    execute: jest.Mock;
+    pushFile: jest.Mock;
+    pullFile: jest.Mock;
+    pullFileToPath: jest.Mock;
+    pushFileFromStream: jest.Mock;
+  };
+  let tgtExecutor: {
+    execute: jest.Mock;
+    pushFile: jest.Mock;
+    pullFile: jest.Mock;
+    pullFileToPath: jest.Mock;
+    pushFileFromStream: jest.Mock;
+  };
 
   beforeEach(async () => {
     prisma = {
-      jobExecution: { update: jest.fn().mockResolvedValue({}) },
+      jobExecution: {
+        update: jest.fn().mockResolvedValue({}),
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+      },
       environment: {
         findUnique: jest.fn().mockResolvedValue(null),
         findUniqueOrThrow: jest
@@ -84,6 +99,10 @@ describe("CreateBedrockProcessor clone serialized URL replace & Bedrock layout (
       execute: jest.fn().mockResolvedValue({ code: 0, stdout: "ok", stderr: "" }),
       pushFile: jest.fn().mockResolvedValue(undefined),
       pullFile: jest.fn().mockResolvedValue(Buffer.from("-- sql")),
+      pullFileToPath: jest.fn(async (_remotePath: string, localPath: string) => {
+        await require("fs/promises").writeFile(localPath, "-- sql");
+      }),
+      pushFileFromStream: jest.fn().mockResolvedValue(undefined),
     };
     tgtExecutor = {
       execute: jest.fn().mockImplementation(async (cmd: string) => {
@@ -107,6 +126,14 @@ describe("CreateBedrockProcessor clone serialized URL replace & Bedrock layout (
       }),
       pushFile: jest.fn().mockResolvedValue(undefined),
       pullFile: jest.fn().mockResolvedValue(Buffer.from("")),
+      pullFileToPath: jest.fn(async (_remotePath: string, localPath: string) => {
+        await require("fs/promises").writeFile(localPath, "-- sql");
+      }),
+      pushFileFromStream: jest.fn(async (_remotePath: string, stream: AsyncIterable<unknown>) => {
+        for await (const _chunk of stream) {
+          // drain
+        }
+      }),
     };
     (createRemoteExecutor as jest.Mock).mockImplementation(() => tgtExecutor);
 

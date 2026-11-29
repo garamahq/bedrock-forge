@@ -124,11 +124,16 @@ describe("WpActionsService", () => {
         search: "http://old.com",
         replace: "https://new.com",
         dry_run: true,
+        skip_transients: true,
       });
 
       expect(result.dryRun).toBe(true);
       expect(result.exitCode).toBe(0);
       expect(result.stdout).toContain("50 replacements found");
+      const executedCmd = mockExecutor.execute.mock.calls[1][0] as string;
+      expect(executedCmd).toContain("wp search-replace");
+      expect(executedCmd).toContain("--dry-run");
+      expect(executedCmd).not.toContain("--skip-transients");
     });
   });
 

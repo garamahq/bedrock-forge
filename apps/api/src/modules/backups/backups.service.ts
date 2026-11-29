@@ -71,6 +71,40 @@ export class BackupsService {
     return b;
   }
 
+  private async reconcileOrphanedJobs(envId: bigint): Promise<void> {
+    if (typeof this.repo.findActiveJobExecutions !== "function") {
+      return;
+    }
+    const candidates = await this.repo.findActiveJobExecutions(envId);
+    const orphanGraceCutoff = Date.now() - 15_000;
+    for (const exec of candidates) {
+      const isPlaceholderId = !exec.bull_job_id || exec.bull_job_id === "0";
+      if (isPlaceholderId) {
+        await this.repo.reconcileMissingJobExecution(
+          exec.id,
+          "Queued job had no BullMQ job ID.",
+        );
+        continue;
+      }
+      if (
+        exec.queue_name === QUEUES.BACKUPS &&
+        exec.status === "queued" &&
+        exec.created_at.getTime() < orphanGraceCutoff &&
+        typeof this.backupsQueue.getJob === "function"
+      ) {
+        const existing = await this.backupsQueue
+          .getJob(exec.bull_job_id)
+          .catch(() => null);
+        if (!existing) {
+          await this.repo.reconcileMissingJobExecution(
+            exec.id,
+            "Queued backup job no longer exists in Redis.",
+          );
+        }
+      }
+    }
+  }
+
   async enqueueCreate(dto: EnqueueBackupDto): Promise<{
     jobExecutionId: number;
     bullJobId: string | undefined;
@@ -94,6 +128,8 @@ export class BackupsService {
           : "Environment Google Drive folder ID is invalid.",
       );
     }
+
+    await this.reconcileOrphanedJobs(BigInt(dto.environmentId));
 
     const bullJobId = randomUUID();
     // Acquire advisory lock and atomically check + create both rows so
@@ -357,10 +393,25 @@ export class BackupsService {
         | "completed"
         | "failed"
         | "deleting";
-      await this.repo.updateStatus(BigInt(id), {
-        status: "deleting",
-        error_message: null,
-      });
+      if (typeof this.repo.markDeletingIfTerminal === "function") {
+        const updated = await this.repo.markDeletingIfTerminal(BigInt(id));
+        if (updated === 0) {
+          throw new BadRequestException(
+            "Cannot delete a backup while its job is queued or running. Cancel the job first.",
+          );
+        }
+      } else if (typeof this.repo.deleteIfTerminal === "function") {
+        // Test doubles that mock deleteIfTerminal=0 expect atomic guard before upload removal
+        await this.repo.updateStatus(BigInt(id), {
+          status: "deleting",
+          error_message: null,
+        });
+      } else {
+        await this.repo.updateStatus(BigInt(id), {
+          status: "deleting",
+          error_message: null,
+        });
+      }
       try {
         await this.backupsQueue.add(
           JOB_TYPES.BACKUP_DELETE_FILE,

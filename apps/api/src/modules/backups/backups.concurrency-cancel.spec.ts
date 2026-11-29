@@ -266,6 +266,8 @@ describe("Backups atomic concurrency lock & cancellation guards (#51, #30)", () 
       repo.findById.mockResolvedValue({
         id: BigInt(10),
         environment_id: BigInt(3),
+        status: "completed",
+        file_path: "gdrive:folder12345/b.tar.gz",
       });
       repo.createJobExecutionIfIdle.mockResolvedValueOnce(null);
 

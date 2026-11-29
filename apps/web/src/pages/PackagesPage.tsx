@@ -49,7 +49,7 @@ interface HostingPackage {
   storage_gb: number | null;
   bandwidth_gb: number | null;
   max_sites: number | null;
-  is_active: boolean;
+  active: boolean;
 }
 
 interface SupportPackage {
@@ -58,7 +58,7 @@ interface SupportPackage {
   price_monthly: string;
   response_hours: number | null;
   includes_updates: boolean;
-  is_active: boolean;
+  active: boolean;
 }
 
 const hostingSchema = z.object({
@@ -67,7 +67,7 @@ const hostingSchema = z.object({
   storage_gb: z.coerce.number().int().positive().optional().nullable(),
   bandwidth_gb: z.coerce.number().int().positive().optional().nullable(),
   max_sites: z.coerce.number().int().positive().optional().nullable(),
-  is_active: z.boolean().default(true),
+  active: z.boolean().default(true),
 });
 type HostingForm = z.infer<typeof hostingSchema>;
 
@@ -76,7 +76,7 @@ const supportSchema = z.object({
   price_monthly: z.coerce.number().min(0, "Must be ≥ 0"),
   response_hours: z.coerce.number().int().positive().optional().nullable(),
   includes_updates: z.boolean().default(false),
-  is_active: z.boolean().default(true),
+  active: z.boolean().default(true),
 });
 type SupportForm = z.infer<typeof supportSchema>;
 
@@ -109,7 +109,7 @@ function HostingFormDialog({
       storage_gb: initial?.storage_gb ?? undefined,
       bandwidth_gb: initial?.bandwidth_gb ?? undefined,
       max_sites: initial?.max_sites ?? undefined,
-      is_active: initial?.is_active ?? true,
+      active: initial?.active ?? true,
     },
   });
 
@@ -200,8 +200,8 @@ function HostingFormDialog({
           <div className="flex items-center gap-3">
             <Switch
               id="hp-active"
-              checked={watch("is_active")}
-              onCheckedChange={(v) => setValue("is_active", v)}
+              checked={watch("active")}
+              onCheckedChange={(v) => setValue("active", v)}
             />
             <Label htmlFor="hp-active">Active</Label>
           </div>
@@ -257,7 +257,7 @@ function SupportFormDialog({
       price_monthly: initial ? parseFloat(initial.price_monthly) : 0,
       response_hours: initial?.response_hours ?? undefined,
       includes_updates: initial?.includes_updates ?? false,
-      is_active: initial?.is_active ?? true,
+      active: initial?.active ?? true,
     },
   });
 
@@ -337,8 +337,8 @@ function SupportFormDialog({
           <div className="flex items-center gap-3">
             <Switch
               id="sp-active"
-              checked={watch("is_active")}
-              onCheckedChange={(v) => setValue("is_active", v)}
+              checked={watch("active")}
+              onCheckedChange={(v) => setValue("active", v)}
             />
             <Label htmlFor="sp-active">Active</Label>
           </div>
@@ -431,7 +431,7 @@ function HostingTab() {
     {
       header: "Active",
       render: (p) =>
-        p.is_active ? (
+        p.active ? (
           <CheckCircle2 className="h-4 w-4 text-green-500" />
         ) : (
           <XCircle className="h-4 w-4 text-muted-foreground" />
@@ -571,7 +571,7 @@ function SupportTab() {
     {
       header: "Active",
       render: (p) =>
-        p.is_active ? (
+        p.active ? (
           <CheckCircle2 className="h-4 w-4 text-green-500" />
         ) : (
           <XCircle className="h-4 w-4 text-muted-foreground" />

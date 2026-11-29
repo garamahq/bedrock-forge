@@ -25,7 +25,13 @@ import {
 } from "@/components/ui/sheet";
 import { SidebarInner } from "./Sidebar";
 import { ActionCenter } from "@/components/ActionCenter";
-import { NAVIGATION_PAGES } from "@bedrock-forge/shared";
+import {
+  NAVIGATION_PAGES,
+  ROLE_HIERARCHY,
+  ROLES,
+  hasMinimumRole,
+  type Role,
+} from "@bedrock-forge/shared";
 
 const ROUTE_LABELS = Object.fromEntries(
   NAVIGATION_PAGES.map((page) => [page.path.slice(1), page.label]),
@@ -152,6 +158,7 @@ interface InboxItem {
 function NotificationBell() {
   const queryClient = useQueryClient();
   const userId = useAuthStore((s) => s.user?.id ?? null);
+  const isAdmin = useAuthStore((s) => s.user?.roles?.includes("admin") ?? false);
   const [open, setOpen] = useState(false);
 
   const { data: unreadData } = useQuery<{ count: number }>({
@@ -259,13 +266,17 @@ function NotificationBell() {
             </DropdownMenuItem>
           ))
         )}
-        <DropdownMenuSeparator />
-        <DropdownMenuItem
-          asChild
-          className="justify-center text-xs font-medium text-primary py-2.5 cursor-pointer"
-        >
-          <Link to="/notifications">View All Notifications</Link>
-        </DropdownMenuItem>
+        {isAdmin && (
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem
+              asChild
+              className="justify-center text-xs font-medium text-primary py-2.5 cursor-pointer"
+            >
+              <Link to="/notifications">View All Notifications</Link>
+            </DropdownMenuItem>
+          </>
+        )}
       </DropdownMenuContent>
     </DropdownMenu>
   );
@@ -273,6 +284,13 @@ function NotificationBell() {
 
 export function Header({ onOpenSearch }: { onOpenSearch?: () => void }) {
   const { user, logout } = useAuthStore();
+  const isOperator = Boolean(
+    user?.roles?.some(
+      (role) =>
+        role in ROLE_HIERARCHY &&
+        hasMinimumRole(role as Role, ROLES.MAINTAINER),
+    ),
+  );
   const { sidebarCollapsed, toggleSidebar } = useUiStore();
   const [mobileOpen, setMobileOpen] = useState(false);
   const location = useLocation();
@@ -331,7 +349,7 @@ export function Header({ onOpenSearch }: { onOpenSearch?: () => void }) {
       </div>
 
       <div className="flex items-center gap-3">
-        <ActionCenter />
+        {isOperator && <ActionCenter />}
         <NotificationBell />
         {onOpenSearch && (
           <Button

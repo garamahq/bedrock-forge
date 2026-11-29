@@ -35,17 +35,35 @@ describe("search-replace.php contract (#60, #64)", () => {
       const code = `
         define('SEARCH_REPLACE_LIB_ONLY', true);
         require ${JSON.stringify(SCRIPT_PATH)};
-        $payload = 'O:17:"Plugin_Custom_Cfg":3:{s:3:"url";s:16:"https://old.test";s:23:"\\0Plugin_Custom_Cfg\\0priv";s:21:"https://old.test/path";s:8:"*\\0prot";a:1:{i:0;s:20:"https://old.test/one";}}';
-        [$out, $changed, $skipped] = sr_replace_value($payload, 'https://old.test', 'https://longer-new-domain.test');
-        echo json_encode(['out' => $out, 'changed' => $changed, 'skipped' => $skipped]);
+        class Plugin_Custom_Cfg {
+          public string $url;
+          private string $priv;
+          protected array $prot;
+
+          public function __construct(string $url) {
+            $this->url = $url;
+            $this->priv = $url . '/path';
+            $this->prot = [$url . '/one'];
+          }
+        }
+
+        $before = 'https://old.test';
+        $after = 'https://longer-new-domain.test';
+        $payload = serialize(new Plugin_Custom_Cfg($before));
+        [$out, $changed, $skipped] = sr_replace_value($payload, $before, $after);
+        $expected = serialize(new Plugin_Custom_Cfg($after));
+        echo json_encode(['out' => $out, 'expected' => $expected, 'changed' => $changed, 'skipped' => $skipped]);
       `;
       const raw = execFileSync("php", ["-r", code], { encoding: "utf8" });
-      const parsed = JSON.parse(raw) as { out: string; changed: boolean; skipped: number };
-      expect(parsed.changed).toBe(true);
-      expect(parsed.skipped).toBe(0);
-      expect(parsed.out).toContain('O:17:"Plugin_Custom_Cfg":3:');
-      expect(parsed.out).toContain('s:28:"https://longer-new-domain.test"');
-      expect(parsed.out).not.toContain('stdClass');
+      const { out, expected, changed, skipped } = JSON.parse(raw) as {
+        out: string;
+        expected: string;
+        changed: boolean;
+        skipped: number;
+      };
+      expect(changed).toBe(true);
+      expect(skipped).toBe(0);
+      expect(out).toBe(expected);
     });
   }
 });

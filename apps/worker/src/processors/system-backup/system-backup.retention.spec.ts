@@ -35,7 +35,11 @@ describe("SystemBackupProcessor config abort (#40) and scheduled retention (#28)
   let processor: SystemBackupProcessor;
   let prisma: {
     appSetting: { findUnique: jest.Mock };
-    systemBackupSchedule: { findFirst: jest.Mock; update: jest.Mock };
+    systemBackupSchedule: {
+      findUnique: jest.Mock;
+      findFirst: jest.Mock;
+      update: jest.Mock;
+    };
     jobExecution: { create: jest.Mock; update: jest.Mock };
     systemBackup: {
       create: jest.Mock;
@@ -58,6 +62,12 @@ describe("SystemBackupProcessor config abort (#40) and scheduled retention (#28)
     prisma = {
       appSetting: { findUnique: jest.fn() },
       systemBackupSchedule: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: BigInt(1),
+          enabled: true,
+          retention_count: 1,
+          retention_days: 7,
+        }),
         findFirst: jest.fn(),
         update: jest.fn().mockResolvedValue({}),
       },

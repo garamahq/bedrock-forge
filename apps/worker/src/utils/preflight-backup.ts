@@ -100,8 +100,6 @@ export async function runPreflightSafetyBackup(
       environment_id: BigInt(environmentId),
       type: "db_only",
       status: "pending",
-      size_bytes: 0,
-      file_path: "temp",
       job_execution_id: backupExec.id,
     },
   });

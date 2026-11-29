@@ -42,6 +42,9 @@ jest.mock("fs/promises", () => {
       if (String(p).includes("backup.php") || String(p).includes("search-replace.php")) {
         return Buffer.from("<?php echo 'stub';");
       }
+      if (String(p).endsWith(".tar.gz")) {
+        return Buffer.from([0x1f, 0x8b, 0x08, 0x00, 0x00, 0x00]);
+      }
       return actual.readFile(p, ...(args as []));
     }),
   };
@@ -296,6 +299,11 @@ describe("Phase 7A Backup concurrency lock, SSH indeterminate state, stream erro
       child.stdout.end();
     });
     executor.execute.mockImplementation(async (cmd: string) => {
+      if (cmd.includes("stat -c%s")) return { code: 0, stdout: "4096", stderr: "" };
+      if (cmd.includes("tar -tzf")) return { code: 0, stdout: "", stderr: "" };
+      if (cmd.includes("command -v php")) return { code: 0, stdout: "/usr/bin/php", stderr: "" };
+      if (cmd.includes("echo yes")) return { code: 0, stdout: "yes", stderr: "" };
+      if (cmd.includes("-r ")) return { code: 0, stdout: "", stderr: "" };
       if (cmd.includes("--restore")) {
         return { code: 1, indeterminate: true, signal: "SIGTERM", stdout: "", stderr: "" };
       }
@@ -357,6 +365,11 @@ describe("Phase 7A Backup concurrency lock, SSH indeterminate state, stream erro
       child.stdout.end();
     });
     executor.execute.mockImplementation(async (cmd: string) => {
+      if (cmd.includes("stat -c%s")) return { code: 0, stdout: "4096", stderr: "" };
+      if (cmd.includes("tar -tzf")) return { code: 0, stdout: "", stderr: "" };
+      if (cmd.includes("command -v php")) return { code: 0, stdout: "/usr/bin/php", stderr: "" };
+      if (cmd.includes("echo yes")) return { code: 0, stdout: "yes", stderr: "" };
+      if (cmd.includes("-r ")) return { code: 0, stdout: "", stderr: "" };
       if (cmd.includes("--restore")) {
         return { code: 0, stdout: "partial truncated output", stderr: "" };
       }
@@ -378,6 +391,9 @@ describe("Phase 7A Backup concurrency lock, SSH indeterminate state, stream erro
 
   it("uses activity idleTimeoutMs/maxTimeoutMs for backup.php and skips temp deletion when remote process is still active (#53)", async () => {
     executor.execute.mockImplementation(async (cmd: string) => {
+      if (cmd.includes("command -v php")) return { code: 0, stdout: "/usr/bin/php", stderr: "" };
+      if (cmd.includes("echo yes")) return { code: 0, stdout: "yes", stderr: "" };
+      if (cmd.includes("-r ")) return { code: 0, stdout: "", stderr: "" };
       if (cmd.includes("--output=")) {
         throw new Error("Command idle timeout after 900000ms");
       }
@@ -421,6 +437,9 @@ describe("Phase 7A Backup concurrency lock, SSH indeterminate state, stream erro
       cancelActive && key === "forge:cancel:create-upload-cancel" ? "1" : null,
     );
     executor.execute.mockImplementation(async (cmd: string) => {
+      if (cmd.includes("command -v php")) return { code: 0, stdout: "/usr/bin/php", stderr: "" };
+      if (cmd.includes("echo yes")) return { code: 0, stdout: "yes", stderr: "" };
+      if (cmd.includes("-r ")) return { code: 0, stdout: "", stderr: "" };
       if (cmd.includes("--output=")) {
         return { code: 0, stdout: JSON.stringify({ filename: "/tmp/out.tar.gz", size: 2048 }), stderr: "" };
       }

@@ -5,9 +5,10 @@ import { JobExecutionsRepository } from "./job-executions.repository";
 import { JobOrchestratorService } from "./job-orchestrator.service";
 import { BackupsModule } from "../backups/backups.module";
 import { SystemBackupsModule } from "../system-backups/system-backups.module";
+import { LighthouseModule } from "../lighthouse/lighthouse.module";
 
 @Module({
-  imports: [BackupsModule, SystemBackupsModule],
+  imports: [BackupsModule, SystemBackupsModule, LighthouseModule],
   controllers: [JobExecutionsController],
   providers: [
     JobExecutionsService,

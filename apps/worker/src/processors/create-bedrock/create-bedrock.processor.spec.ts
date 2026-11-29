@@ -197,16 +197,24 @@ describe("CreateBedrockProcessor clone & git deploy safety (#90, #91, #92, #110,
   let processor: CreateBedrockProcessor;
   let prisma: any;
   let encryption: { decrypt: jest.Mock; encrypt: jest.Mock };
-  let sshKey: { getSshConfig: jest.Mock; resolvePrivateKey: jest.Mock };
+  let sshKey: {
+    getSshConfig: jest.Mock;
+    resolvePrivateKey: jest.Mock;
+    preparePeerKnownHosts: jest.Mock;
+  };
   let srcExecutor: {
     execute: jest.Mock;
     pushFile: jest.Mock;
     pullFile: jest.Mock;
+    pullFileToPath: jest.Mock;
+    pushFileFromStream: jest.Mock;
   };
   let tgtExecutor: {
     execute: jest.Mock;
     pushFile: jest.Mock;
     pullFile: jest.Mock;
+    pullFileToPath: jest.Mock;
+    pushFileFromStream: jest.Mock;
   };
 
   function makeEnvRecord(overrides: Record<string, any> = {}) {
@@ -264,6 +272,7 @@ describe("CreateBedrockProcessor clone & git deploy safety (#90, #91, #92, #110,
       jobExecution: {
         findUnique: jest.fn().mockResolvedValue({ execution_log: [] }),
         update: jest.fn().mockResolvedValue({}),
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
       },
       environment: {
         findUnique: jest.fn().mockResolvedValue(null),
@@ -305,17 +314,48 @@ describe("CreateBedrockProcessor clone & git deploy safety (#90, #91, #92, #110,
       resolvePrivateKey: jest
         .fn()
         .mockResolvedValue("-----BEGIN OPENSSH PRIVATE KEY-----\nsrc\n-----END OPENSSH PRIVATE KEY-----"),
+      preparePeerKnownHosts: jest.fn().mockResolvedValue({
+        knownHostsPath: "/tmp/cb_known_hosts",
+        sshOptions: "-o StrictHostKeyChecking=yes -o UserKnownHostsFile='/tmp/cb_known_hosts'",
+      }),
     };
 
     srcExecutor = {
       execute: jest.fn().mockResolvedValue({ code: 0, stdout: "ok", stderr: "" }),
       pushFile: jest.fn().mockResolvedValue(undefined),
       pullFile: jest.fn().mockResolvedValue(Buffer.from("-- sql dump\n")),
+      pullFileToPath: jest.fn(async (_remotePath: string, localPath: string) => {
+        await require("fs/promises").writeFile(localPath, "-- sql dump\n");
+      }),
+      pushFileFromStream: jest.fn().mockResolvedValue(undefined),
+    };
+    const defaultTgtExecute = async (cmd: string) => {
+      if (cmd.includes("command -v php")) return { code: 0, stdout: "/usr/bin/php", stderr: "" };
+      if (cmd.includes("echo yes")) return { code: 0, stdout: "yes", stderr: "" };
+      if (cmd.includes("-r ")) return { code: 0, stdout: "", stderr: "" };
+      if (cmd.includes("information_schema.tables")) return { code: 0, stdout: "wp_", stderr: "" };
+      if (cmd.includes("grep -nHF")) return { code: 1, stdout: "", stderr: "" };
+      if (cmd.includes("forge_sr_") || cmd.includes("search-replace.php")) {
+        return {
+          code: 0,
+          stdout: JSON.stringify({ tables_scanned: 5, rows_affected: 3, errors: [] }),
+          stderr: "",
+        };
+      }
+      return { code: 0, stdout: "ok", stderr: "" };
     };
     tgtExecutor = {
-      execute: jest.fn().mockResolvedValue({ code: 0, stdout: "ok", stderr: "" }),
+      execute: jest.fn().mockImplementation(defaultTgtExecute),
       pushFile: jest.fn().mockResolvedValue(undefined),
       pullFile: jest.fn().mockResolvedValue(Buffer.from("")),
+      pullFileToPath: jest.fn(async (_remotePath: string, localPath: string) => {
+        await require("fs/promises").writeFile(localPath, "-- sql dump\n");
+      }),
+      pushFileFromStream: jest.fn(async (_remotePath: string, stream: AsyncIterable<unknown>) => {
+        for await (const _chunk of stream) {
+          // drain
+        }
+      }),
     };
 
     (createRemoteExecutor as jest.Mock).mockImplementation((cfg: any) =>
@@ -391,6 +431,18 @@ describe("CreateBedrockProcessor clone & git deploy safety (#90, #91, #92, #110,
             stderr: exitCode === 127 ? "rsync: command not found" : "rsync error",
           };
         }
+        if (cmd.includes("command -v php")) return { code: 0, stdout: "/usr/bin/php", stderr: "" };
+        if (cmd.includes("echo yes")) return { code: 0, stdout: "yes", stderr: "" };
+        if (cmd.includes("-r ")) return { code: 0, stdout: "", stderr: "" };
+        if (cmd.includes("information_schema.tables")) return { code: 0, stdout: "wp_", stderr: "" };
+        if (cmd.includes("grep -nHF")) return { code: 1, stdout: "", stderr: "" };
+        if (cmd.includes("forge_sr_") || cmd.includes("search-replace.php")) {
+          return {
+            code: 0,
+            stdout: JSON.stringify({ tables_scanned: 5, rows_affected: 3, errors: [] }),
+            stderr: "",
+          };
+        }
         return { code: 0, stdout: "ok", stderr: "" };
       });
       srcExecutor.execute.mockResolvedValue({ code: 0, stdout: "ok", stderr: "" });
@@ -443,6 +495,18 @@ describe("CreateBedrockProcessor clone & git deploy safety (#90, #91, #92, #110,
         expect(cmd).toContain("-p 22");
         return { code: 255, stdout: "", stderr: "Connection refused" };
       }
+      if (cmd.includes("command -v php")) return { code: 0, stdout: "/usr/bin/php", stderr: "" };
+      if (cmd.includes("echo yes")) return { code: 0, stdout: "yes", stderr: "" };
+      if (cmd.includes("-r ")) return { code: 0, stdout: "", stderr: "" };
+      if (cmd.includes("information_schema.tables")) return { code: 0, stdout: "wp_", stderr: "" };
+      if (cmd.includes("grep -nHF")) return { code: 1, stdout: "", stderr: "" };
+      if (cmd.includes("forge_sr_") || cmd.includes("search-replace.php")) {
+        return {
+          code: 0,
+          stdout: JSON.stringify({ tables_scanned: 5, rows_affected: 3, errors: [] }),
+          stderr: "",
+        };
+      }
       return { code: 0, stdout: "ok", stderr: "" };
     });
 
@@ -453,7 +517,21 @@ describe("CreateBedrockProcessor clone & git deploy safety (#90, #91, #92, #110,
 
   it("threads consistent target dbHost across import, search-replace, .env, and credential storage (#110)", async () => {
     for (const host of ["localhost", "db.custom.internal"]) {
-      tgtExecutor.execute.mockClear().mockResolvedValue({ code: 0, stdout: "ok", stderr: "" });
+      tgtExecutor.execute.mockClear().mockImplementation(async (cmd: string) => {
+        if (cmd.includes("command -v php")) return { code: 0, stdout: "/usr/bin/php", stderr: "" };
+        if (cmd.includes("echo yes")) return { code: 0, stdout: "yes", stderr: "" };
+        if (cmd.includes("-r ")) return { code: 0, stdout: "", stderr: "" };
+        if (cmd.includes("information_schema.tables")) return { code: 0, stdout: "wp_", stderr: "" };
+        if (cmd.includes("grep -nHF")) return { code: 1, stdout: "", stderr: "" };
+        if (cmd.includes("forge_sr_") || cmd.includes("search-replace.php")) {
+          return {
+            code: 0,
+            stdout: JSON.stringify({ tables_scanned: 5, rows_affected: 3, errors: [] }),
+            stderr: "",
+          };
+        }
+        return { code: 0, stdout: "ok", stderr: "" };
+      });
       tgtExecutor.pushFile.mockClear();
       prisma.wpDbCredentials.upsert.mockClear();
       (callCpApi as jest.Mock).mockClear();
@@ -524,6 +602,18 @@ describe("CreateBedrockProcessor clone & git deploy safety (#90, #91, #92, #110,
         } else if (cmd.includes("rewrite flush")) {
           events.push("wp-rewrite-flush");
         }
+        if (cmd.includes("command -v php")) return { code: 0, stdout: "/usr/bin/php", stderr: "" };
+        if (cmd.includes("echo yes")) return { code: 0, stdout: "yes", stderr: "" };
+        if (cmd.includes("-r ")) return { code: 0, stdout: "", stderr: "" };
+        if (cmd.includes("information_schema.tables")) return { code: 0, stdout: "wp_", stderr: "" };
+        if (cmd.includes("grep -nHF")) return { code: 1, stdout: "", stderr: "" };
+        if (cmd.includes("forge_sr_") || cmd.includes("search-replace.php")) {
+          return {
+            code: 0,
+            stdout: JSON.stringify({ tables_scanned: 5, rows_affected: 3, errors: [] }),
+            stderr: "",
+          };
+        }
         return { code: 0, stdout: "ok", stderr: "" };
       });
       tgtExecutor.pushFile.mockImplementation(
@@ -569,6 +659,18 @@ describe("CreateBedrockProcessor clone & git deploy safety (#90, #91, #92, #110,
     tgtExecutor.execute.mockImplementation(async (cmd: string) => {
       if (cmd.includes("cache flush") || cmd.includes("rewrite flush")) {
         wpCmdsAfterEnvFail.push(cmd);
+      }
+      if (cmd.includes("command -v php")) return { code: 0, stdout: "/usr/bin/php", stderr: "" };
+      if (cmd.includes("echo yes")) return { code: 0, stdout: "yes", stderr: "" };
+      if (cmd.includes("-r ")) return { code: 0, stdout: "", stderr: "" };
+      if (cmd.includes("information_schema.tables")) return { code: 0, stdout: "wp_", stderr: "" };
+      if (cmd.includes("grep -nHF")) return { code: 1, stdout: "", stderr: "" };
+      if (cmd.includes("forge_sr_") || cmd.includes("search-replace.php")) {
+        return {
+          code: 0,
+          stdout: JSON.stringify({ tables_scanned: 5, rows_affected: 3, errors: [] }),
+          stderr: "",
+        };
       }
       return { code: 0, stdout: "ok", stderr: "" };
     });
@@ -633,9 +735,9 @@ describe("CreateBedrockProcessor clone & git deploy safety (#90, #91, #92, #110,
 
       await expect(processor.process(makeGitDeployJob())).rejects.toThrow();
       expect(prisma.environment.update).not.toHaveBeenCalled();
-      expect(prisma.jobExecution.update).toHaveBeenCalledWith(
+      expect(prisma.jobExecution.updateMany).toHaveBeenCalledWith(
         expect.objectContaining({
-          where: { id: BigInt(99) },
+          where: expect.objectContaining({ id: BigInt(99) }),
           data: expect.objectContaining({ status: "failed" }),
         }),
       );

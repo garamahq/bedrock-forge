@@ -31,12 +31,27 @@ describe("CreateBedrockProcessor peer SSH host verification & key cleanup (#80, 
   let processor: CreateBedrockProcessor;
   let prisma: any;
   let sshKey: any;
-  let srcExecutor: { execute: jest.Mock; pushFile: jest.Mock; pullFile: jest.Mock };
-  let tgtExecutor: { execute: jest.Mock; pushFile: jest.Mock; pullFile: jest.Mock };
+  let srcExecutor: {
+    execute: jest.Mock;
+    pushFile: jest.Mock;
+    pullFile: jest.Mock;
+    pullFileToPath: jest.Mock;
+    pushFileFromStream: jest.Mock;
+  };
+  let tgtExecutor: {
+    execute: jest.Mock;
+    pushFile: jest.Mock;
+    pullFile: jest.Mock;
+    pullFileToPath: jest.Mock;
+    pushFileFromStream: jest.Mock;
+  };
 
   beforeEach(async () => {
     prisma = {
-      jobExecution: { update: jest.fn().mockResolvedValue({}) },
+      jobExecution: {
+        update: jest.fn().mockResolvedValue({}),
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+      },
       environment: {
         findUnique: jest.fn().mockResolvedValue(null),
         findUniqueOrThrow: jest
@@ -110,11 +125,35 @@ describe("CreateBedrockProcessor peer SSH host verification & key cleanup (#80, 
       execute: jest.fn().mockResolvedValue({ code: 0, stdout: "ok", stderr: "" }),
       pushFile: jest.fn().mockResolvedValue(undefined),
       pullFile: jest.fn().mockResolvedValue(Buffer.from("-- sql")),
+      pullFileToPath: jest.fn(async (_remotePath: string, localPath: string) => {
+        await require("fs/promises").writeFile(localPath, "-- sql");
+      }),
+      pushFileFromStream: jest.fn().mockResolvedValue(undefined),
     };
     tgtExecutor = {
-      execute: jest.fn().mockResolvedValue({ code: 0, stdout: "ok", stderr: "" }),
+      execute: jest.fn().mockImplementation(async (cmd: string) => {
+        if (cmd.includes("command -v php")) return { code: 0, stdout: "/usr/bin/php", stderr: "" };
+        if (cmd.includes("echo yes")) return { code: 0, stdout: "yes", stderr: "" };
+        if (cmd.includes("-r ")) return { code: 0, stdout: "", stderr: "" };
+        if (cmd.includes("information_schema.tables")) return { code: 0, stdout: "wp_", stderr: "" };
+        if (cmd.includes("grep -nHF")) return { code: 1, stdout: "", stderr: "" };
+        if (cmd.includes("forge_sr_") || cmd.includes("search-replace.php")) {
+          return {
+            code: 0,
+            stdout: JSON.stringify({ tables_scanned: 5, rows_affected: 3, errors: [] }),
+            stderr: "",
+          };
+        }
+        return { code: 0, stdout: "ok", stderr: "" };
+      }),
       pushFile: jest.fn().mockResolvedValue(undefined),
       pullFile: jest.fn().mockResolvedValue(Buffer.from("")),
+      pullFileToPath: jest.fn().mockResolvedValue(undefined),
+      pushFileFromStream: jest.fn(async (_remotePath: string, stream: AsyncIterable<unknown>) => {
+        for await (const _chunk of stream) {
+          // drain
+        }
+      }),
     };
     (createRemoteExecutor as jest.Mock).mockImplementation((cfg: any) =>
       cfg.host === "198.51.100.20" ? srcExecutor : tgtExecutor,

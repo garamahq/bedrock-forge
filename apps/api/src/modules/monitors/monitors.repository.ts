@@ -65,6 +65,12 @@ export class MonitorsRepository {
     });
   }
 
+  findByEnvironmentId(environmentId: bigint) {
+    return this.prisma.monitor.findUnique({
+      where: { environment_id: environmentId },
+    });
+  }
+
   create(data: MonitorCreateData) {
     return this.prisma.monitor.create({
       data: {

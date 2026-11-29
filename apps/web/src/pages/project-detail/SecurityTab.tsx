@@ -49,7 +49,11 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { FindingItem, AcknowledgeFindingDialog } from "../security/components";
+import {
+  FindingItem,
+  AcknowledgeFindingDialog,
+  type FindingEntry,
+} from "../security/components";
 import {
   DEFAULT_ENVIRONMENT_HARDENING_ACTION_IDS,
   HARDENING_ACTION_GROUP_LABELS,
@@ -59,12 +63,32 @@ import {
   isRiskyEnvironmentHardeningAction,
 } from "../security/constants";
 import type {
-  FindingRow,
-  FindingsResponse,
+  SecurityFindingItem,
   SecuritySchedule,
   HardeningResult,
   EnvironmentSummary,
 } from "../security/types";
+
+const CLOSED_FINDING_STATUSES = new Set([
+  "resolved",
+  "remediated",
+  "false_positive",
+  "ignored",
+]);
+
+function isOpenFindingEntry(row: FindingEntry): boolean {
+  if ("finding_id" in row) return true;
+  return !CLOSED_FINDING_STATUSES.has(row.status);
+}
+
+function toRecordMetadata(
+  value: unknown,
+): Record<string, unknown> | undefined {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return undefined;
+  }
+  return value as Record<string, unknown>;
+}
 
 interface Environment {
   id: number;
@@ -134,7 +158,7 @@ export function SecurityTab({
   const [scheduleSynced, setScheduleSynced] = useState(false);
 
   // Finding acknowledgment state
-  const [ackDialog, setAckDialog] = useState<FindingRow | null>(null);
+  const [ackDialog, setAckDialog] = useState<FindingEntry | null>(null);
 
   const activeEnv = environments.find((e) => e.id === selectedEnvId);
 
@@ -160,12 +184,19 @@ export function SecurityTab({
     data: findingsRes,
     isFetching: isFindingsFetching,
     refetch: refetchFindings,
-  } = useQuery<FindingsResponse>({
+  } = useQuery<{
+    data: FindingEntry[];
+    total: number;
+    page: number;
+    totalPages: number;
+  }>({
     queryKey: ["security-findings", selectedEnvId],
     queryFn: () =>
       api.get(`/security/findings?environment_id=${selectedEnvId}&limit=50`),
     enabled: selectedEnvId !== null,
   });
+
+  const openFindings = (findingsRes?.data ?? []).filter(isOpenFindingEntry);
 
   // 3. Fetch Scan Schedule for the selected environment
   const { data: scheduleData, isLoading: isScheduleLoading } =
@@ -719,8 +750,8 @@ export function SecurityTab({
               <div className="rounded-lg bg-muted/40 p-3 border border-border/40 space-y-2">
                 <div className="flex items-center justify-between">
                   <span className="text-muted-foreground">Plugin Status:</span>
-                  {findingsRes?.data.some(
-                    (f: FindingRow) =>
+                  {openFindings.some(
+                    (f) =>
                       f.category === "SECURE_GUARD" &&
                       f.title.toLowerCase().includes("not active"),
                   ) ? (
@@ -735,8 +766,8 @@ export function SecurityTab({
                 </div>
                 <div className="flex items-center justify-between">
                   <span className="text-muted-foreground">Watchdog MU-Plugin:</span>
-                  {findingsRes?.data.some(
-                    (f: FindingRow) =>
+                  {openFindings.some(
+                    (f) =>
                       f.category === "SECURE_GUARD" &&
                       f.title.toLowerCase().includes("watchdog"),
                   ) ? (
@@ -994,7 +1025,7 @@ export function SecurityTab({
                           className="border-b border-zinc-800/80 pb-2 last:border-b-0"
                         >
                           <div className="flex justify-between items-center text-[10px] text-zinc-500 mb-0.5">
-                            <span>{log.step.replace(/_/g, " ")}</span>
+                            <span>{(log.step ?? "step").replace(/_/g, " ")}</span>
                             <span className={statusColor}>
                               {(log.hardenStatus ?? "info").toUpperCase()}
                             </span>
@@ -1037,7 +1068,7 @@ export function SecurityTab({
                 <Loader2 className="h-6 w-6 animate-spin mx-auto mb-2 text-primary" />
                 <p className="text-xs">Loading environment findings...</p>
               </div>
-            ) : !findingsRes || findingsRes.data.length === 0 ? (
+            ) : openFindings.length === 0 ? (
               <div className="py-12 text-center text-muted-foreground space-y-1">
                 <ShieldCheck className="h-10 w-10 text-success mx-auto opacity-40 mb-1" />
                 <p className="text-xs font-semibold text-foreground">
@@ -1049,25 +1080,40 @@ export function SecurityTab({
               </div>
             ) : (
               <div className="space-y-2 max-h-[400px] overflow-y-auto pr-1">
-                {findingsRes.data.map((row) => (
-                  <FindingItem
-                    key={`${row.scan_id}-${row.finding_id}`}
-                    finding={{
-                      id: row.finding_id,
-                      severity: row.severity,
-                      category: row.category,
-                      title: row.title,
-                      description: row.description,
-                      remediation: row.remediation,
-                      resource: row.resource,
-                      metadata: row.metadata,
-                    }}
-                    row={row}
-                    targetType="environment"
-                    onFix={handleFixFinding}
-                    onAck={(r) => setAckDialog(r)}
-                  />
-                ))}
+                {openFindings.map((row) => {
+                  const rowId = "finding_id" in row ? row.finding_id : String(row.id);
+                  const remediation =
+                    "remediation" in row && row.remediation
+                      ? row.remediation
+                      : "recommendation" in row
+                        ? (row.recommendation ?? undefined)
+                        : undefined;
+                  const metadata =
+                    "metadata" in row && row.metadata
+                      ? row.metadata
+                      : "evidence" in row
+                        ? toRecordMetadata(row.evidence)
+                        : undefined;
+                  return (
+                    <FindingItem
+                      key={`${row.scan_id ?? "s"}-${rowId}`}
+                      finding={{
+                        id: rowId,
+                        severity: row.severity,
+                        category: row.category,
+                        title: row.title,
+                        description: row.description,
+                        remediation,
+                        resource: row.resource ?? undefined,
+                        metadata,
+                      }}
+                      row={row}
+                      targetType="environment"
+                      onFix={handleFixFinding}
+                      onAck={(r) => setAckDialog(r)}
+                    />
+                  );
+                })}
               </div>
             )}
           </CardContent>

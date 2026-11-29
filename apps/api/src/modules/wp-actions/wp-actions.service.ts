@@ -292,9 +292,8 @@ export class WpActionsService {
       parts.push("--dry-run");
     }
 
-    if (dto.skip_transients ?? true) {
-      parts.push("--skip-transients");
-    }
+    // Note: WP-CLI `search-replace` has no `--skip-transients` option (it errors with "unknown --skip-transients parameter").
+    // `dto.skip_transients` remains accepted on the DTO for backwards compatibility.
 
     parts.push("--report");
     parts.push(`--path=${shellQuote(wpPath)}`);

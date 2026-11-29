@@ -544,8 +544,13 @@ export async function buildWpCliPrefix(
     }
 
     if (owner) {
-      prefix = `sudo -u ${owner}`;
-      allowRootFlag = "";
+      const sudoCheck = await executor
+        .execute("command -v sudo >/dev/null 2>&1 || echo no")
+        .catch(() => ({ code: 1, stdout: "no", stderr: "" }));
+      if (sudoCheck.stdout.trim() !== "no") {
+        prefix = `sudo -u ${owner}`;
+        allowRootFlag = "";
+      }
     }
   } catch {
     // detection failed — proceed with --allow-root

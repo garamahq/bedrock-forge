@@ -51,6 +51,11 @@ export interface SecurityFindingItem {
     url: string;
     project?: { id: number; name: string };
   } | null;
+  scan?: {
+    id: number;
+    scan_type: string;
+    completed_at: string | null;
+  } | null;
   transitions?: SecurityFindingTransition[];
 }
 

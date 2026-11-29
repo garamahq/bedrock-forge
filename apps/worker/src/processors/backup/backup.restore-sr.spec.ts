@@ -48,13 +48,18 @@ describe("BackupProcessor restore URL search-replace & literal file safety (#19,
 
   beforeEach(async () => {
     prisma = {
-      jobExecution: { update: jest.fn().mockResolvedValue({}) },
+      jobExecution: {
+        update: jest.fn().mockResolvedValue({}),
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+      },
       backup: {
         findUniqueOrThrow: jest.fn().mockResolvedValue({
           id: BigInt(7),
           environment_id: BigInt(1),
           type: "full",
-          file_path: "gdrive:folder/backup.tar.gz",
+          status: "completed",
+          size_bytes: BigInt(3),
+          file_path: "gdrive:folder12345/backup.tar.gz",
           environment: { id: BigInt(1), url: "https://old.test" },
         }),
         update: jest.fn().mockResolvedValue({}),
@@ -88,8 +93,13 @@ describe("BackupProcessor restore URL search-replace & literal file safety (#19,
 
     executor = {
       execute: jest.fn().mockImplementation(async (cmd: string) => {
+        if (cmd.includes("stat -c%s")) return { code: 0, stdout: "3", stderr: "" };
+        if (cmd.includes("tar -tzf")) return { code: 0, stdout: "", stderr: "" };
+        if (cmd.includes("command -v php")) return { code: 0, stdout: "/usr/bin/php", stderr: "" };
+        if (cmd.includes("echo yes")) return { code: 0, stdout: "yes", stderr: "" };
+        if (cmd.includes("-r ")) return { code: 0, stdout: "", stderr: "" };
         if (cmd.includes("backup.php")) {
-          return { code: 0, stdout: JSON.stringify({ status: "ok" }), stderr: "" };
+          return { code: 0, stdout: JSON.stringify({ status: "restored", db_imported: true }), stderr: "" };
         }
         if (cmd.includes("information_schema.tables")) {
           return { code: 0, stdout: "wp_", stderr: "" };
@@ -111,7 +121,11 @@ describe("BackupProcessor restore URL search-replace & literal file safety (#19,
       }),
       pushFile: jest.fn().mockResolvedValue(undefined),
       pullFileToPath: jest.fn().mockResolvedValue(undefined),
-      pushFileFromStream: jest.fn().mockResolvedValue(undefined),
+      pushFileFromStream: jest.fn(async (_p: string, stream: Readable) => {
+        for await (const _chunk of stream) {
+          // drain
+        }
+      }),
     };
     (createRemoteExecutor as jest.Mock).mockReturnValue(executor);
 
@@ -157,7 +171,12 @@ describe("BackupProcessor restore URL search-replace & literal file safety (#19,
           provide: getQueueToken(QUEUES.BACKUPS),
           useValue: {
             add: jest.fn(),
-            client: Promise.resolve({ get: jest.fn().mockResolvedValue(null) }),
+            client: Promise.resolve({
+              get: jest.fn().mockResolvedValue(null),
+              set: jest.fn().mockResolvedValue("OK"),
+              eval: jest.fn().mockResolvedValue(1),
+              pexpire: jest.fn().mockResolvedValue(1),
+            }),
           },
         },
       ],
@@ -177,8 +196,13 @@ describe("BackupProcessor restore URL search-replace & literal file safety (#19,
 
   it("fails restore when search-replace.php reports error and NEVER runs plain SQL REPLACE fallback (#19, #60)", async () => {
     executor.execute.mockImplementation(async (cmd: string) => {
+      if (cmd.includes("stat -c%s")) return { code: 0, stdout: "3", stderr: "" };
+      if (cmd.includes("tar -tzf")) return { code: 0, stdout: "", stderr: "" };
+      if (cmd.includes("command -v php")) return { code: 0, stdout: "/usr/bin/php", stderr: "" };
+      if (cmd.includes("echo yes")) return { code: 0, stdout: "yes", stderr: "" };
+      if (cmd.includes("-r ")) return { code: 0, stdout: "", stderr: "" };
       if (cmd.includes("backup.php")) {
-        return { code: 0, stdout: JSON.stringify({ status: "ok" }), stderr: "" };
+        return { code: 0, stdout: JSON.stringify({ status: "restored", db_imported: true }), stderr: "" };
       }
       if (cmd.includes("information_schema.tables")) {
         return { code: 0, stdout: "wp_", stderr: "" };
@@ -227,8 +251,13 @@ describe("BackupProcessor restore URL search-replace & literal file safety (#19,
 
     // Non-zero exit from sed must fail restore rather than swallowing
     executor.execute.mockImplementation(async (cmd: string) => {
+      if (cmd.includes("stat -c%s")) return { code: 0, stdout: "3", stderr: "" };
+      if (cmd.includes("tar -tzf")) return { code: 0, stdout: "", stderr: "" };
+      if (cmd.includes("command -v php")) return { code: 0, stdout: "/usr/bin/php", stderr: "" };
+      if (cmd.includes("echo yes")) return { code: 0, stdout: "yes", stderr: "" };
+      if (cmd.includes("-r ")) return { code: 0, stdout: "", stderr: "" };
       if (cmd.includes("backup.php")) {
-        return { code: 0, stdout: JSON.stringify({ status: "ok" }), stderr: "" };
+        return { code: 0, stdout: JSON.stringify({ status: "restored", db_imported: true }), stderr: "" };
       }
       if (cmd.includes("information_schema.tables")) {
         return { code: 0, stdout: "wp_", stderr: "" };

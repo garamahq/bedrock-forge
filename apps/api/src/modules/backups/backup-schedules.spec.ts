@@ -134,6 +134,7 @@ describe("Phase 6B Schedule lifecycle, status guard, and restore validation (#29
       findEnvironment: jest.fn().mockResolvedValue({ id: BigInt(1), project_id: BigInt(1) }),
       hasActiveJob: jest.fn().mockResolvedValue(false),
       createJobExecution: jest.fn().mockResolvedValue({ id: BigInt(50) }),
+      createJobExecutionIfIdle: jest.fn().mockResolvedValue({ id: BigInt(50) }),
     };
     const queue = { add: jest.fn().mockResolvedValue({ id: "restore-1" }) };
     const svc = new BackupsService(repo as never, queue as never);

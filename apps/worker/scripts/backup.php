@@ -291,7 +291,7 @@ $cliSiteUrl = $opts['site-url'] ?? null;
 // Parse mycnf override if supplied to avoid command-line argument exposure
 $mycnf = $opts['mycnf'] ?? null;
 if ($mycnf && file_exists($mycnf)) {
-    $ini = parse_ini_file($mycnf, true);
+    $ini = parse_ini_file($mycnf, true, INI_SCANNER_RAW);
     $section = isset($ini['client']) ? $ini['client'] : (isset($ini['mysql']) ? $ini['mysql'] : $ini);
     if (!empty($section['user'])) $cliDbUser = $section['user'];
     if (!empty($section['password'])) $cliDbPass = $section['password'];
@@ -347,10 +347,56 @@ if ($restore) {
         exit(1);
     }
 
+    // Inspect the archive before touching site files. Older callers omit --type.
+    $members = [];
+    $listCode = 0;
+    exec('tar -tzf ' . escapeshellarg($file) . ' 2>/dev/null', $members, $listCode);
+    if ($listCode !== 0 || empty($members)) {
+        fwrite(STDERR, "ERROR: Backup archive is unreadable or empty\n");
+        exit(1);
+    }
+    $sqlMembers = [];
+    $hasSiteFiles = false;
+    $sitePrefix = basename($docrootTrimmed) . '/';
+    foreach ($members as $member) {
+        if ($member === '' || $member[0] === '/' || preg_match('#(^|/)\.\.(/|$)#', $member)) {
+            fwrite(STDERR, "ERROR: Backup archive contains an unsafe path\n");
+            exit(1);
+        }
+        if (preg_match('/^forge_db_[a-zA-Z0-9_]+\.sql$/D', $member)) {
+            $sqlMembers[] = $member;
+        } elseif (strpos($member, $sitePrefix) === 0) {
+            $hasSiteFiles = true;
+        }
+    }
+    $restoreType = $opts['type'] ?? ($hasSiteFiles ? (empty($sqlMembers) ? 'files_only' : 'full') : 'db_only');
+    if (!in_array($restoreType, ['full', 'db_only', 'files_only', 'incremental'], true)) {
+        fwrite(STDERR, "ERROR: Unsupported restore type\n");
+        exit(1);
+    }
+    $restoreFiles = $restoreType !== 'db_only';
+    $restoreDatabase = $restoreType !== 'files_only';
+    if (($restoreFiles && !$hasSiteFiles) || ($restoreDatabase && count($sqlMembers) !== 1)) {
+        fwrite(STDERR, "ERROR: Backup archive does not contain the required site files or database dump\n");
+        exit(1);
+    }
+    $sqlFiles = [];
+    if ($restoreDatabase) {
+        $sqlCode = 0;
+        $sqlOut = [];
+        exec('tar -xzf ' . escapeshellarg($file) . ' -C ' . escapeshellarg($runStageDir) . ' --no-same-owner -- ' . escapeshellarg($sqlMembers[0]) . ' 2>&1', $sqlOut, $sqlCode);
+        if ($sqlCode !== 0) {
+            fwrite(STDERR, "ERROR: Could not stage the database dump\n");
+            exit(1);
+        }
+        $sqlFiles[] = $runStageDir . '/' . $sqlMembers[0];
+        chmod($sqlFiles[0], 0600);
+    }
+
     // ── Wipe the existing docroot before extracting ────────────────────────
     // Deleting the docroot first guarantees the result is an exact mirror of
     // the backup. We only delete AFTER confirming the archive file exists.
-    if (is_dir($docroot)) {
+    if ($restoreFiles && is_dir($docroot)) {
         // Step 0: remove any immutable or append-only attributes that may have been set for security
         exec('chattr -R -i -a ' . escapeshellarg($docroot) . ' 2>/dev/null || true');
         // Step 1: ensure all directories and files are writable by current user
@@ -373,7 +419,8 @@ if ($restore) {
     if (tarSupportsCheckpoint()) {
         $tarFlags .= " --checkpoint=5000 --checkpoint-action=" . escapeshellarg("echo=[progress] tar extract record #%u");
     }
-    $cmd = "tar -xzf " . escapeshellarg($file) . " -C " . escapeshellarg($extractTo) . " " . $tarFlags . " 2>&1";
+    if ($restoreFiles) {
+    $cmd = "tar -xzf " . escapeshellarg($file) . " -C " . escapeshellarg($extractTo) . " " . $tarFlags . " -- " . escapeshellarg(basename($docrootTrimmed)) . " 2>&1";
     ['code' => $code, 'output' => $out] = runTrackedCommand($cmd, null, null, 'tar extract');
     if ($code > 0) {
         $nonFatal = true;
@@ -399,9 +446,9 @@ if ($restore) {
         }
     }
 
+    }
     // ── Database import ────────────────────────────────────────────────────
     $dbImported = false;
-    $sqlFiles   = glob($extractTo . '/forge_db_*.sql');
 
     if (!empty($sqlFiles)) {
         $sqlFile = $sqlFiles[0];
@@ -414,6 +461,7 @@ if ($restore) {
             $creds['DB_PASSWORD'] = $cliDbPass;
             $creds['DB_HOST']     = $cliDbHost;
 
+            if ($restoreFiles) {
             // Write back to config files — unlock write permission first
             $envFile = $docroot . '/.env';
             if (file_exists($envFile)) {
@@ -450,6 +498,7 @@ if ($restore) {
             }
         }
 
+            }
         $canImport = !empty($creds['DB_NAME']) && !empty($creds['DB_USER'])
             && !empty($creds['DB_PASSWORD']) && !empty($creds['DB_HOST']);
 
@@ -488,13 +537,16 @@ if ($restore) {
                 fwrite(STDERR, "DB imported: {$creds['DB_NAME']} from " . basename($sqlFile) . "\n");
             }
         } else {
-            fwrite(STDERR, "WARNING: SQL dump found but DB credentials could not be resolved — skipping DB import\n");
+            fwrite(STDERR, "ERROR: SQL dump found but DB credentials could not be resolved\n");
+            exit(1);
         }
 
         @unlink($sqlFile);
     }
 
-    fixSiteOwnershipAndPermissions($docroot);
+    if ($restoreFiles) {
+        fixSiteOwnershipAndPermissions($docroot);
+    }
 
     $forgeCleanupState['succeeded'] = true;
     echo json_encode(['status' => 'restored', 'file' => $file, 'db_imported' => $dbImported]) . "\n";

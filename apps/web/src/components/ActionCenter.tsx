@@ -26,6 +26,12 @@ import {
 import { ExecutionLogPanel } from "@/components/ui/execution-log-panel";
 import { AlertDialog } from "@/components/ui/alert-dialog";
 import { useAuthStore } from "@/store/auth.store";
+import {
+  ROLE_HIERARCHY,
+  ROLES,
+  hasMinimumRole,
+  type Role,
+} from "@bedrock-forge/shared";
 
 interface JobExecutionRow {
   id: number;
@@ -208,6 +214,13 @@ export function ActionCenter() {
   const isAdmin = useAuthStore(
     (state) => state.user?.roles?.includes("admin") ?? false,
   );
+  const canViewJobs = useAuthStore((state) =>
+    (state.user?.roles ?? []).some(
+      (role) =>
+        role in ROLE_HIERARCHY &&
+        hasMinimumRole(role as Role, ROLES.MAINTAINER),
+    ),
+  );
   const [open, setOpen] = useState(false);
   const [expandedId, setExpandedId] = useState<number | null>(null);
   const [isRecovering, setIsRecovering] = useState(false);
@@ -264,6 +277,7 @@ export function ActionCenter() {
   const { data, isFetching, refetch } = useQuery<PageResult>({
     queryKey: ["action-center", "jobs"],
     queryFn: () => api.get("/job-executions?page=1&limit=12"),
+    enabled: canViewJobs,
     staleTime: 5_000,
     refetchInterval: open ? 5_000 : 15_000,
   });
@@ -342,6 +356,8 @@ export function ActionCenter() {
     (job) => job.status === "failed" || job.status === "dead_letter",
   );
   useTick(activeJobs.length > 0);
+
+  if (!canViewJobs) return null;
 
   return (
     <>

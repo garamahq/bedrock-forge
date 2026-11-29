@@ -43,7 +43,7 @@ async function drainStream(stream: Readable): Promise<Buffer> {
 describe("CreateBedrockProcessor clone DB streaming transfer (#107)", () => {
   let processor: CreateBedrockProcessor;
   let prisma: {
-    jobExecution: { update: jest.Mock };
+    jobExecution: { update: jest.Mock; updateMany: jest.Mock };
     environment: {
       findUnique: jest.Mock;
       findUniqueOrThrow: jest.Mock;
@@ -74,7 +74,10 @@ describe("CreateBedrockProcessor clone DB streaming transfer (#107)", () => {
     observedLocalDirs = [];
 
     prisma = {
-      jobExecution: { update: jest.fn().mockResolvedValue({}) },
+      jobExecution: {
+        update: jest.fn().mockResolvedValue({}),
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+      },
       environment: {
         findUnique: jest.fn().mockResolvedValue(null),
         findUniqueOrThrow: jest.fn().mockImplementation(async ({ where }: { where: { id: bigint } }) => {
@@ -145,7 +148,21 @@ describe("CreateBedrockProcessor clone DB streaming transfer (#107)", () => {
     let capturedStreamMode = 0;
     let capturedBytes: Buffer | null = null;
     targetExecutor = {
-      execute: jest.fn().mockResolvedValue({ code: 0, stdout: "ok", stderr: "" }),
+      execute: jest.fn().mockImplementation(async (cmd: string) => {
+        if (cmd.includes("command -v php")) return { code: 0, stdout: "/usr/bin/php", stderr: "" };
+        if (cmd.includes("echo yes")) return { code: 0, stdout: "yes", stderr: "" };
+        if (cmd.includes("-r ")) return { code: 0, stdout: "", stderr: "" };
+        if (cmd.includes("information_schema.tables")) return { code: 0, stdout: "wp_", stderr: "" };
+        if (cmd.includes("grep -nHF")) return { code: 1, stdout: "", stderr: "" };
+        if (cmd.includes("forge_sr_") || cmd.includes("search-replace.php")) {
+          return {
+            code: 0,
+            stdout: JSON.stringify({ tables_scanned: 5, rows_affected: 3, errors: [] }),
+            stderr: "",
+          };
+        }
+        return { code: 0, stdout: "ok", stderr: "" };
+      }),
       pushFile: jest.fn().mockImplementation(async ({ remotePath }: { remotePath: string }) => {
         if (remotePath.includes("cb_clone_")) {
           throw new Error("pushFile(Buffer) must NOT be used for DB dump upload");
@@ -190,6 +207,10 @@ describe("CreateBedrockProcessor clone DB streaming transfer (#107)", () => {
               privateKey: "key",
             })),
             resolvePrivateKey: jest.fn().mockResolvedValue("private-key"),
+            preparePeerKnownHosts: jest.fn().mockResolvedValue({
+              knownHostsPath: "/tmp/cb_known_hosts",
+              sshOptions: "-o StrictHostKeyChecking=yes -o UserKnownHostsFile='/tmp/cb_known_hosts'",
+            }),
           },
         },
         {

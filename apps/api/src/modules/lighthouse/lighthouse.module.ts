@@ -9,5 +9,6 @@ import { LighthouseService } from "./lighthouse.service";
   imports: [BullModule.registerQueue({ name: QUEUES.MONITORS })],
   controllers: [LighthouseController],
   providers: [LighthouseRepository, LighthouseService],
+  exports: [LighthouseService],
 })
 export class LighthouseModule {}

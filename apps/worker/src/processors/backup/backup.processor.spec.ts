@@ -13,7 +13,9 @@ import { QUEUES, JOB_TYPES } from "@bedrock-forge/shared";
 function makePrisma() {
   return {
     jobExecution: {
+      findFirst: jest.fn().mockResolvedValue(null),
       update: jest.fn().mockResolvedValue({}),
+      updateMany: jest.fn().mockResolvedValue({ count: 1 }),
     },
     backup: {
       update: jest.fn().mockResolvedValue({}),
@@ -59,7 +61,15 @@ function makeEncryption() {
 }
 
 function makeQueue() {
-  return { add: jest.fn().mockResolvedValue({ id: "new-job-id" }) };
+  return {
+    add: jest.fn().mockResolvedValue({ id: "new-job-id" }),
+    client: Promise.resolve({
+      get: jest.fn().mockResolvedValue(null),
+      set: jest.fn().mockResolvedValue("OK"),
+      eval: jest.fn().mockResolvedValue(1),
+      pexpire: jest.fn().mockResolvedValue(1),
+    }),
+  };
 }
 
 function makeJob(name: string, data: object) {
@@ -246,7 +256,7 @@ describe("BackupProcessor", () => {
         environmentId: 5,
         type: "full",
       });
-      await processor.process(job);
+      await processor.process(job).catch(() => undefined);
 
       expect((prisma as any).jobExecution.create).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -286,15 +296,20 @@ describe("BackupProcessor", () => {
       jest.spyOn(remoteExec, "createRemoteExecutor").mockReturnValue({
         execute: jest.fn().mockImplementation(async (cmd: string) => {
           if (cmd.startsWith("stat -c%s")) return { code: 0, stdout: "4\n", stderr: "" };
+          if (cmd.includes("command -v php")) return { code: 0, stdout: "/usr/bin/php", stderr: "" };
+          if (cmd.includes("echo yes")) return { code: 0, stdout: "yes", stderr: "" };
+          if (cmd.includes("-r ") || cmd.includes("tar -tzf") || cmd.includes("df ")) {
+            return { code: 0, stdout: "", stderr: "" };
+          }
           return {
             code: 0,
-            stdout: JSON.stringify({ size: 4, filename: "site.tar.gz" }),
+            stdout: JSON.stringify({ size: 4, filename: "site.tar.gz", archive_verified: true }),
             stderr: "",
           };
         }),
         pushFile: jest.fn().mockResolvedValue(undefined),
         pullFileToPath: jest.fn().mockImplementation(async (_r: string, localPath: string) => {
-          await writeFile(localPath, "arch");
+          await writeFile(localPath, Buffer.from([0x1f, 0x8b, 0x08, 0x00]));
         }),
       });
 

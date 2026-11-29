@@ -721,6 +721,7 @@ export class SecurityRepository {
               project: { select: { id: true, name: true } },
             },
           },
+          scan: { select: { id: true, scan_type: true, completed_at: true } },
           transitions: {
             take: 3,
             orderBy: { created_at: "desc" },
@@ -768,6 +769,7 @@ export class SecurityRepository {
               project: { select: { id: true, name: true } },
             },
           },
+          scan: { select: { id: true, scan_type: true, completed_at: true } },
           transitions: {
             orderBy: { created_at: "desc" },
             include: { actor: { select: { id: true, name: true, email: true } } },
