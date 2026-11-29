@@ -1,0 +1,30 @@
+services:
+  sim-target:
+    build:
+      context: .
+      dockerfile: Dockerfile.target
+    image: bedrock-forge/sim-target:latest
+    container_name: bedrock-forge-sim-target
+    hostname: sim-target
+    restart: unless-stopped
+    volumes:
+      - ./ssh-key:/ssh-key:ro
+    ports:
+      - "127.0.0.1:52222:22"
+      - "127.0.0.1:58080:80"
+      - "127.0.0.1:58081:81"
+      - "127.0.0.1:58082:82"
+    networks:
+      forge_net:
+        aliases:
+          - sim-target
+    healthcheck:
+      test: ["CMD-SHELL", "nc -z 127.0.0.1 22 && curl -sf http://127.0.0.1:80/ >/dev/null"]
+      interval: 3s
+      timeout: 3s
+      retries: 15
+
+networks:
+  forge_net:
+    name: bedrock-forge_default
+    external: true

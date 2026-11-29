@@ -1,0 +1,62 @@
+FROM alpine:3.21
+
+RUN apk add --no-cache \
+    openssh \
+    bash \
+    coreutils \
+    curl \
+    git \
+    tar \
+    gzip \
+    rsync \
+    mariadb \
+    mariadb-client \
+    nginx \
+    php83 \
+    php83-cli \
+    php83-fpm \
+    php83-mysqli \
+    php83-pdo \
+    php83-pdo_mysql \
+    php83-json \
+    php83-mbstring \
+    php83-openssl \
+    php83-phar \
+    php83-curl \
+    php83-ctype \
+    php83-dom \
+    php83-xml \
+    php83-simplexml \
+    php83-tokenizer \
+    composer \
+    && ln -sf /usr/bin/php83 /usr/bin/php \
+    && ssh-keygen -A \
+    && mkdir -p /root/.ssh /run/mysqld /run/nginx /var/log/nginx /var/www/prod /var/www/stage /var/www/bedrock \
+    && chmod 700 /root/.ssh
+
+# Install WP-CLI with automatic --allow-root wrapper fallback
+RUN curl -sSL -o /usr/local/bin/wp-cli.phar https://raw.githubusercontent.com/wp-cli/builds/gh-pages/phar/wp-cli.phar \
+    && chmod +x /usr/local/bin/wp-cli.phar \
+    || true
+
+# Create wrapper /usr/local/bin/wp that automatically allows root execution
+RUN cat <<'EOF' > /usr/local/bin/wp
+#!/bin/sh
+if [ -f /usr/local/bin/wp-cli.phar ]; then
+  if echo "$@" | grep -q -- "--allow-root"; then
+    exec php /usr/local/bin/wp-cli.phar "$@"
+  else
+    exec php /usr/local/bin/wp-cli.phar --allow-root "$@"
+  fi
+else
+  echo "WP-CLI is not available" >&2
+  exit 1
+fi
+EOF
+RUN chmod +x /usr/local/bin/wp
+
+COPY init-target.sh /init-target.sh
+RUN chmod +x /init-target.sh
+
+EXPOSE 22 80 81 82
+CMD ["/init-target.sh"]

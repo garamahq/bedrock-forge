@@ -1,7 +1,6 @@
 import {
   IsString,
   IsOptional,
-  IsIP,
   IsInt,
   Min,
   Max,
@@ -13,7 +12,7 @@ import { PartialType } from "@nestjs/mapped-types";
 
 export class CreateServerDto {
   @IsString() @IsNotEmpty() @MaxLength(100) name!: string;
-  @IsIP() ip_address!: string;
+  @IsString() @IsNotEmpty() @MaxLength(255) ip_address!: string;
   @IsOptional()
   @Type(() => Number)
   @IsInt()
