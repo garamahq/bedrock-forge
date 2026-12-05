@@ -226,6 +226,33 @@ describe("BackupsService", () => {
       expect(queue.add).not.toHaveBeenCalled();
     });
 
+    it("passes resolved backupId to BullMQ when snake_case backup_id is supplied", async () => {
+      const backup = makeBackup({
+        id: BigInt(15),
+        environment_id: BigInt(4),
+        status: "completed",
+        file_path: "gdrive:folder/backup.tar.gz",
+      });
+      repo.findById.mockResolvedValue(backup);
+      repo.createJobExecutionIfIdle.mockResolvedValue({
+        id: BigInt(88),
+        bull_job_id: "bull-88",
+      } as never);
+      queue.add.mockResolvedValue({ id: "bull-88" } as never);
+
+      await svc.enqueueRestore({ backup_id: 15 });
+
+      expect(queue.add).toHaveBeenCalledWith(
+        "backup:restore",
+        expect.objectContaining({
+          backupId: 15,
+          environmentId: 4,
+          jobExecutionId: 88,
+        }),
+        expect.any(Object),
+      );
+    });
+
     it("throws NotFoundException when target environment does not exist", async () => {
       const backup = makeBackup({ id: BigInt(10), environment_id: BigInt(3) });
       repo.findById.mockResolvedValue(backup);

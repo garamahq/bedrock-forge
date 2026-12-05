@@ -110,13 +110,17 @@ export class BackupsService {
     bullJobId: string | undefined;
     backupId: number;
   }> {
-    const env = await this.repo.findEnvironment(BigInt(dto.environmentId));
+    const envId = dto.environmentId ?? dto.environment_id;
+    if (!envId) {
+      throw new BadRequestException("environmentId is required to start a backup");
+    }
+    const env = await this.repo.findEnvironment(BigInt(envId));
     if (!env) {
-      throw new NotFoundException(`Environment ${dto.environmentId} not found`);
+      throw new NotFoundException(`Environment ${envId} not found`);
     }
     if (!env.google_drive_folder_id) {
       throw new BadRequestException(
-        `Environment ${dto.environmentId} has no Google Drive folder ID configured.`,
+        `Environment ${envId} has no Google Drive folder ID configured. Bedrock Forge stores backup archives in Google Drive via rclone for off-site disaster recovery. Please configure a Google Drive folder ID for this environment (or in Environment settings) before creating backups.`,
       );
     }
     try {
@@ -124,12 +128,12 @@ export class BackupsService {
     } catch (err) {
       throw new BadRequestException(
         err instanceof Error
-          ? err.message
+          ? `${err.message} (Environment ${envId} Google Drive folder ID must be a canonical folder ID or drive.google.com URL)`
           : "Environment Google Drive folder ID is invalid.",
       );
     }
 
-    await this.reconcileOrphanedJobs(BigInt(dto.environmentId));
+    await this.reconcileOrphanedJobs(BigInt(envId));
 
     const bullJobId = randomUUID();
     // Acquire advisory lock and atomically check + create both rows so
@@ -139,14 +143,14 @@ export class BackupsService {
         queue_name: QUEUES.BACKUPS,
         job_type: JOB_TYPES.BACKUP_CREATE,
         bull_job_id: bullJobId,
-        environment_id: BigInt(dto.environmentId),
-        payload: { environmentId: dto.environmentId, type: dto.type } as Record<
+        environment_id: BigInt(envId),
+        payload: { environmentId: envId, type: dto.type } as Record<
           string,
           string | number
         >,
       },
       {
-        environment_id: BigInt(dto.environmentId),
+        environment_id: BigInt(envId),
         type: dto.type as "full" | "db_only" | "files_only",
         status: "pending",
       },
@@ -162,7 +166,7 @@ export class BackupsService {
       job = await this.backupsQueue.add(
         JOB_TYPES.BACKUP_CREATE,
         {
-          environmentId: dto.environmentId,
+          environmentId: envId,
           type: dto.type,
           jobExecutionId: Number(exec.id),
           backupId: Number(backup.id),
@@ -197,10 +201,14 @@ export class BackupsService {
     jobExecutionId: bigint;
     bullJobId: string | undefined;
   }> {
-    const backup = await this.findOne(dto.backupId);
+    const backupId = dto.backupId ?? dto.backup_id;
+    if (!backupId) {
+      throw new BadRequestException("backupId is required to restore a backup");
+    }
+    const backup = await this.findOne(backupId);
     if (backup.status !== "completed") {
       throw new BadRequestException(
-        `Backup ${dto.backupId} cannot be restored because its status is '${backup.status}' (must be 'completed').`,
+        `Backup ${backupId} cannot be restored because its status is '${backup.status}' (must be 'completed').`,
       );
     }
     try {
@@ -209,19 +217,20 @@ export class BackupsService {
       throw new BadRequestException(
         err instanceof Error
           ? err.message
-          : `Backup ${dto.backupId} does not have a valid restorable file path.`,
+          : `Backup ${backupId} does not have a valid restorable file path.`,
       );
     }
 
+    const requestedTargetEnvId = dto.targetEnvironmentId ?? dto.target_environment_id;
     let targetEnvId = Number(backup.environment_id);
 
-    if (dto.targetEnvironmentId) {
+    if (requestedTargetEnvId) {
       const targetEnv = await this.repo.findEnvironment(
-        BigInt(dto.targetEnvironmentId),
+        BigInt(requestedTargetEnvId),
       );
       if (!targetEnv) {
         throw new NotFoundException(
-          `Target environment ${dto.targetEnvironmentId} not found`,
+          `Target environment ${requestedTargetEnvId} not found`,
         );
       }
 
@@ -230,11 +239,11 @@ export class BackupsService {
       );
       if (!backupEnv || targetEnv.project_id !== backupEnv.project_id) {
         throw new BadRequestException(
-          `Target environment ${dto.targetEnvironmentId} must belong to the same project as the backup's environment.`,
+          `Target environment ${requestedTargetEnvId} must belong to the same project as the backup's environment.`,
         );
       }
 
-      targetEnvId = dto.targetEnvironmentId;
+      targetEnvId = requestedTargetEnvId;
     }
 
     const bullJobId = randomUUID();
@@ -244,7 +253,7 @@ export class BackupsService {
       bull_job_id: bullJobId,
       environment_id: BigInt(targetEnvId),
       payload: {
-        backupId: dto.backupId,
+        backupId: backupId,
         environmentId: targetEnvId,
       } as Record<string, number>,
     });
@@ -258,7 +267,7 @@ export class BackupsService {
       job = await this.backupsQueue.add(
         JOB_TYPES.BACKUP_RESTORE,
         {
-          backupId: dto.backupId,
+          backupId,
           environmentId: targetEnvId,
           jobExecutionId: Number(exec.id),
         },
