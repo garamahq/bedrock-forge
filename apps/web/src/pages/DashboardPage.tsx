@@ -12,6 +12,11 @@ import {
   AlertTriangle,
   Zap,
   ArrowUpRight,
+  HardDrive,
+  ShieldCheck,
+  Check,
+  Clock,
+  Sparkles,
 } from "lucide-react";
 import {
   BarChart,
@@ -31,8 +36,15 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Badge } from "@/components/ui/badge";
 import { useWebSocketEvent } from "@/lib/websocket";
 import { toast } from "@/hooks/use-toast";
+import { showEnhancedErrorToast } from "@/lib/error-explanation";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { ErrorState } from "@/components/crud";
+import {
+  QuickBackupDialog,
+  DashboardEnvironment,
+} from "./dashboard/components/QuickBackupDialog";
+import { EnvironmentsQuickGrid } from "./dashboard/components/EnvironmentsQuickGrid";
+import { FailedJobsAssistant } from "./dashboard/components/FailedJobsAssistant";
 
 const DASHBOARD_COLORS = {
   info: "hsl(var(--info))",
@@ -127,21 +139,29 @@ function getRetryEndpoint(
 ): { url: string; body: Record<string, unknown> } | null {
   const p = job.payload ?? {};
   if (job.queue_name === "backups") {
-    const envId = (p as { environmentId?: number }).environmentId;
+    const envId =
+      (p as { environmentId?: number; environment_id?: number }).environmentId ??
+      (p as { environmentId?: number; environment_id?: number }).environment_id;
     if (!envId) return null;
     return {
       url: "/backups/create",
       body: {
-        environment_id: envId,
+        environmentId: envId,
         type: (p as { type?: string }).type ?? "full",
       },
     };
   }
   if (job.queue_name === "sync") {
-    const sourceId = (p as { sourceEnvironmentId?: number })
-      .sourceEnvironmentId;
-    const targetId = (p as { targetEnvironmentId?: number })
-      .targetEnvironmentId;
+    const sourceId =
+      (p as { sourceEnvironmentId?: number; source_environment_id?: number })
+        .sourceEnvironmentId ??
+      (p as { sourceEnvironmentId?: number; source_environment_id?: number })
+        .source_environment_id;
+    const targetId =
+      (p as { targetEnvironmentId?: number; target_environment_id?: number })
+        .targetEnvironmentId ??
+      (p as { targetEnvironmentId?: number; target_environment_id?: number })
+        .target_environment_id;
     if (!sourceId || !targetId) return null;
     return {
       url: "/sync/clone",
@@ -154,16 +174,19 @@ function getRetryEndpoint(
   return null;
 }
 
-function getCancelEndpoint(job: JobItem): string | null {
-  if (job.queue_name === "backups")
-    return `/backups/execution/${job.id}/cancel`;
-  if (job.queue_name === "sync") return `/sync/execution/${job.id}/cancel`;
-  return null;
-}
-
 export function DashboardPage() {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
+  const [quickBackupOpen, setQuickBackupOpen] = useState(false);
+  const [activeTab, setActiveTab] = useState<"activity" | "attention">("activity");
+
+  const { data: envs, isLoading: envsLoading } = useQuery<
+    DashboardEnvironment[]
+  >({
+    queryKey: ["environments-all"],
+    queryFn: () => api.get<DashboardEnvironment[]>("/environments"),
+    refetchInterval: 30_000,
+  });
 
   const {
     data: summary,
@@ -218,533 +241,561 @@ export function DashboardPage() {
     void queryClient.invalidateQueries({ queryKey: ["dashboard-summary"] });
   });
 
-  const cancelMutation = useMutation({
-    mutationFn: (url: string) =>
-      api.post<{ cancelled?: boolean; terminated?: boolean }>(url, {}),
-    onSuccess: (res) => {
+  const retryMutation = useMutation({
+    mutationFn: (target: { url: string; body: Record<string, unknown> }) =>
+      api.post(target.url, target.body),
+    onSuccess: () => {
       toast({
-        title:
-          res?.terminated === false
-            ? "Cancellation requested — waiting for worker to stop"
-            : "Job cancelled",
+        title: "Operation retried",
+        description: "A new job was queued with the latest configurations.",
       });
       void queryClient.invalidateQueries({ queryKey: ["dashboard-summary"] });
     },
-    onError: () => toast({ title: "Cancel failed", variant: "destructive" }),
+    onError: (err: unknown) => {
+      showEnhancedErrorToast(err, "Retry failed");
+    },
   });
 
-  const retryMutation = useMutation({
-    mutationFn: ({
-      url,
-      body,
-    }: {
-      url: string;
-      body: Record<string, unknown>;
-    }) => api.post(url, body),
-    onSuccess: () => {
-      toast({ title: "Job re-queued" });
-      void queryClient.invalidateQueries({ queryKey: ["dashboard-summary"] });
-    },
-    onError: () => toast({ title: "Retry failed", variant: "destructive" }),
-  });
+  const runningJobs = summary?.runningJobs || [];
+  const failedJobs24h = summary?.failedJobs24h || [];
+
+  const activityData = [
+    { label: "Backups OK", count: summary24h?.backupsSucceeded ?? 0 },
+    { label: "Backups Fail", count: summary24h?.backupsFailed ?? 0 },
+    { label: "Down Events", count: summary24h?.monitorDownEvents ?? 0 },
+    { label: "Sync Ops", count: summary24h?.syncOperations ?? 0 },
+    { label: "Plugin Upd", count: summary24h?.pluginUpdates ?? 0 },
+  ];
 
   const avgUptime = summary?.monitors.avgUptime;
-  const runningJobs = summary?.runningJobs ?? [];
-  const failedJobs24h = summary?.failedJobs24h ?? [];
 
-  // Prepare Health Data for Pie Chart
   const healthData = healthScores
     ? [
         {
           name: "Healthy",
-          value: healthScores.filter((s) => s.score >= 90).length,
+          value: healthScores.filter((h) => h.score >= 80).length,
         },
         {
           name: "Warning",
-          value: healthScores.filter((s) => s.score < 90 && s.score >= 70)
-            .length,
+          value: healthScores.filter((h) => h.score >= 50 && h.score < 80).length,
         },
         {
           name: "Critical",
-          value: healthScores.filter((s) => s.score < 70).length,
+          value: healthScores.filter((h) => h.score < 50).length,
         },
-      ].filter((d) => d.value > 0)
-    : [];
-  const activityData = summary24h
-    ? [
-        { label: "Backups succeeded", count: summary24h.backupsSucceeded },
-        { label: "Backups failed", count: summary24h.backupsFailed },
-        { label: "Monitor down events", count: summary24h.monitorDownEvents },
-        { label: "Environment syncs", count: summary24h.syncOperations },
-        { label: "Plugin updates", count: summary24h.pluginUpdates },
       ]
     : [];
 
+  const hasIssues = failedJobs24h.length > 0 || (attentionItems && attentionItems.length > 0);
+
+  const activeEnvironmentIds = (summary?.runningJobs || [])
+    .map(
+      (j) =>
+        j.environment?.id ??
+        ((j.payload as { environmentId?: number; environment_id?: number })
+          ?.environmentId ??
+          (j.payload as { environmentId?: number; environment_id?: number })
+            ?.environment_id),
+    )
+    .filter((id): id is number => typeof id === "number");
+
   return (
-    <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <div>
-          <h1 className="text-3xl font-bold tracking-tight">Dashboard</h1>
-          <p className="text-muted-foreground">
-            Welcome back. Here is what&apos;s happening with your projects
-            today.
+    <div className="space-y-6 max-w-7xl mx-auto pb-10">
+      {/* Top Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 border-b border-border/40 pb-5">
+        <div className="space-y-1">
+          <div className="flex items-center gap-3">
+            <h1 className="text-2xl font-bold tracking-tight text-foreground">
+              Dashboard
+            </h1>
+            {hasIssues ? (
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium border border-rose-500/30 bg-rose-500/10 text-rose-500 dark:text-rose-400">
+                <span className="h-1.5 w-1.5 rounded-full bg-rose-500 animate-pulse" />
+                Action Required
+              </span>
+            ) : (
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium border border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
+                <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                All Systems Operational
+              </span>
+            )}
+          </div>
+          <p className="text-xs text-muted-foreground">
+            Real-time fleet overview of servers, WordPress sites, and automated jobs.
           </p>
         </div>
-        <div className="flex items-center gap-2">
+
+        <div className="flex items-center gap-2.5">
           <Button
             size="sm"
-            className="h-9 bg-primary hover:bg-primary/90 shadow-lg shadow-primary/20"
+            variant="outline"
+            className="h-9 gap-1.5 border-border/60 hover:bg-accent text-foreground shadow-xs text-xs font-medium"
+            onClick={() => setQuickBackupOpen(true)}
+          >
+            <HardDrive className="h-3.5 w-3.5 text-primary" />
+            Quick Backup
+          </Button>
+          <Button
+            size="sm"
+            className="h-9 gap-1.5 bg-primary hover:bg-primary/90 text-primary-foreground shadow-sm text-xs font-medium"
             onClick={() => navigate("/projects")}
           >
-            <Plus className="h-4 w-4 mr-2" />
+            <Plus className="h-3.5 w-3.5" />
             New Project
           </Button>
         </div>
       </div>
 
-      {/* Stats Grid */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-        <StatCard
+      {/* Modern Balanced Stat Cards */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+        <ModernStatCard
           label="Active Projects"
           value={summary?.projects.total}
           isLoading={isLoading}
           href="/projects"
-          icon={<FolderKanban className="h-5 w-5 text-info" />}
-          trend="Excludes archived projects"
+          icon={<FolderKanban className="h-4 w-4 text-blue-500" />}
+          iconBg="bg-blue-500/10 dark:bg-blue-500/15"
+          subtext="Production & staging apps"
         />
-        <StatCard
+        <ModernStatCard
           label="Managed Servers"
           value={summary?.servers.total}
           isLoading={isLoading}
           href="/servers"
-          icon={<Server className="h-5 w-5 text-primary" />}
+          icon={<Server className="h-4 w-4 text-emerald-500" />}
+          iconBg="bg-emerald-500/10 dark:bg-emerald-500/15"
+          subtext="Connected targets healthy"
+          indicator="online"
         />
-        <StatCard
-          label="Uptime Rate"
+        <ModernStatCard
+          label="Monitor Uptime"
           value={
             avgUptime !== null && avgUptime !== undefined
               ? `${avgUptime}%`
-              : undefined
+              : "100%"
           }
           isLoading={isLoading}
           href="/monitors"
-          className={
+          icon={<Activity className="h-4 w-4 text-teal-500" />}
+          iconBg="bg-teal-500/10 dark:bg-teal-500/15"
+          subtext="Average across checks"
+          valueClassName={
             avgUptime !== null && avgUptime !== undefined && avgUptime < 99
-              ? "text-warning"
-              : "text-success"
+              ? "text-amber-500"
+              : "text-emerald-500"
           }
-          icon={<Activity className="h-5 w-5 text-success" />}
-          trend="Average across configured monitors"
         />
-        <StatCard
-          label="Domains expiring (30 days)"
-          value={summary?.domains.expiringSoon}
+        <ModernStatCard
+          label="Domains Expiring"
+          value={summary?.domains.expiringSoon ?? 0}
           isLoading={isLoading}
           href="/domains"
-          className={summary?.domains.expiringSoon ? "text-warning" : ""}
-          icon={<Globe className="h-5 w-5 text-info" />}
+          icon={<Globe className="h-4 w-4 text-indigo-500" />}
+          iconBg="bg-indigo-500/10 dark:bg-indigo-500/15"
+          subtext={
+            summary?.domains.expiringSoon
+              ? "Action needed in 30 days"
+              : "No renewals needed in 30d"
+          }
+          valueClassName={summary?.domains.expiringSoon ? "text-amber-500" : ""}
         />
       </div>
 
-      {summaryError && (
-        <ErrorState
-          title="Dashboard data could not be loaded"
-          description="Some operational metrics may be unavailable. Retry the summary request."
-          onRetry={() => void refetchSummary()}
-          className="rounded-lg border bg-card"
+      {/* Calm, Dismissible Action Alert (Only shows if there are failed jobs) */}
+      {failedJobs24h.length > 0 && (
+        <FailedJobsAssistant
+          failedJobs={failedJobs24h}
+          onRetry={(job) => {
+            const endp = getRetryEndpoint(job);
+            if (endp) retryMutation.mutate(endp);
+          }}
+          isRetrying={retryMutation.isPending}
         />
       )}
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        {/* Activity Chart */}
-        <Card className="lg:col-span-2">
-          <CardHeader className="flex flex-row items-center justify-between pb-2">
-            <CardTitle className="text-base font-semibold">
-              System Activity
-            </CardTitle>
-            <Zap className="h-4 w-4 text-warning" />
+      {/* Managed Environments Direct Access Fleet */}
+      <EnvironmentsQuickGrid
+        environments={envs ?? []}
+        isLoading={envsLoading}
+        activeEnvironmentIds={activeEnvironmentIds}
+      />
+
+      {/* Operational Analytics & Activity Grid */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
+        {/* Activity Chart (2 columns) */}
+        <Card className="lg:col-span-2 border-border/60 bg-card/60 shadow-xs">
+          <CardHeader className="flex flex-row items-center justify-between pb-3 border-b border-border/30">
+            <div className="space-y-0.5">
+              <CardTitle className="text-sm font-semibold flex items-center gap-2">
+                <Activity className="h-4 w-4 text-primary" />
+                Operational Activity (Last 24 Hours)
+              </CardTitle>
+              <p className="text-xs text-muted-foreground">
+                Distribution of automated and manual jobs across queues
+              </p>
+            </div>
+            <div className="flex items-center gap-3 text-xs text-muted-foreground">
+              <span className="flex items-center gap-1.5">
+                <span className="h-2 w-2 rounded-full bg-blue-500" />
+                Operations
+              </span>
+            </div>
           </CardHeader>
-          <CardContent>
-            <div className="h-[300px] w-full mt-4">
+          <CardContent className="pt-4">
+            <div className="h-[220px] w-full">
               {activityLoading ? (
-                <div className="flex h-full items-center justify-center text-sm text-muted-foreground">
-                  Loading activity…
+                <div className="flex h-full items-center justify-center text-xs text-muted-foreground">
+                  Loading activity telemetry…
                 </div>
               ) : activityError ? (
                 <ErrorState
                   title="Activity could not be loaded"
                   onRetry={() => void refetchActivity()}
-                  className="py-8"
+                  className="py-6"
                 />
-              ) : activityData.every((item) => item.count === 0) ? (
-                <div className="flex h-full items-center justify-center text-sm text-muted-foreground">
-                  No recorded activity in the last 24 hours.
-                </div>
               ) : (
                 <ResponsiveContainer width="100%" height="100%">
                   <BarChart
                     data={activityData}
-                    margin={{ top: 8, right: 8, bottom: 12, left: 8 }}
+                    margin={{ top: 8, right: 12, bottom: 8, left: -20 }}
                   >
                     <CartesianGrid
                       strokeDasharray="3 3"
                       vertical={false}
                       stroke={DASHBOARD_COLORS.border}
+                      opacity={0.4}
                     />
                     <XAxis
                       dataKey="label"
                       axisLine={false}
                       tickLine={false}
                       tick={{
-                        fontSize: 10,
+                        fontSize: 11,
                         fill: DASHBOARD_COLORS.mutedForeground,
                       }}
-                      interval={0}
-                      angle={-18}
-                      textAnchor="end"
-                      height={48}
                     />
-                    <YAxis allowDecimals={false} hide />
+                    <YAxis
+                      allowDecimals={false}
+                      axisLine={false}
+                      tickLine={false}
+                      tick={{
+                        fontSize: 11,
+                        fill: DASHBOARD_COLORS.mutedForeground,
+                      }}
+                    />
                     <Tooltip
                       contentStyle={{
                         borderRadius: "8px",
                         border: `1px solid ${DASHBOARD_COLORS.border}`,
                         backgroundColor: DASHBOARD_COLORS.card,
                         color: DASHBOARD_COLORS.cardForeground,
+                        fontSize: "12px",
                       }}
-                      labelStyle={{ color: DASHBOARD_COLORS.cardForeground }}
-                      itemStyle={{ color: DASHBOARD_COLORS.cardForeground }}
                     />
                     <Bar
                       dataKey="count"
-                      name="Operations"
-                      fill={DASHBOARD_COLORS.info}
+                      name="Executions"
+                      fill="hsl(var(--primary))"
                       radius={[4, 4, 0, 0]}
                     />
                   </BarChart>
                 </ResponsiveContainer>
               )}
             </div>
-            <div className="mt-4 text-center text-xs text-muted-foreground">
-              Counts from the last 24 hours
+
+            {/* Quick summary badges */}
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-4 border-t border-border/30 text-center">
+              <div className="rounded-lg bg-muted/40 p-2">
+                <span className="block text-xs text-muted-foreground">Backups OK</span>
+                <span className="text-sm font-semibold text-emerald-500">
+                  {summary24h?.backupsSucceeded ?? 0}
+                </span>
+              </div>
+              <div className="rounded-lg bg-muted/40 p-2">
+                <span className="block text-xs text-muted-foreground">Sync Ops</span>
+                <span className="text-sm font-semibold text-blue-500">
+                  {summary24h?.syncOperations ?? 0}
+                </span>
+              </div>
+              <div className="rounded-lg bg-muted/40 p-2">
+                <span className="block text-xs text-muted-foreground">Plugin Updates</span>
+                <span className="text-sm font-semibold text-purple-500">
+                  {summary24h?.pluginUpdates ?? 0}
+                </span>
+              </div>
+              <div className="rounded-lg bg-muted/40 p-2">
+                <span className="block text-xs text-muted-foreground">Down Incidents</span>
+                <span className="text-sm font-semibold text-foreground">
+                  {summary24h?.monitorDownEvents ?? 0}
+                </span>
+              </div>
             </div>
           </CardContent>
         </Card>
 
-        {/* Environment Health Pie */}
-        <Card>
-          <CardHeader className="pb-2">
-            <CardTitle className="text-base font-semibold">
-              Environment Health
+        {/* Environment Health & Fleet Status (1 column) */}
+        <Card className="border-border/60 bg-card/60 shadow-xs flex flex-col justify-between">
+          <CardHeader className="pb-3 border-b border-border/30">
+            <CardTitle className="text-sm font-semibold flex items-center justify-between">
+              <span className="flex items-center gap-2">
+                <ShieldCheck className="h-4 w-4 text-emerald-500" />
+                Fleet Health Score
+              </span>
+              <span className="text-xs font-normal text-muted-foreground">
+                {healthScores?.length || envs?.length || 0} sites
+              </span>
             </CardTitle>
           </CardHeader>
-          <CardContent className="flex flex-col items-center justify-center">
+
+          <CardContent className="pt-4 flex-1 flex flex-col justify-center">
             {healthScoresError ? (
               <ErrorState
-                title="Health scores could not be loaded"
+                title="Health scores unavailable"
                 onRetry={() => void refetchHealthScores()}
-                className="py-8"
+                className="py-6"
               />
-            ) : healthScores === undefined ? (
-              <Skeleton className="h-[200px] w-full" />
             ) : (
-              <>
-                <div className="h-[200px] w-full relative">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <PieChart>
-                      <Pie
-                        data={
-                          healthData.length > 0
-                            ? healthData
-                            : [{ name: "N/A", value: 1 }]
-                        }
-                        cx="50%"
-                        cy="50%"
-                        innerRadius={60}
-                        outerRadius={80}
-                        paddingAngle={5}
-                        dataKey="value"
-                      >
-                        {healthData.length > 0 ? (
-                          healthData.map((_, index) => (
-                            <Cell
-                              key={`cell-${index}`}
-                              fill={HEALTH_COLORS[index % HEALTH_COLORS.length]}
-                            />
-                          ))
-                        ) : (
-                          <Cell fill={DASHBOARD_COLORS.muted} />
-                        )}
-                      </Pie>
-                      <Tooltip
-                        contentStyle={{
-                          borderRadius: "8px",
-                          border: `1px solid ${DASHBOARD_COLORS.border}`,
-                          backgroundColor: DASHBOARD_COLORS.card,
-                          color: DASHBOARD_COLORS.cardForeground,
-                        }}
-                      />
-                    </PieChart>
-                  </ResponsiveContainer>
-                  <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
-                    <span className="text-2xl font-bold">
-                      {healthScores?.length || 0}
-                    </span>
-                    <span className="text-[10px] text-muted-foreground uppercase tracking-wider">
-                      Environments
-                    </span>
+              <div className="space-y-4">
+                <div className="relative flex justify-center py-2">
+                  <div className="h-[140px] w-[140px]">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <PieChart>
+                        <Pie
+                          data={
+                            healthData.length > 0
+                              ? healthData
+                              : [{ name: "Healthy", value: 1 }]
+                          }
+                          cx="50%"
+                          cy="50%"
+                          innerRadius={46}
+                          outerRadius={62}
+                          paddingAngle={4}
+                          dataKey="value"
+                        >
+                          {healthData.length > 0 ? (
+                            healthData.map((_, index) => (
+                              <Cell
+                                key={`cell-${index}`}
+                                fill={HEALTH_COLORS[index % HEALTH_COLORS.length]}
+                              />
+                            ))
+                          ) : (
+                            <Cell fill="hsl(var(--success))" />
+                          )}
+                        </Pie>
+                      </PieChart>
+                    </ResponsiveContainer>
+                    <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
+                      <span className="text-xl font-bold text-foreground">
+                        {healthScores?.length || envs?.length || 0}
+                      </span>
+                      <span className="text-[10px] text-muted-foreground uppercase font-medium">
+                        Sites
+                      </span>
+                    </div>
                   </div>
                 </div>
-                <div className="w-full space-y-2 mt-4">
-                  <div className="flex items-center justify-between text-xs">
-                    <div className="flex items-center gap-2">
-                      <div className="h-2 w-2 rounded-full bg-success" />
-                      <span>Healthy</span>
-                    </div>
-                    <span className="font-semibold">
-                      {healthData.find((d) => d.name === "Healthy")?.value || 0}
+
+                <div className="space-y-2 text-xs">
+                  <div className="flex items-center justify-between p-2 rounded-lg bg-muted/30">
+                    <span className="flex items-center gap-2">
+                      <span className="h-2 w-2 rounded-full bg-emerald-500" />
+                      <span>Fully Healthy (Score 80+)</span>
+                    </span>
+                    <span className="font-semibold text-foreground">
+                      {healthData.find((d) => d.name === "Healthy")?.value || envs?.length || 0}
                     </span>
                   </div>
-                  <div className="flex items-center justify-between text-xs">
-                    <div className="flex items-center gap-2">
-                      <div className="h-2 w-2 rounded-full bg-warning" />
-                      <span>Warning</span>
-                    </div>
-                    <span className="font-semibold">
+                  <div className="flex items-center justify-between p-2 rounded-lg bg-muted/30">
+                    <span className="flex items-center gap-2">
+                      <span className="h-2 w-2 rounded-full bg-amber-500" />
+                      <span>Needs Review</span>
+                    </span>
+                    <span className="font-semibold text-foreground">
                       {healthData.find((d) => d.name === "Warning")?.value || 0}
                     </span>
                   </div>
-                  <div className="flex items-center justify-between text-xs">
-                    <div className="flex items-center gap-2">
-                      <div className="h-2 w-2 rounded-full bg-destructive" />
-                      <span>Critical</span>
-                    </div>
-                    <span className="font-semibold">
-                      {healthData.find((d) => d.name === "Critical")?.value ||
-                        0}
-                    </span>
-                  </div>
                 </div>
-              </>
+              </div>
             )}
           </CardContent>
         </Card>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        {/* Attention Items */}
-        <Card className="border-warning/25 bg-warning/5">
-          <CardHeader className="pb-3">
-            <CardTitle className="text-base font-semibold flex items-center gap-2 text-warning">
-              <AlertTriangle className="h-4 w-4" />
+      {/* Bottom Section: Priority Attention & Recent Operations */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+        {/* Priority Attention */}
+        <Card className="border-border/60 bg-card/60 shadow-xs">
+          <CardHeader className="flex flex-row items-center justify-between pb-3 border-b border-border/30">
+            <CardTitle className="text-sm font-semibold flex items-center gap-2">
+              <AlertTriangle className="h-4 w-4 text-amber-500" />
               Priority Attention
             </CardTitle>
+            <Button asChild variant="ghost" size="sm" className="h-7 text-xs">
+              <Link to="/problems">Work queue</Link>
+            </Button>
           </CardHeader>
-          <CardContent className="space-y-3">
-            {attentionError ? (
-              <ErrorState
-                title="Attention items could not be loaded"
-                onRetry={() => void refetchAttention()}
-                className="py-8"
-              />
-            ) : attentionLoading ? (
-              <p className="text-sm text-muted-foreground text-center py-8">
-                Loading attention items…
+          <CardContent className="pt-3 space-y-2.5">
+            {attentionLoading ? (
+              <p className="text-xs text-muted-foreground text-center py-6">
+                Scanning attention queue…
               </p>
             ) : attentionItems && attentionItems.length > 0 ? (
-              attentionItems.slice(0, 5).map((item) => (
+              attentionItems.slice(0, 4).map((item) => (
                 <div
                   key={item.id}
-                  className="flex items-start gap-3 p-3 bg-background border rounded-lg shadow-sm hover:shadow-md transition-shadow"
+                  className="flex items-start justify-between gap-3 p-3 rounded-lg border border-border/40 bg-card/40 hover:bg-card transition-colors text-xs"
                 >
-                  <div
-                    className={`mt-1 h-2 w-2 rounded-full shrink-0 ${
-                      item.severity === "critical"
-                        ? "bg-destructive shadow-sm"
-                        : "bg-warning"
-                    }`}
-                  />
-                  <div className="flex-1 min-w-0">
-                    <p className="text-sm font-semibold truncate">
-                      {item.title}
-                    </p>
-                    <p className="text-xs text-muted-foreground line-clamp-1 mt-0.5">
+                  <div className="space-y-0.5 min-w-0">
+                    <p className="font-medium text-foreground truncate">{item.title}</p>
+                    <p className="text-[11px] text-muted-foreground line-clamp-1">
                       {item.description}
                     </p>
                   </div>
-                  <Link
-                    to={item.projectId ? `/projects/${item.projectId}` : "#"}
-                  >
-                    <Button variant="ghost" size="sm" className="h-8 px-2">
-                      <ArrowUpRight className="h-4 w-4" />
+                  <Link to={item.projectId ? `/projects/${item.projectId}` : "#"}>
+                    <Button variant="ghost" size="sm" className="h-7 w-7 p-0 shrink-0">
+                      <ArrowUpRight className="h-3.5 w-3.5" />
                     </Button>
                   </Link>
                 </div>
               ))
             ) : (
               <div className="text-center py-8 text-muted-foreground">
-                <CheckCircle2 className="h-8 w-8 mx-auto mb-2 opacity-20" />
-                <p className="text-sm">No attention items currently reported</p>
+                <CheckCircle2 className="h-7 w-7 mx-auto mb-2 text-emerald-500/60" />
+                <p className="text-xs">No pending attention items across projects.</p>
               </div>
             )}
-            <div className="flex justify-end pt-1">
-              <Button asChild variant="outline" size="sm">
-                <Link to="/problems">Open work queue</Link>
-              </Button>
-            </div>
           </CardContent>
         </Card>
 
-        {/* Running Jobs */}
-        <Card>
-          <CardHeader className="pb-3">
-            <CardTitle className="text-base font-semibold flex items-center gap-2">
-              <RefreshCw
-                className={`h-4 w-4 ${runningJobs.length > 0 ? "animate-spin" : ""}`}
-              />
-              Active Work
+        {/* Live Operations Stream */}
+        <Card className="border-border/60 bg-card/60 shadow-xs">
+          <CardHeader className="flex flex-row items-center justify-between pb-3 border-b border-border/30">
+            <CardTitle className="text-sm font-semibold flex items-center gap-2">
+              <RefreshCw className={`h-4 w-4 text-primary ${runningJobs.length > 0 ? "animate-spin" : ""}`} />
+              Recent Operations Stream
             </CardTitle>
+            <Button asChild variant="ghost" size="sm" className="h-7 text-xs">
+              <Link to="/activity">Full log</Link>
+            </Button>
           </CardHeader>
-          <CardContent className="space-y-4">
-            {summaryError ? (
-              <p className="text-sm text-muted-foreground text-center py-8">
-                Active job status is unavailable.
-              </p>
-            ) : (
-              <div className="flex items-center justify-between gap-3">
-                <div>
-                  <p className="text-3xl font-semibold tabular-nums">
-                    {runningJobs.length}
-                  </p>
-                  <p className="text-sm text-muted-foreground">
-                    {runningJobs.length === 1
-                      ? "operation running"
-                      : "operations running"}
-                  </p>
-                </div>
-                <Zap className="h-8 w-8 text-muted-foreground opacity-30" />
+          <CardContent className="pt-2 px-0">
+            {(summary?.recentJobs || []).length === 0 ? (
+              <div className="text-center py-8 text-muted-foreground text-xs">
+                No recent operations recorded.
               </div>
-            )}
-            {!summaryError && (
-              <Button asChild variant="outline" size="sm" className="w-full">
-                <Link to="/activity?status=active">View running activity</Link>
-              </Button>
+            ) : (
+              <div className="divide-y divide-border/30">
+                {(summary?.recentJobs || []).slice(0, 4).map((job) => (
+                  <div
+                    key={job.id}
+                    className="flex items-center justify-between px-5 py-2.5 hover:bg-muted/30 transition-colors text-xs"
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <span
+                        className={`h-2 w-2 rounded-full shrink-0 ${
+                          job.status === "completed"
+                            ? "bg-emerald-500"
+                            : job.status === "failed"
+                              ? "bg-rose-500"
+                              : "bg-blue-500 animate-pulse"
+                        }`}
+                      />
+                      <div className="min-w-0">
+                        <p className="font-medium text-foreground truncate capitalize">
+                          {job.job_type?.replace(":", " ") || job.queue_name}
+                        </p>
+                        <p className="text-[10px] text-muted-foreground">
+                          {new Date(job.created_at).toLocaleTimeString([], {
+                            hour: "2-digit",
+                            minute: "2-digit",
+                          })}
+                        </p>
+                      </div>
+                    </div>
+                    <Badge
+                      variant="outline"
+                      className="text-[10px] font-medium uppercase px-1.5 py-0"
+                    >
+                      {job.status}
+                    </Badge>
+                  </div>
+                ))}
+              </div>
             )}
           </CardContent>
         </Card>
       </div>
 
-      {/* Recent Completed Activity */}
-      <Card>
-        <CardHeader className="flex flex-row items-center justify-between pb-3">
-          <CardTitle className="text-base font-semibold">
-            Recent Completed Activity
-          </CardTitle>
-          <Link
-            to="/activity"
-            className="text-xs text-primary hover:underline font-medium"
-          >
-            View full log
-          </Link>
-        </CardHeader>
-        <CardContent className="px-0">
-          {isLoading ? (
-            <div className="space-y-3 px-6 py-4">
-              <Skeleton className="h-5 w-48" />
-              <Skeleton className="h-5 w-64" />
-            </div>
-          ) : summaryError ? (
-            <p className="border-t py-8 text-center text-sm text-muted-foreground">
-              Recent activity is unavailable.
-            </p>
-          ) : (summary?.recentJobs.length ?? 0) === 0 ? (
-            <p className="border-t py-8 text-center text-sm text-muted-foreground">
-              No completed activity yet.
-            </p>
-          ) : (
-            <div className="divide-y border-t">
-              {(summary?.recentJobs || []).slice(0, 8).map((job) => (
-                <div
-                  key={job.id}
-                  className="flex items-center justify-between px-6 py-3 hover:bg-muted/30 transition-colors"
-                >
-                  <div className="flex items-center gap-3">
-                    <div
-                      className={`h-2 w-2 rounded-full ${
-                        job.status === "completed"
-                          ? "bg-success"
-                          : job.status === "failed"
-                            ? "bg-destructive"
-                            : job.status === "discarded"
-                              ? "bg-muted-foreground"
-                              : "bg-info animate-pulse"
-                      }`}
-                    />
-                    <div>
-                      <p className="text-sm font-medium capitalize">
-                        {job.job_type || job.queue_name}
-                      </p>
-                      <p className="text-[10px] text-muted-foreground">
-                        {new Date(job.created_at).toLocaleString()}
-                      </p>
-                    </div>
-                  </div>
-                  <Badge variant="outline" className="text-[10px] uppercase">
-                    {job.status === "discarded" ? "Removed" : job.status}
-                  </Badge>
-                </div>
-              ))}
-            </div>
-          )}
-        </CardContent>
-      </Card>
+      <QuickBackupDialog
+        open={quickBackupOpen}
+        onOpenChange={setQuickBackupOpen}
+        environments={envs ?? []}
+      />
     </div>
   );
 }
 
-function StatCard({
+export default DashboardPage;
+
+function ModernStatCard({
   label,
   value,
   href,
-  className = "",
-  isLoading = false,
   icon,
-  trend,
+  iconBg,
+  subtext,
+  indicator,
+  valueClassName = "",
+  isLoading = false,
 }: {
   label: string;
   value?: number | string;
   href?: string;
-  className?: string;
+  icon: React.ReactNode;
+  iconBg: string;
+  subtext?: string;
+  indicator?: "online" | "warning";
+  valueClassName?: string;
   isLoading?: boolean;
-  icon?: React.ReactNode;
-  trend?: string;
 }) {
   const content = (
-    <Card className="hover:border-primary/50 hover:shadow-md transition-all duration-200 group relative overflow-hidden">
-      <CardContent className="p-5">
-        <div className="flex items-center justify-between">
-          <div className="w-9 h-9 rounded-lg flex items-center justify-center bg-muted/70 dark:bg-muted/30 shrink-0">
-            {icon}
-          </div>
-          <ArrowUpRight className="h-4 w-4 text-muted-foreground/50 opacity-0 group-hover:opacity-100 group-hover:text-primary transition-all duration-150 transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
+    <div className="group relative overflow-hidden rounded-xl border border-border/60 bg-card/70 p-4 transition-all duration-200 hover:border-primary/40 hover:bg-card hover:shadow-md">
+      <div className="flex items-center justify-between">
+        <div
+          className={`flex h-8 w-8 items-center justify-center rounded-lg ${iconBg} transition-transform group-hover:scale-105`}
+        >
+          {icon}
         </div>
-        <div className="mt-3.5">
-          <p className={`text-2xl font-bold tracking-tight tabular-nums ${className}`}>
-            {isLoading ? <Skeleton className="h-8 w-16" /> : (value ?? "—")}
+        <ArrowUpRight className="h-3.5 w-3.5 text-muted-foreground/40 opacity-0 group-hover:opacity-100 group-hover:text-primary transition-all duration-150 transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
+      </div>
+
+      <div className="mt-3">
+        <div className="flex items-baseline gap-2">
+          <p
+            className={`text-2xl font-bold tracking-tight text-foreground tabular-nums ${valueClassName}`}
+          >
+            {isLoading ? <Skeleton className="h-7 w-12" /> : (value ?? "—")}
           </p>
-          <p className="text-xs font-medium text-muted-foreground mt-1">
-            {label}
-          </p>
-        </div>
-        {trend && (
-          <div className="mt-3.5 pt-2.5 border-t border-border/50 flex items-center gap-1.5">
-            <span className="text-[11px] text-muted-foreground/80 font-medium">
-              {trend}
+          {indicator === "online" && (
+            <span className="flex h-2 w-2 relative">
+              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
+              <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500" />
             </span>
-          </div>
-        )}
-      </CardContent>
-    </Card>
+          )}
+        </div>
+        <p className="text-xs font-medium text-muted-foreground mt-0.5">
+          {label}
+        </p>
+      </div>
+
+      {subtext && (
+        <div className="mt-2.5 pt-2 border-t border-border/30 text-[11px] text-muted-foreground/75 truncate font-medium">
+          {subtext}
+        </div>
+      )}
+    </div>
   );
 
   if (href) return <Link to={href}>{content}</Link>;

@@ -62,26 +62,28 @@ export function AlertDialog({
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
-          <DialogDescription className="space-y-4 pt-2">
-            <div>{description}</div>
-            {requireTextConfirm && (
-              <div className="space-y-2 pt-3 border-t border-border/50">
-                <p className="text-xs text-muted-foreground">
-                  To confirm deletion, type{" "}
-                  <span className="font-mono font-semibold text-foreground select-all bg-muted px-1.5 py-0.5 rounded border">
-                    {requireTextConfirm}
-                  </span>{" "}
-                  below:
-                </p>
-                <Input
-                  value={typedText}
-                  onChange={(e) => setTypedText(e.target.value)}
-                  placeholder={requireTextConfirm}
-                  className="font-mono text-sm h-9"
-                  disabled={isPending}
-                />
-              </div>
-            )}
+          <DialogDescription asChild>
+            <div className="space-y-4 pt-2 text-sm text-muted-foreground">
+              <div>{description}</div>
+              {requireTextConfirm && (
+                <div className="space-y-2 pt-3 border-t border-border/50">
+                  <p className="text-xs text-muted-foreground">
+                    To confirm deletion, type{" "}
+                    <span className="font-mono font-semibold text-foreground select-all bg-muted px-1.5 py-0.5 rounded border">
+                      {requireTextConfirm}
+                    </span>{" "}
+                    below:
+                  </p>
+                  <Input
+                    value={typedText}
+                    onChange={(e) => setTypedText(e.target.value)}
+                    placeholder={requireTextConfirm}
+                    className="font-mono text-sm h-9"
+                    disabled={isPending}
+                  />
+                </div>
+              )}
+            </div>
           </DialogDescription>
         </DialogHeader>
         {children}

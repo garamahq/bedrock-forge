@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
+import { useParams, useNavigate } from "react-router-dom";
 import { useAuthStore } from "@/store/auth.store";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
@@ -20,11 +21,52 @@ import { AdvancedTab } from "./settings/AdvancedTab";
 import { BillingTab } from "./settings/BillingTab";
 import { Label } from "@/components/ui/label";
 
+const VALID_TABS = [
+  "account",
+  "integrations",
+  "automation",
+  "plugins",
+  "billing",
+  "system-backup",
+  "advanced",
+];
+
+const TAB_ALIASES: Record<string, string> = {
+  backup: "system-backup",
+  backups: "system-backup",
+  storage: "integrations",
+  gdrive: "integrations",
+  "google-drive": "integrations",
+};
+
 export function SettingsPage() {
-  const [activeTab, setActiveTab] = useState("account");
+  const { tab } = useParams<{ tab?: string }>();
+  const navigate = useNavigate();
+
+  const resolveTab = (raw?: string) => {
+    if (!raw) return "account";
+    const mapped = TAB_ALIASES[raw.toLowerCase()] || raw.toLowerCase();
+    return VALID_TABS.includes(mapped) ? mapped : "account";
+  };
+
+  const [activeTab, setActiveTab] = useState(() => resolveTab(tab));
   const isAdmin = useAuthStore(
     (s) => s.user?.roles?.includes("admin") ?? false,
   );
+
+  useEffect(() => {
+    if (tab) {
+      const resolved = resolveTab(tab);
+      if (resolved !== activeTab) {
+        setActiveTab(resolved);
+      }
+    }
+  }, [tab]);
+
+  const handleTabChange = (newTab: string) => {
+    setActiveTab(newTab);
+    navigate(`/settings/${newTab}`, { replace: true });
+  };
 
   if (!isAdmin) {
     return (
@@ -54,7 +96,7 @@ export function SettingsPage() {
           id="settings-area"
           aria-label="Settings area"
           value={activeTab}
-          onChange={(event) => setActiveTab(event.target.value)}
+          onChange={(event) => handleTabChange(event.target.value)}
           className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
         >
           <optgroup label="Account">
@@ -75,7 +117,7 @@ export function SettingsPage() {
         </select>
       </div>
 
-      <Tabs value={activeTab} onValueChange={setActiveTab}>
+      <Tabs value={activeTab} onValueChange={handleTabChange}>
         <TabsList className="hidden md:flex flex-wrap items-center gap-1.5 p-1.5 bg-muted/40 rounded-xl border border-border/50 backdrop-blur-sm">
           <TabsTrigger
             value="account"

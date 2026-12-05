@@ -1,5 +1,6 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "@/hooks/use-toast";
+import { showEnhancedErrorToast } from "@/lib/error-explanation";
 import { environmentsApi } from "./api";
 import { DbCredentials, Environment, Tag, WpUser } from "./types";
 
@@ -123,8 +124,8 @@ export function useBackupMutation() {
     onSuccess: () => {
       toast({ title: "Backup started" });
     },
-    onError: () => {
-      toast({ title: "Failed to start backup", variant: "destructive" });
+    onError: (err: unknown) => {
+      showEnhancedErrorToast(err, "Failed to start backup");
     },
   });
 }

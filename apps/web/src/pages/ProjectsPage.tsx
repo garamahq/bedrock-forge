@@ -23,6 +23,7 @@ import { isHttpStatusWorking } from "@bedrock-forge/shared";
 import { api } from "@/lib/api-client";
 import { useAuthStore } from "@/store/auth.store";
 import { toast } from "@/hooks/use-toast";
+import { showEnhancedErrorToast } from "@/lib/error-explanation";
 import {
   ArchiveDialog,
   RestoreDialog,
@@ -1018,8 +1019,8 @@ export function ProjectsPage() {
         type: "full",
       }),
     onSuccess: () => toast({ title: "Backup queued" }),
-    onError: () =>
-      toast({ title: "Failed to queue backup", variant: "destructive" }),
+    onError: (err: unknown) =>
+      showEnhancedErrorToast(err, "Failed to queue backup"),
   });
 
   const totalPages = data ? Math.ceil(data.total / 10) : 1;

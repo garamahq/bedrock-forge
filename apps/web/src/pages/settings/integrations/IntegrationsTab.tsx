@@ -1,13 +1,52 @@
+import { useEffect, useState } from "react";
+import { useParams, useSearchParams } from "react-router-dom";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { NotificationsPage } from "@/pages/NotificationsPage";
 import { GdriveStorage } from "./components/GdriveStorage";
 import { CloudflareDns } from "./components/CloudflareDns";
 import { PageSpeedIntegration } from "./components/PageSpeedIntegration";
 
+const VALID_SUBTABS = ["messaging", "storage", "cloudflare", "pagespeed"];
+
 export function IntegrationsTab() {
+  const { tab } = useParams<{ tab?: string }>();
+  const [searchParams, setSearchParams] = useSearchParams();
+
+  const resolveSubtab = () => {
+    const sub = searchParams.get("subtab") || searchParams.get("section");
+    if (sub && VALID_SUBTABS.includes(sub)) {
+      return sub;
+    }
+    if (tab === "storage" || tab === "gdrive" || tab === "google-drive") {
+      return "storage";
+    }
+    return "messaging";
+  };
+
+  const [activeSubtab, setActiveSubtab] = useState(resolveSubtab);
+
+  useEffect(() => {
+    const resolved = resolveSubtab();
+    if (resolved !== activeSubtab) {
+      setActiveSubtab(resolved);
+    }
+  }, [tab, searchParams]);
+
+  const handleSubtabChange = (newSubtab: string) => {
+    setActiveSubtab(newSubtab);
+    setSearchParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        next.set("subtab", newSubtab);
+        return next;
+      },
+      { replace: true },
+    );
+  };
+
   return (
     <div className="space-y-6 w-full">
-      <Tabs defaultValue="messaging">
+      <Tabs value={activeSubtab} onValueChange={handleSubtabChange}>
         <TabsList className="mb-4">
           <TabsTrigger value="messaging">Messaging</TabsTrigger>
           <TabsTrigger value="storage">Storage</TabsTrigger>

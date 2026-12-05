@@ -16,6 +16,7 @@ import { useAuthStore } from "@/store/auth.store";
 import { useWebSocketEvent, useSubscribeEnvironment } from "@/lib/websocket";
 import { WS_EVENTS } from "@bedrock-forge/shared";
 import { toast } from "@/hooks/use-toast";
+import { showEnhancedErrorToast } from "@/lib/error-explanation";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import {
@@ -215,8 +216,8 @@ export function BackupsPage() {
       qc.invalidateQueries({ queryKey: ["backups", envId] });
       toast({ title: "Backup started" });
     },
-    onError: () =>
-      toast({ title: "Backup failed to start", variant: "destructive" }),
+    onError: (err: unknown) =>
+      showEnhancedErrorToast(err, "Backup failed to start"),
   });
 
   const restoreBackup = useMutation({
@@ -232,7 +233,8 @@ export function BackupsPage() {
       setRestoreTargetEnvId(null);
       toast({ title: "Restore job queued" });
     },
-    onError: () => toast({ title: "Restore failed", variant: "destructive" }),
+    onError: (err: unknown) =>
+      showEnhancedErrorToast(err, "Restore failed to start"),
   });
 
   const deleteBackup = useMutation({
@@ -242,7 +244,8 @@ export function BackupsPage() {
       setDeleteTarget(null);
       toast({ title: "Backup deleted" });
     },
-    onError: () => toast({ title: "Delete failed", variant: "destructive" }),
+    onError: (err: unknown) =>
+      showEnhancedErrorToast(err, "Delete failed"),
   });
 
   const bulkDeleteMutation = useMutation({

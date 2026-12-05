@@ -489,7 +489,8 @@ export default function App() {
                   </MaintainerRoute>
                 }
               />
-              <Route path="settings" element={<SettingsPage />} />{" "}
+              <Route path="settings" element={<SettingsPage />} />
+              <Route path="settings/:tab" element={<SettingsPage />} />
               <Route
                 path="users"
                 element={
