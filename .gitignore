@@ -18,3 +18,4 @@ coverage/
 tasks/
 scratch/*
 temp.md
+tools/sim/ssh-key/id_ed25519*

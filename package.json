@@ -64,9 +64,27 @@
   },
   "packageManager": "pnpm@9.15.4",
   "pnpm": {
+    "auditConfig": {
+      "ignoreGhsas": [
+        "GHSA-mrhx-c7xc-m3w5"
+      ]
+    },
     "overrides": {
       "deepmerge-ts": "^8.0.2",
-      "mysql2": "^3.24.4"
+      "mysql2": "^3.24.4",
+      "handlebars": "^4.7.10",
+      "source-map-js": "^1.2.2",
+      "follow-redirects": "^1.16.2",
+      "vite": "^6.4.4",
+      "body-parser": "^2.4.0",
+      "multer": "^2.5.0",
+      "undici@>=8.0.0": "^8.12.2",
+      "effect": "^3.22.1",
+      "cross-spawn@^7.0.0": "^7.1.2",
+      "engine.io": "^6.6.13",
+      "react-router": "^7.18.5",
+      "ws@^8.0.0": "^8.23.0",
+      "ws@^7.0.0": "^7.5.14"
     }
   }
 }

@@ -21,10 +21,11 @@ ensure_prerequisites() {
   fi
 
   if [ ! -f "${SSH_KEY}" ]; then
-    echo -e "${YELLOW}Warning: SSH private key not found at ${SSH_KEY}.${NC}"
-  else
-    chmod 600 "${SSH_KEY}" 2>/dev/null || true
+    echo -e "${CYAN}🔑 Generating ephemeral simulation SSH keypair...${NC}"
+    mkdir -p "$(dirname "${SSH_KEY}")"
+    ssh-keygen -t ed25519 -N "" -f "${SSH_KEY}" -C "bedrock-forge-sim" >/dev/null
   fi
+  chmod 600 "${SSH_KEY}" 2>/dev/null || true
 
   # Ensure bedrock-forge_default network exists
   if ! docker network inspect bedrock-forge_default >/dev/null 2>&1; then
