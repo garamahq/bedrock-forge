@@ -1,4 +1,5 @@
 import { Injectable } from "@nestjs/common";
+import { Prisma } from "@prisma/client";
 import { PrismaService } from "../../prisma/prisma.service";
 import { QUEUES } from "@bedrock-forge/shared";
 
@@ -49,6 +50,34 @@ export class SyncRepository {
     environment_id: bigint;
   }) {
     return this.prisma.jobExecution.create({ data });
+  }
+
+  async createJobExecutionIfIdle(execData: {
+    queue_name: string;
+    job_type?: string;
+    bull_job_id: string;
+    environment_id: bigint;
+    payload?: Prisma.InputJsonObject;
+  }): Promise<Awaited<
+    ReturnType<PrismaService["jobExecution"]["create"]>
+  > | null> {
+    return this.prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(${execData.environment_id})`;
+
+      const existing = await tx.jobExecution.findFirst({
+        where: {
+          environment_id: execData.environment_id,
+          queue_name: { in: [QUEUES.BACKUPS, QUEUES.SYNC] },
+          status: { in: ["queued", "active"] },
+        },
+        select: { id: true },
+      });
+      if (existing) {
+        return null;
+      }
+
+      return tx.jobExecution.create({ data: execData });
+    });
   }
 
   findJobExecutionById(id: bigint) {

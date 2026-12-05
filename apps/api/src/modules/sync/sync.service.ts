@@ -1,3 +1,4 @@
+import { randomUUID } from "crypto";
 import {
   BadRequestException,
   ConflictException,
@@ -7,6 +8,7 @@ import {
 import { InjectQueue } from "@nestjs/bullmq";
 import { Queue } from "bullmq";
 import { QUEUES, JOB_TYPES, SYNC_JOB_OPTIONS } from "@bedrock-forge/shared";
+import { Prisma } from "@prisma/client";
 import { SyncCloneDto, SyncPushDto } from "./dto/sync.dto";
 import { SyncRepository } from "./sync.repository";
 import { JobOrchestratorService } from "../job-executions/job-orchestrator.service";
@@ -30,19 +32,78 @@ export class SyncService {
     }
   }
 
+  private async enqueueSyncAtomically(
+    jobType: string,
+    payload: SyncCloneDto | SyncPushDto,
+  ) {
+    if (typeof this.repo.createJobExecutionIfIdle === "function") {
+      const bullJobId = randomUUID();
+      const exec = await this.repo.createJobExecutionIfIdle({
+        queue_name: QUEUES.SYNC,
+        job_type: jobType,
+        bull_job_id: bullJobId,
+        environment_id: BigInt(payload.targetEnvironmentId),
+        payload: { ...payload } as unknown as Prisma.InputJsonObject,
+      });
+      if (!exec) {
+        throw new BadRequestException(
+          "An active sync or backup job is already running for the target environment.",
+        );
+      }
+
+      const jobExecutionId = Number(exec.id);
+      try {
+        const job = await this.queue.add(
+          jobType,
+          { ...payload, jobExecutionId },
+          { ...SYNC_JOB_OPTIONS, jobId: bullJobId },
+        );
+        return { jobExecutionId, jobId: job.id, bullJobId };
+      } catch (err) {
+        const errMsg = err instanceof Error ? err.message : String(err);
+        await this.repo.updateJobExecution(exec.id, {
+          status: "failed",
+          last_error: errMsg,
+          completed_at: new Date(),
+        });
+        throw err;
+      }
+    }
+
+    const hasActive = await this.repo.hasActiveJob(
+      BigInt(payload.targetEnvironmentId),
+    );
+    if (hasActive) {
+      throw new BadRequestException(
+        "An active sync or backup job is already running for the target environment.",
+      );
+    }
+
+    return this.jobOrchestrator.enqueue({
+      queue: this.queue,
+      queueName: QUEUES.SYNC,
+      jobType,
+      payload,
+      environmentId: payload.targetEnvironmentId,
+      jobOptions: SYNC_JOB_OPTIONS,
+    });
+  }
+
   async enqueueClone(dto: SyncCloneDto) {
     this.assertDistinctEnvironments(
       dto.sourceEnvironmentId,
       dto.targetEnvironmentId,
     );
 
-    const hasActive = await this.repo.hasActiveJob(
-      BigInt(dto.targetEnvironmentId),
-    );
-    if (hasActive) {
-      throw new BadRequestException(
-        "An active sync or backup job is already running for the target environment.",
+    if (typeof this.repo.createJobExecutionIfIdle !== "function") {
+      const hasActive = await this.repo.hasActiveJob(
+        BigInt(dto.targetEnvironmentId),
       );
+      if (hasActive) {
+        throw new BadRequestException(
+          "An active sync or backup job is already running for the target environment.",
+        );
+      }
     }
 
     // Validate target environment has a Google Drive folder configured.
@@ -61,14 +122,7 @@ export class SyncService {
       }
     }
 
-    return this.jobOrchestrator.enqueue({
-      queue: this.queue,
-      queueName: QUEUES.SYNC,
-      jobType: JOB_TYPES.SYNC_CLONE,
-      payload: dto,
-      environmentId: dto.targetEnvironmentId,
-      jobOptions: SYNC_JOB_OPTIONS,
-    });
+    return this.enqueueSyncAtomically(JOB_TYPES.SYNC_CLONE, dto);
   }
 
   async enqueuePush(dto: SyncPushDto) {
@@ -77,23 +131,7 @@ export class SyncService {
       dto.targetEnvironmentId,
     );
 
-    const hasActive = await this.repo.hasActiveJob(
-      BigInt(dto.targetEnvironmentId),
-    );
-    if (hasActive) {
-      throw new BadRequestException(
-        "An active sync or backup job is already running for the target environment.",
-      );
-    }
-
-    return this.jobOrchestrator.enqueue({
-      queue: this.queue,
-      queueName: QUEUES.SYNC,
-      jobType: JOB_TYPES.SYNC_PUSH,
-      payload: dto,
-      environmentId: dto.targetEnvironmentId,
-      jobOptions: SYNC_JOB_OPTIONS,
-    });
+    return this.enqueueSyncAtomically(JOB_TYPES.SYNC_PUSH, dto);
   }
 
   async cancelJobExecution(id: number) {

@@ -174,6 +174,14 @@ function getRetryEndpoint(
   return null;
 }
 
+function getCancelEndpoint(job: JobItem): string | null {
+  if (job.status !== "active" && job.status !== "queued") return null;
+  if (job.queue_name === "backups")
+    return `/backups/execution/${job.id}/cancel`;
+  if (job.queue_name === "sync") return `/sync/execution/${job.id}/cancel`;
+  return null;
+}
+
 export function DashboardPage() {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
@@ -253,6 +261,23 @@ export function DashboardPage() {
     },
     onError: (err: unknown) => {
       showEnhancedErrorToast(err, "Retry failed");
+    },
+  });
+
+  const cancelMutation = useMutation({
+    mutationFn: (url: string) =>
+      api.post<{ cancelled?: boolean; terminated?: boolean }>(url, {}),
+    onSuccess: (res) => {
+      toast({
+        title:
+          res?.terminated === false
+            ? "Cancellation requested — waiting for worker to stop"
+            : "Job cancelled",
+      });
+      void queryClient.invalidateQueries({ queryKey: ["dashboard-summary"] });
+    },
+    onError: (err: unknown) => {
+      showEnhancedErrorToast(err, "Cancel failed");
     },
   });
 
@@ -714,12 +739,28 @@ export function DashboardPage() {
                         </p>
                       </div>
                     </div>
-                    <Badge
-                      variant="outline"
-                      className="text-[10px] font-medium uppercase px-1.5 py-0"
-                    >
-                      {job.status}
-                    </Badge>
+                    <div className="flex items-center gap-2">
+                      {(() => {
+                        const cancelUrl = getCancelEndpoint(job);
+                        return cancelUrl ? (
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            className="h-6 px-2 text-[10px] text-rose-600 hover:text-rose-700 hover:bg-rose-500/10"
+                            disabled={cancelMutation.isPending}
+                            onClick={() => cancelMutation.mutate(cancelUrl)}
+                          >
+                            Cancel
+                          </Button>
+                        ) : null;
+                      })()}
+                      <Badge
+                        variant="outline"
+                        className="text-[10px] font-medium uppercase px-1.5 py-0"
+                      >
+                        {job.status}
+                      </Badge>
+                    </div>
                   </div>
                 ))}
               </div>
