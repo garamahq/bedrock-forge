@@ -328,7 +328,7 @@ describe("BackupProcessor scheduled retention, failures, orphan cleanup, and res
     ).toBe(false);
     expect(
       executor.execute.mock.calls.some(([cmd]: [string]) =>
-        cmd.includes("mysql ") && cmd.includes("forge_restore_res-sync-sql.sql"),
+        cmd.includes("mysql ") && cmd.includes("/tmp/forge_sql_restore_res-sync-sql/restore.sql"),
       ),
     ).toBe(true);
   });

@@ -32,6 +32,7 @@ $opts = getopt('', [
     'output:',
     'staging-dir:',
     'restore',
+    'cross-env',
     'file:',
     'db-name:',
     'db-user:',
@@ -276,8 +277,9 @@ register_shutdown_function(static function () use (&$forgeCleanupState): void {
     }
 });
 
-$restore = isset($opts['restore']);
-$file    = $opts['file'] ?? null;
+$restore    = isset($opts['restore']);
+$isCrossEnv = isset($opts['cross-env']);
+$file       = $opts['file'] ?? null;
 // Stored credential overrides — used as fallback when on-disk parsing fails
 $cliDbName = $opts['db-name'] ?? null;
 $cliDbUser = $opts['db-user'] ?? null;
@@ -350,6 +352,201 @@ if (!$restore) {
     }
 }
 
+/**
+ * Parse WordPress DB_HOST (hostname, host:port, localhost:/path/to/sock, :/path/to/sock, [ipv6]:port, ipv6)
+ * into separate MySQL client host, port, and socket parameters.
+ */
+function parseDbHostForMysql(string $rawHost, ?string $rawPort = null): array {
+    $trimmed = trim($rawHost);
+    if ($trimmed === '') {
+        throw new RuntimeException('DB_HOST cannot be empty');
+    }
+
+    $host = $trimmed;
+    $port = ($rawPort !== null && $rawPort !== '' && ctype_digit((string)$rawPort)) ? (int)$rawPort : null;
+    $socket = null;
+
+    if ($trimmed[0] === '[') {
+        if (!preg_match('/^\[([^\]]+)\](?::(\d+))?$/', $trimmed, $m)) {
+            throw new RuntimeException("Invalid IPv6 DB_HOST format: {$trimmed}");
+        }
+        $host = $m[1];
+        if (!empty($m[2])) {
+            $port = (int)$m[2];
+        }
+    } elseif (substr_count($trimmed, ':') === 1) {
+        [$h, $rest] = explode(':', $trimmed, 2);
+        if ($rest !== '' && $rest[0] === '/') {
+            $host = $h !== '' ? $h : 'localhost';
+            $socket = $rest;
+        } elseif ($rest !== '' && ctype_digit($rest)) {
+            $host = $h !== '' ? $h : '127.0.0.1';
+            $port = (int)$rest;
+        } else {
+            throw new RuntimeException("Unsupported DB_HOST port/socket syntax: {$trimmed}");
+        }
+    } elseif ($trimmed[0] === '/') {
+        $host = 'localhost';
+        $socket = $trimmed;
+    }
+
+    return ['host' => $host, 'port' => $port, 'socket' => $socket];
+}
+
+function buildMyCnfContent(string $user, string $password, string $rawHost, ?string $rawPort = null, ?string $database = null): array {
+    $parsed = parseDbHostForMysql($rawHost, $rawPort);
+    $lines = [
+        '[client]',
+        'user=' . $user,
+        'password=' . $password,
+        'host=' . $parsed['host'],
+    ];
+    if ($parsed['port'] !== null && $parsed['port'] > 0) {
+        $lines[] = 'port=' . $parsed['port'];
+    }
+    if ($parsed['socket'] !== null) {
+        $lines[] = 'socket=' . $parsed['socket'];
+    }
+    if ($database !== null && $database !== '') {
+        $lines[] = 'database=' . $database;
+    }
+    return ['content' => implode("\n", $lines) . "\n", 'portArg' => ''];
+}
+
+function formatMysqlPacketHint(string $outputText, string $stage): string {
+    if (stripos($outputText, 'max_allowed_packet') !== false || stripos($outputText, 'Got a packet bigger than') !== false) {
+        return " [Hint: {$stage} exceeded MySQL max_allowed_packet — increase max_allowed_packet on the MySQL server/client]";
+    }
+    if (stripos($outputText, 'MySQL server has gone away') !== false || stripos($outputText, 'Error 2006') !== false) {
+        return " [Hint: {$stage} lost connection (MySQL server has gone away) — check server max_allowed_packet or wait_timeout]";
+    }
+    return '';
+}
+
+function escapeEnvSingleQuoted(string $val): string {
+    if (strpos($val, "\n") !== false || strpos($val, "\r") !== false) {
+        throw new RuntimeException('Credential values cannot contain newlines');
+    }
+    return "'" . str_replace("'", "'\"'\"'", $val) . "'";
+}
+
+function escapePhpSingleQuoted(string $val): string {
+    return "'" . str_replace(["\\", "'"], ["\\\\", "\\'"], $val) . "'";
+}
+
+function rewriteSiteDbConfig(string $siteRoot, string $dbName, string $dbUser, string $dbPass, string $dbHost, ?string $siteUrl): void {
+    $candidates = [$siteRoot];
+    $parent = dirname($siteRoot);
+    if ($parent && $parent !== $siteRoot && is_dir($parent) && file_exists($parent . '/.env')) {
+        $candidates[] = $parent;
+    }
+
+    foreach ($candidates as $dir) {
+        $envFile = $dir . '/.env';
+        if (file_exists($envFile)) {
+            @chmod($envFile, 0644);
+            $envContent = file_get_contents($envFile);
+            if ($envContent === false) continue;
+
+            $envReplacements = [
+                'DB_NAME'     => escapeEnvSingleQuoted($dbName),
+                'DB_USER'     => escapeEnvSingleQuoted($dbUser),
+                'DB_PASSWORD' => escapeEnvSingleQuoted($dbPass),
+                'DB_HOST'     => escapeEnvSingleQuoted($dbHost),
+            ];
+            if ($siteUrl) {
+                $envReplacements['WP_HOME']    = escapeEnvSingleQuoted($siteUrl);
+                $envReplacements['WP_SITEURL'] = escapeEnvSingleQuoted(rtrim($siteUrl, '/') . '/wp');
+            }
+            foreach ($envReplacements as $key => $quotedVal) {
+                $envContent = preg_replace_callback(
+                    '/^' . preg_quote($key, '/') . '\s*=.*$/m',
+                    static function () use ($key, $quotedVal): string {
+                        return $key . '=' . $quotedVal;
+                    },
+                    $envContent
+                );
+            }
+            if (preg_match('/^DATABASE_URL\s*=/m', $envContent)) {
+                $parsed = parseDbHostForMysql($dbHost);
+                $portPart = $parsed['port'] ? ':' . $parsed['port'] : '';
+                $hostPart = strpos($parsed['host'], ':') !== false ? '[' . $parsed['host'] . ']' : $parsed['host'];
+                $dbUrl = 'mysql://' . rawurlencode($dbUser) . ':' . rawurlencode($dbPass) . '@' . $hostPart . $portPart . '/' . rawurlencode($dbName);
+                $envContent = preg_replace_callback(
+                    '/^DATABASE_URL\s*=.*$/m',
+                    static function () use ($dbUrl): string {
+                        return 'DATABASE_URL=' . escapeEnvSingleQuoted($dbUrl);
+                    },
+                    $envContent
+                );
+            }
+            file_put_contents($envFile, $envContent);
+            return;
+        }
+    }
+
+    $configFile = $siteRoot . '/wp-config.php';
+    if (!file_exists($configFile)) {
+        $configFile = $siteRoot . '/config/application.php';
+    }
+    if (file_exists($configFile)) {
+        @chmod($configFile, 0644);
+        $configContent = file_get_contents($configFile);
+        if ($configContent === false) return;
+
+        $phpConsts = [
+            'DB_NAME'     => escapePhpSingleQuoted($dbName),
+            'DB_USER'     => escapePhpSingleQuoted($dbUser),
+            'DB_PASSWORD' => escapePhpSingleQuoted($dbPass),
+            'DB_HOST'     => escapePhpSingleQuoted($dbHost),
+        ];
+        foreach ($phpConsts as $const => $phpLiteral) {
+            $configContent = preg_replace_callback(
+                "/define\s*\(\s*['\"]" . preg_quote($const, '/') . "['\"]\s*,\s*['\"][^'\"]*['\"]\s*\)/",
+                static function () use ($const, $phpLiteral): string {
+                    return "define('{$const}', {$phpLiteral})";
+                },
+                $configContent
+            );
+            $configContent = preg_replace_callback(
+                "/Config::define\s*\(\s*['\"]" . preg_quote($const, '/') . "['\"]\s*,\s*['\"][^'\"]*['\"]\s*\)/",
+                static function () use ($const, $phpLiteral): string {
+                    return "Config::define('{$const}', {$phpLiteral})";
+                },
+                $configContent
+            );
+        }
+        file_put_contents($configFile, $configContent);
+
+        $lintOut = [];
+        $lintCode = 0;
+        exec('php -l ' . escapeshellarg($configFile) . ' 2>&1', $lintOut, $lintCode);
+        if ($lintCode !== 0) {
+            throw new RuntimeException('Generated config file failed PHP syntax check: ' . implode(' ', $lintOut));
+        }
+    }
+}
+
+function validateLinkTargetWithinRoot(string $memberPath, string $linkTarget, string $archiveRoot): bool {
+    if ($linkTarget === '' || $linkTarget[0] === '/') {
+        return false;
+    }
+    $memberDir = dirname($memberPath);
+    $combined = ($memberDir === '.' ? '' : $memberDir . '/') . $linkTarget;
+    $parts = [];
+    foreach (explode('/', $combined) as $seg) {
+        if ($seg === '' || $seg === '.') continue;
+        if ($seg === '..') {
+            if (empty($parts)) return false;
+            array_pop($parts);
+        } else {
+            $parts[] = $seg;
+        }
+    }
+    if (empty($parts)) return false;
+    return $parts[0] === $archiveRoot;
+}
+
 if ($restore) {
     if (!$file || !file_exists($file)) {
         fwrite(STDERR, "ERROR: --file must point to an existing backup archive\n");
@@ -364,20 +561,65 @@ if ($restore) {
         fwrite(STDERR, "ERROR: Backup archive is unreadable or empty\n");
         exit(1);
     }
+    $verboseLines = [];
+    $vCode = 0;
+    exec('tar -tvzf ' . escapeshellarg($file) . ' 2>/dev/null', $verboseLines, $vCode);
+
     $sqlMembers = [];
-    $hasSiteFiles = false;
-    $sitePrefix = basename($docrootTrimmed) . '/';
-    foreach ($members as $member) {
-        if ($member === '' || $member[0] === '/' || preg_match('#(^|/)\.\.(/|$)#', $member)) {
+    $topRoots = [];
+    foreach ($members as $rawMember) {
+        $member = preg_replace('#^\./#', '', $rawMember);
+        if ($member === '' || $member === '.') continue;
+        if ($member[0] === '/' || preg_match('#(^|/)\.\.(/|$)#', $member)) {
             fwrite(STDERR, "ERROR: Backup archive contains an unsafe path\n");
             exit(1);
         }
         if (preg_match('/^forge_db_[a-zA-Z0-9_]+\.sql$/D', $member)) {
-            $sqlMembers[] = $member;
-        } elseif (strpos($member, $sitePrefix) === 0) {
-            $hasSiteFiles = true;
+            $sqlMembers[] = $rawMember;
+        } else {
+            $firstSeg = explode('/', rtrim($member, '/'), 2)[0];
+            if ($firstSeg !== '') {
+                $topRoots[$firstSeg] = true;
+            }
         }
     }
+
+    $archiveSiteRoot = null;
+    if (count($topRoots) > 1) {
+        fwrite(STDERR, "ERROR: Backup archive contains multiple top-level directories (" . implode(', ', array_keys($topRoots)) . ")\n");
+        exit(1);
+    } elseif (count($topRoots) === 1) {
+        $archiveSiteRoot = (string)array_key_first($topRoots);
+    }
+    $hasSiteFiles = $archiveSiteRoot !== null;
+
+    // Validate entry types and symlink/hardlink targets via tar -tvzf (#65)
+    if ($vCode === 0 && !empty($verboseLines)) {
+        foreach ($verboseLines as $vLine) {
+            if ($vLine === '') continue;
+            $typeChar = $vLine[0];
+            if (in_array($typeChar, ['c', 'b', 'p'], true)) {
+                fwrite(STDERR, "ERROR: Backup archive contains disallowed special file entry\n");
+                exit(1);
+            }
+            if ($typeChar === 'l' && preg_match('/\s(\S+)\s+->\s+(.+)$/', $vLine, $lm)) {
+                $mPath = preg_replace('#^\./#', '', trim($lm[1]));
+                $target = trim($lm[2]);
+                if ($archiveSiteRoot === null || !validateLinkTargetWithinRoot($mPath, $target, $archiveSiteRoot)) {
+                    fwrite(STDERR, "ERROR: Backup archive contains symlink escaping site root ({$mPath} -> {$target})\n");
+                    exit(1);
+                }
+            } elseif ($typeChar === 'h' && preg_match('/\s(\S+)\s+link to\s+(.+)$/', $vLine, $hm)) {
+                $mPath = preg_replace('#^\./#', '', trim($hm[1]));
+                $target = preg_replace('#^\./#', '', trim($hm[2]));
+                if ($archiveSiteRoot === null || $target === '' || $target[0] === '/' || explode('/', $target, 2)[0] !== $archiveSiteRoot) {
+                    fwrite(STDERR, "ERROR: Backup archive contains hardlink escaping site root ({$mPath} -> {$target})\n");
+                    exit(1);
+                }
+            }
+        }
+    }
+
     $restoreType = $opts['type'] ?? ($hasSiteFiles ? (empty($sqlMembers) ? 'files_only' : 'full') : 'db_only');
     if (!in_array($restoreType, ['full', 'db_only', 'files_only', 'incremental'], true)) {
         fwrite(STDERR, "ERROR: Unsupported restore type\n");
@@ -389,6 +631,13 @@ if ($restore) {
         fwrite(STDERR, "ERROR: Backup archive does not contain the required site files or database dump\n");
         exit(1);
     }
+
+    $hasCliCreds = !empty($cliDbName) && !empty($cliDbUser) && !empty($cliDbPass) && !empty($cliDbHost);
+    if ($isCrossEnv && $restoreDatabase && !$hasCliCreds) {
+        fwrite(STDERR, "ERROR: Cross-environment database restore requires stored target DB credentials\n");
+        exit(1);
+    }
+
     $sqlFiles = [];
     if ($restoreDatabase) {
         $sqlCode = 0;
@@ -398,139 +647,142 @@ if ($restore) {
             fwrite(STDERR, "ERROR: Could not stage the database dump\n");
             exit(1);
         }
-        $sqlFiles[] = $runStageDir . '/' . $sqlMembers[0];
-        chmod($sqlFiles[0], 0600);
-    }
-
-    // ── Wipe the existing docroot before extracting ────────────────────────
-    // Deleting the docroot first guarantees the result is an exact mirror of
-    // the backup. We only delete AFTER confirming the archive file exists.
-    if ($restoreFiles && is_dir($docroot)) {
-        // Step 0: remove any immutable or append-only attributes that may have been set for security
-        exec('chattr -R -i -a ' . escapeshellarg($docroot) . ' 2>/dev/null || true');
-        // Step 1: ensure all directories and files are writable by current user
-        exec('find ' . escapeshellarg($docroot) . ' -type d -exec chmod 755 {} + 2>/dev/null; find ' . escapeshellarg($docroot) . ' -type f -exec chmod 644 {} + 2>/dev/null; chmod -R u+w ' . escapeshellarg($docroot) . ' 2>/dev/null || true');
-        $rmOut  = [];
-        $rmCode = 0;
-        exec('rm -rf ' . escapeshellarg($docroot) . ' 2>&1', $rmOut, $rmCode);
-        if ($rmCode !== 0) {
-            // Secondary attempt: wipe contents inside if docroot folder itself is locked
-            exec('rm -rf ' . escapeshellarg($docroot) . '/* ' . escapeshellarg($docroot) . '/.[!.]* 2>/dev/null || true');
-            fwrite(STDERR, "WARNING: could not completely wipe docroot before restore (exit {$rmCode}) — will overwrite during extraction.\n");
-        } else {
-            fwrite(STDERR, "Cleaned docroot before restore: {$docroot}\n");
+        $stagedSql = $runStageDir . '/' . preg_replace('#^\./#', '', $sqlMembers[0]);
+        if (!file_exists($stagedSql)) {
+            fwrite(STDERR, "ERROR: Staged database dump file is missing\n");
+            exit(1);
         }
+        chmod($stagedSql, 0600);
+        $sqlFiles[] = $stagedSql;
     }
 
-    // Extract to the PARENT of docroot.
-    $extractTo = dirname($docrootTrimmed);
-    $tarFlags = '--no-same-owner --no-same-permissions --touch --unlink-first --warning=no-timestamp';
-    if (tarSupportsCheckpoint()) {
-        $tarFlags .= " --checkpoint=5000 --checkpoint-action=" . escapeshellarg("echo=[progress] tar extract record #%u");
-    }
+    // ── Extract into private staging first, rewrite config, then atomically swap ──
+    $extractParent = dirname($docrootTrimmed);
+    $stagedSiteRoot = null;
     if ($restoreFiles) {
-    $cmd = "tar -xzf " . escapeshellarg($file) . " -C " . escapeshellarg($extractTo) . " " . $tarFlags . " -- " . escapeshellarg(basename($docrootTrimmed)) . " 2>&1";
-    ['code' => $code, 'output' => $out] = runTrackedCommand($cmd, null, null, 'tar extract');
-    if ($code > 0) {
-        $nonFatal = true;
-        foreach ($out as $line) {
-            $line = trim($line);
-            if (empty($line)) continue;
-            if (stripos($line, 'Cannot utime') !== false ||
-                stripos($line, 'Cannot change ownership') !== false ||
-                stripos($line, 'Cannot change mode') !== false ||
-                stripos($line, 'time stamp') !== false ||
-                stripos($line, 'Exiting with failure status') !== false) {
-                continue;
+        $stagingExtractDir = $runStageDir . '/extract';
+        if (!is_dir($stagingExtractDir) && !@mkdir($stagingExtractDir, 0700, true)) {
+            fwrite(STDERR, "ERROR: Could not create private restore extraction directory\n");
+            exit(1);
+        }
+
+        $tarFlags = '--no-same-owner --no-same-permissions --touch --unlink-first --warning=no-timestamp';
+        if (tarSupportsCheckpoint()) {
+            $tarFlags .= " --checkpoint=5000 --checkpoint-action=" . escapeshellarg("echo=[progress] tar extract record #%u");
+        }
+        $cmd = "tar -xzf " . escapeshellarg($file) . " -C " . escapeshellarg($stagingExtractDir) . " " . $tarFlags . " -- " . escapeshellarg($archiveSiteRoot) . " 2>&1";
+        ['code' => $code, 'output' => $out] = runTrackedCommand($cmd, null, null, 'tar extract');
+        if ($code > 0) {
+            $nonFatal = true;
+            foreach ($out as $line) {
+                $line = trim($line);
+                if (empty($line)) continue;
+                if (stripos($line, 'Cannot utime') !== false ||
+                    stripos($line, 'Cannot change ownership') !== false ||
+                    stripos($line, 'Cannot change mode') !== false ||
+                    stripos($line, 'time stamp') !== false ||
+                    stripos($line, 'Exiting with failure status') !== false) {
+                    continue;
+                }
+                $nonFatal = false;
+                break;
             }
-            $nonFatal = false;
-            break;
+            $candidateDir = $stagingExtractDir . '/' . $archiveSiteRoot;
+            if ($nonFatal && is_dir($candidateDir)) {
+                fwrite(STDERR, "WARNING: tar exited {$code} with non-fatal attribute warnings — proceeding with restore: " . implode(" | ", array_slice($out, 0, 5)) . "\n");
+            } else {
+                fwrite(STDERR, "ERROR: restore (files) failed (exit {$code}): " . implode("\n", $out) . "\n");
+                exit($code ?: 1);
+            }
         }
 
-        if ($nonFatal && is_dir($docroot)) {
-            fwrite(STDERR, "WARNING: tar exited {$code} with non-fatal attribute warnings — proceeding with restore: " . implode(" | ", array_slice($out, 0, 5)) . "\n");
-        } else {
-            fwrite(STDERR, "ERROR: restore (files) failed (exit {$code}): " . implode("\n", $out) . "\n");
-            exit($code);
+        $stagedSiteRoot = $stagingExtractDir . '/' . $archiveSiteRoot;
+        if (!is_dir($stagedSiteRoot) || is_link($stagedSiteRoot)) {
+            fwrite(STDERR, "ERROR: Extracted site root is missing or invalid in staging\n");
+            exit(1);
         }
+
+        // Post-extraction realpath check on symlinks (#65)
+        $stagedReal = realpath($stagedSiteRoot);
+        $symOut = [];
+        exec('find ' . escapeshellarg($stagedSiteRoot) . ' -type l 2>/dev/null', $symOut);
+        foreach ($symOut as $symPath) {
+            $resolved = realpath($symPath);
+            if ($resolved === false || ($stagedReal !== false && strpos($resolved . '/', $stagedReal . '/') !== 0)) {
+                fwrite(STDERR, "ERROR: Extracted symlink escapes target site root: {$symPath}\n");
+                exit(1);
+            }
+        }
+
+        // Rewrite target config inside staging BEFORE swapping live (#16, #22)
+        if ($hasCliCreds) {
+            rewriteSiteDbConfig($stagedSiteRoot, $cliDbName, $cliDbUser, $cliDbPass, $cliDbHost, $cliSiteUrl);
+        }
+
+        // Atomic swap into live $docroot (#14, #13)
+        $backupOldDir = $extractParent . '/.forge_restore_prev_' . $runToken;
+        if (file_exists($docrootTrimmed) || is_link($docrootTrimmed)) {
+            exec('chattr -R -i -a ' . escapeshellarg($docrootTrimmed) . ' 2>/dev/null || true');
+            if (!@rename($docrootTrimmed, $backupOldDir)) {
+                // Fallback if docroot is a mountpoint or locked
+                exec('find ' . escapeshellarg($docrootTrimmed) . ' -type d -exec chmod 755 {} + 2>/dev/null; chmod -R u+w ' . escapeshellarg($docrootTrimmed) . ' 2>/dev/null || true');
+                if (!@rename($docrootTrimmed, $backupOldDir)) {
+                    fwrite(STDERR, "ERROR: Could not move existing docroot aside for atomic swap\n");
+                    exit(1);
+                }
+            }
+        }
+
+        if (!@rename($stagedSiteRoot, $docrootTrimmed)) {
+            // Rename across filesystems (/tmp -> /var/www) falls back to mv/cp; rollback on failure
+            $mvOut = [];
+            $mvCode = 0;
+            exec('mv ' . escapeshellarg($stagedSiteRoot) . ' ' . escapeshellarg($docrootTrimmed) . ' 2>&1', $mvOut, $mvCode);
+            if ($mvCode !== 0) {
+                if (is_dir($backupOldDir) && !file_exists($docrootTrimmed)) {
+                    @rename($backupOldDir, $docrootTrimmed);
+                }
+                fwrite(STDERR, "ERROR: Failed to swap staged site into docroot (rolled back): " . implode("\n", $mvOut) . "\n");
+                exit(1);
+            }
+        }
+
+        if (is_dir($backupOldDir)) {
+            exec('rm -rf ' . escapeshellarg($backupOldDir) . ' 2>/dev/null || true');
+        }
+        fwrite(STDERR, "Atomically swapped restored files into: {$docrootTrimmed}\n");
     }
 
-    }
     // ── Database import ────────────────────────────────────────────────────
     $dbImported = false;
 
     if (!empty($sqlFiles)) {
         $sqlFile = $sqlFiles[0];
 
-        // Resolve credentials: CLI inputs override on-disk config during restore.
-        $creds = parseWpConfig($docroot);
-        if ($cliDbName && $cliDbUser && $cliDbPass && $cliDbHost) {
-            $creds['DB_NAME']     = $cliDbName;
-            $creds['DB_USER']     = $cliDbUser;
-            $creds['DB_PASSWORD'] = $cliDbPass;
-            $creds['DB_HOST']     = $cliDbHost;
+        // Resolve credentials: CLI inputs override on-disk config; cross-env never falls back to extracted source files (#16)
+        $creds = $hasCliCreds
+            ? ['DB_NAME' => $cliDbName, 'DB_USER' => $cliDbUser, 'DB_PASSWORD' => $cliDbPass, 'DB_HOST' => $cliDbHost]
+            : ($isCrossEnv ? [] : parseWpConfig($docrootTrimmed));
 
-            if ($restoreFiles) {
-            // Write back to config files — unlock write permission first
-            $envFile = $docroot . '/.env';
-            if (file_exists($envFile)) {
-                @chmod($envFile, 0644);
-                $envContent = file_get_contents($envFile);
-                $envContent = preg_replace("/^DB_NAME\s*=.*/m", "DB_NAME='{$cliDbName}'", $envContent);
-                $envContent = preg_replace("/^DB_USER\s*=.*/m", "DB_USER='{$cliDbUser}'", $envContent);
-                $envContent = preg_replace("/^DB_PASSWORD\s*=.*/m", "DB_PASSWORD='{$cliDbPass}'", $envContent);
-                $envContent = preg_replace("/^DB_HOST\s*=.*/m", "DB_HOST='{$cliDbHost}'", $envContent);
-                if ($cliSiteUrl) {
-                    $envContent = preg_replace("/^WP_HOME\s*=.*/m", "WP_HOME='{$cliSiteUrl}'", $envContent);
-                    $envContent = preg_replace("/^WP_SITEURL\s*=.*/m", "WP_SITEURL='{$cliSiteUrl}/wp'", $envContent);
-                }
-                file_put_contents($envFile, $envContent);
-            } else {
-                $configFile = $docroot . '/wp-config.php';
-                if (!file_exists($configFile)) {
-                    $configFile = $docroot . '/config/application.php';
-                }
-                if (file_exists($configFile)) {
-                    @chmod($configFile, 0644);
-                    $configContent = file_get_contents($configFile);
-                    $configContent = preg_replace("/define\s*\(\s*['\"]DB_NAME['\"]\s*,\s*['\"][^'\"]*['\"]\s*\)/", "define('DB_NAME', '{$cliDbName}')", $configContent);
-                    $configContent = preg_replace("/define\s*\(\s*['\"]DB_USER['\"]\s*,\s*['\"][^'\"]*['\"]\s*\)/", "define('DB_USER', '{$cliDbUser}')", $configContent);
-                    $configContent = preg_replace("/define\s*\(\s*['\"]DB_PASSWORD['\"]\s*,\s*['\"][^'\"]*['\"]\s*\)/", "define('DB_PASSWORD', '{$cliDbPass}')", $configContent);
-                    $configContent = preg_replace("/define\s*\(\s*['\"]DB_HOST['\"]\s*,\s*['\"][^'\"]*['\"]\s*\)/", "define('DB_HOST', '{$cliDbHost}')", $configContent);
-
-                    $configContent = preg_replace("/Config::define\s*\(\s*['\"]DB_NAME['\"]\s*,\s*['\"][^'\"]*['\"]\s*\)/", "Config::define('DB_NAME', '{$cliDbName}')", $configContent);
-                    $configContent = preg_replace("/Config::define\s*\(\s*['\"]DB_USER['\"]\s*,\s*['\"][^'\"]*['\"]\s*\)/", "Config::define('DB_USER', '{$cliDbUser}')", $configContent);
-                    $configContent = preg_replace("/Config::define\s*\(\s*['\"]DB_PASSWORD['\"]\s*,\s*['\"][^'\"]*['\"]\s*\)/", "Config::define('DB_PASSWORD', '{$cliDbPass}')", $configContent);
-                    $configContent = preg_replace("/Config::define\s*\(\s*['\"]DB_HOST['\"]\s*,\s*['\"][^'\"]*['\"]\s*\)/", "Config::define('DB_HOST', '{$cliDbHost}')", $configContent);
-                    file_put_contents($configFile, $configContent);
-                }
-            }
-        }
-
-            }
         $canImport = !empty($creds['DB_NAME']) && !empty($creds['DB_USER'])
             && !empty($creds['DB_PASSWORD']) && !empty($creds['DB_HOST']);
 
         if ($canImport) {
-            $dbHost = $creds['DB_HOST'];
-            $dbPort = '';
-            if (strpos($dbHost, ':') !== false) {
-                [$dbHost, $hostPort] = explode(':', $dbHost, 2);
-                $dbPort = ' --port=' . (int)$hostPort;
-            } elseif (!empty($creds['DB_PORT'])) {
-                $dbPort = ' --port=' . (int)$creds['DB_PORT'];
-            }
+            $cnfBuilt = buildMyCnfContent(
+                $creds['DB_USER'],
+                $creds['DB_PASSWORD'],
+                $creds['DB_HOST'],
+                $creds['DB_PORT'] ?? null
+            );
 
-            // Write temp .my.cnf inside private 0700 stage dir with 0600 permissions
             $mycnfFile = $runStageDir . '/forge_restore_mycnf_' . $runToken . '.cnf';
-            file_put_contents($mycnfFile, "[client]\nuser={$creds['DB_USER']}\npassword={$creds['DB_PASSWORD']}\nhost={$dbHost}\n");
+            file_put_contents($mycnfFile, $cnfBuilt['content']);
             chmod($mycnfFile, 0600);
             $forgeCleanupState['mycnf'] = $mycnfFile;
 
             $importCmd = sprintf(
-                'mysql --defaults-extra-file=%s%s %s 2>&1',
+                'mysql --defaults-extra-file=%s %s 2>&1',
                 escapeshellarg($mycnfFile),
-                $dbPort,
                 escapeshellarg($creds['DB_NAME'])
             );
             ['code' => $importCode, 'output' => $importOut] = runTrackedCommand($importCmd, null, $sqlFile, 'DB import');
@@ -538,7 +790,9 @@ if ($restore) {
             $forgeCleanupState['mycnf'] = null;
 
             if ($importCode !== 0) {
-                fwrite(STDERR, "ERROR: DB import failed (exit {$importCode}): " . implode("\n", $importOut) . "\n");
+                $importErrText = implode("\n", $importOut);
+                $hint = formatMysqlPacketHint($importErrText, 'DB import');
+                fwrite(STDERR, "ERROR: DB import failed (exit {$importCode}): {$importErrText}{$hint}\n");
                 @unlink($sqlFile);
                 exit($importCode);
             } else {
@@ -554,7 +808,7 @@ if ($restore) {
     }
 
     if ($restoreFiles) {
-        fixSiteOwnershipAndPermissions($docroot);
+        fixSiteOwnershipAndPermissions($docrootTrimmed);
     }
 
     $forgeCleanupState['succeeded'] = true;
@@ -614,11 +868,11 @@ function fixSiteOwnershipAndPermissions(string $docroot): array {
         $webGroup = trim($gOut[0]);
     }
 
-    // 3. Unlock & apply standard directory / file permissions
+    // 3. Unlock & apply standard directory / file permissions (preserving +x and private modes)
     exec('chattr -R -i -a ' . escapeshellarg($root) . ' 2>/dev/null || true');
     exec('chmod -R u+w ' . escapeshellarg($root) . ' 2>/dev/null || true');
     exec('find ' . escapeshellarg($root) . ' -type d -exec chmod 755 {} + 2>/dev/null');
-    exec('find ' . escapeshellarg($root) . ' -type f -exec chmod 644 {} + 2>/dev/null');
+    exec('find ' . escapeshellarg($root) . ' -type f -perm /111 -exec chmod 755 {} + 2>/dev/null; find ' . escapeshellarg($root) . ' -type f ! -perm /111 -perm /077 -exec chmod 644 {} + 2>/dev/null');
 
     if ($owner) {
         exec('chown -R ' . escapeshellarg($owner . ':' . $owner) . ' ' . escapeshellarg($root) . ' 2>&1');
@@ -859,34 +1113,27 @@ if ($type === 'full' || $type === 'db_only' || $isIncremental) {
     @touch($dbDumpFile);
     @chmod($dbDumpFile, 0600);
 
-    $dbHost = $creds['DB_HOST'];
-    $dbPort = '';
-    if (strpos($dbHost, ':') !== false) {
-        [$dbHost, $hostPort] = explode(':', $dbHost, 2);
-        $dbPort = ' --port=' . (int)$hostPort;
-    } elseif (!empty($creds['DB_PORT'])) {
-        $dbPort = ' --port=' . (int)$creds['DB_PORT'];
-    }
+    $cnfBuilt = buildMyCnfContent(
+        $creds['DB_USER'],
+        $creds['DB_PASSWORD'],
+        $creds['DB_HOST'],
+        $creds['DB_PORT'] ?? null
+    );
 
     $mycnfFile = $runStageDir . '/forge_mycnf_' . $runToken . '.cnf';
-    $mycnfContent = "[client]\n"
-        . "user=" . $creds['DB_USER'] . "\n"
-        . "password=" . $creds['DB_PASSWORD'] . "\n"
-        . "host=" . $dbHost . "\n";
-    file_put_contents($mycnfFile, $mycnfContent);
+    file_put_contents($mycnfFile, $cnfBuilt['content']);
     chmod($mycnfFile, 0600);
     $forgeCleanupState['mycnf'] = $mycnfFile;
 
-    $estDbBytes = estimateMysqlBytes($mycnfFile, $dbPort, $creds['DB_NAME']);
+    $estDbBytes = estimateMysqlBytes($mycnfFile, '', $creds['DB_NAME']);
     if ($estDbBytes > 0) {
         $requiredDbSpace = (int)ceil($estDbBytes * 1.2) + (32 * 1048576);
         assertDiskFreeSpace($runStageDir, $requiredDbSpace, 'mysqldump staging');
     }
 
     $cmd = sprintf(
-        'mysqldump --defaults-extra-file=%s%s --single-transaction --quick %s > %s 2>%s',
+        'mysqldump --defaults-extra-file=%s --single-transaction --quick %s > %s 2>%s',
         escapeshellarg($mycnfFile),
-        $dbPort,
         escapeshellarg($creds['DB_NAME']),
         escapeshellarg($dbDumpFile),
         escapeshellarg($stderrFile)
@@ -898,7 +1145,8 @@ if ($type === 'full' || $type === 'db_only' || $isIncremental) {
         $errDetail = file_exists($stderrFile) ? trim(file_get_contents($stderrFile)) : implode("\n", $out);
         @unlink($stderrFile);
         @unlink($dbDumpFile);
-        fwrite(STDERR, "ERROR: mysqldump failed (exit {$code}): {$errDetail}\n");
+        $hint = formatMysqlPacketHint($errDetail, 'mysqldump');
+        fwrite(STDERR, "ERROR: mysqldump failed (exit {$code}): {$errDetail}{$hint}\n");
         exit($code);
     }
     @unlink($stderrFile);

@@ -869,13 +869,19 @@ export class BackupProcessor extends WorkerHost {
       detail: `backupId=${backupId} file_path=${backup.file_path} env=${environmentId}`,
     });
 
-    // ── Retrieve stored DB credentials (fallback for backup.php --restore) ──
+    // ── Retrieve stored DB credentials (required for cross-env restore; fallback otherwise) ──
+    const isCrossRestore = backup.environment_id !== BigInt(environmentId);
     let myCnfPath: string | null = null;
     let storedCredsArgs = "";
     try {
       const storedCreds = await this.prisma.wpDbCredentials.findUnique({
         where: { environment_id: BigInt(environmentId) },
       });
+      if (isCrossRestore && backup.type !== "files_only" && !storedCreds) {
+        throw new UnrecoverableError(
+          `Cross-environment restore aborted: target environment ${environmentId} has no stored DB credentials.`,
+        );
+      }
       if (storedCreds) {
         const dbName = this.encryption.decrypt(storedCreds.db_name_encrypted);
         const dbUser = this.encryption.decrypt(storedCreds.db_user_encrypted);
@@ -893,6 +899,16 @@ export class BackupProcessor extends WorkerHost {
         storedCredsArgs = ` --mycnf=${shellQuote(myCnfPath)}`;
       }
     } catch (err) {
+      if (err instanceof UnrecoverableError || isCrossRestore) {
+        const msg = err instanceof Error ? err.message : String(err);
+        const fatal = err instanceof UnrecoverableError
+          ? err
+          : new UnrecoverableError(
+              `Cross-environment restore aborted: failed to load target DB credentials for env ${environmentId}: ${msg}`,
+            );
+        await tracker.fail(fatal, "Restore credential check");
+        throw fatal;
+      }
       this.logger.warn(
         `Could not load stored DB credentials for env ${environmentId}: ${err}`,
       );
@@ -1152,16 +1168,14 @@ export class BackupProcessor extends WorkerHost {
         "json",
       ]);
 
-      // Proactively unlock any immutable attributes and grant write permissions using root SSH
+      // Ensure parent directory exists without mutating live docroot before staging succeeds (#14, #44)
       await executor
-        .execute(
-          `mkdir -p ${shellQuote(dirname(env.root_path))} 2>/dev/null || true; chattr -R -i -a ${shellQuote(env.root_path)} 2>/dev/null || true; chmod -R u+w ${shellQuote(env.root_path)} 2>/dev/null || true; find ${shellQuote(env.root_path)} -type d -exec chmod 755 {} + 2>/dev/null || true; find ${shellQuote(env.root_path)} -type f -exec chmod 644 {} + 2>/dev/null || true`,
-        )
+        .execute(`mkdir -p ${shellQuote(dirname(env.root_path))} 2>/dev/null || true`)
         .catch(() => {});
 
-      const isCrossRestore = backup.environment_id !== BigInt(environmentId);
+      const crossEnvArg = isCrossRestore ? " --cross-env" : "";
       const siteUrlArg = isCrossRestore ? ` --site-url=${shellQuote(env.url)}` : "";
-      const restoreCmd = `${shellQuote(restorePhpBin)} ${shellQuote(remoteScript)} --restore --type=${shellQuote(backup.type ?? "full")} --file=${shellQuote(remoteBackupPath)} --docroot=${shellQuote(env.root_path)} --staging-dir=${shellQuote(remoteWorkDir)}${storedCredsArgs}${siteUrlArg}`;
+      const restoreCmd = `${shellQuote(restorePhpBin)} ${shellQuote(remoteScript)} --restore${crossEnvArg} --type=${shellQuote(backup.type ?? "full")} --file=${shellQuote(remoteBackupPath)} --docroot=${shellQuote(env.root_path)} --staging-dir=${shellQuote(remoteWorkDir)}${storedCredsArgs}${siteUrlArg}`;
       const maskedCmd = myCnfPath
         ? restoreCmd.replace(myCnfPath, "/tmp/forge_restore_mycnf_***.cnf")
         : restoreCmd;
@@ -1237,91 +1251,105 @@ export class BackupProcessor extends WorkerHost {
         detail: `db_imported=${String(parsedRestore.db_imported)}`,
       });
 
-      // ── Step D+: Fix file ownership ─────────────────────────────────────
-      if (backup.type !== "db_only") {
-        await fixCyberPanelOwnership(executor, env.root_path, tracker);
-      }
-
-      // ── Step D++: Run URL search-replace if Cross-Environment Restore ──
-      if (isCrossRestore) {
-        const srcUrl = backup.environment?.url;
-        const tgtUrl = env.url;
-
-        if (srcUrl && tgtUrl && srcUrl !== tgtUrl) {
-          await tracker.track({
-            step: "Running cross-environment URL search-replace",
-            level: "info",
-            detail: `${srcUrl} → ${tgtUrl}`,
+      // ── Step D+: Post-mutation adaptation (never retry wipe+import if late stage fails, #20) ──
+      try {
+        if (backup.type !== "db_only") {
+          await fixCyberPanelOwnership(executor, env.root_path, tracker, {
+            preserveExecutable: true,
+            preservePrivateFiles: true,
           });
+        }
 
-          // Fetch target DB credentials
-          const targetCreds = await this.prisma.wpDbCredentials.findUnique({
-            where: { environment_id: BigInt(environmentId) },
-          });
+        // ── Step D++: Run URL search-replace if Cross-Environment Restore ──
+        if (isCrossRestore) {
+          const srcUrl = backup.environment?.url;
+          const tgtUrl = env.url;
 
-          if (targetCreds && backup.type !== "files_only") {
-            const dbName = this.encryption.decrypt(targetCreds.db_name_encrypted);
-            const dbUser = this.encryption.decrypt(targetCreds.db_user_encrypted);
-            const dbPass = this.encryption.decrypt(targetCreds.db_password_encrypted);
-            const dbHost = this.encryption.decrypt(targetCreds.db_host_encrypted);
-
-            await runSerializedDbSearchReplace({
-              executor,
-              creds: { dbUser, dbPassword: dbPass, dbHost },
-              dbName,
-              sourceUrl: srcUrl,
-              targetUrl: tgtUrl,
-              jobId: job.id ?? "default",
-              tmpTag: "restore",
-              scriptsDir: scriptsPath,
-              onLog: (entry) => tracker.track(entry),
+          if (srcUrl && tgtUrl && srcUrl !== tgtUrl) {
+            await tracker.track({
+              step: "Running cross-environment URL search-replace",
+              level: "info",
+              detail: `${srcUrl} → ${tgtUrl}`,
             });
-          }
 
-          if (backup.type !== "db_only") {
-            const contentPath = await detectContentDirectory(
-              executor,
-              env.root_path,
-            );
-            await replaceLiteralUrlInFiles(
-              executor,
-              contentPath,
-              srcUrl,
-              tgtUrl,
-              (entry) => tracker.track(entry),
-            );
+            // Fetch target DB credentials
+            const targetCreds = await this.prisma.wpDbCredentials.findUnique({
+              where: { environment_id: BigInt(environmentId) },
+            });
 
-            // Flush caches
-            const wpCli = await WpCliBuilder.create(executor, env.root_path);
-            await executor
-              .execute(wpCli.buildCommand("cache flush"))
-              .catch(() => {});
-            await executor
-              .execute(wpCli.buildCommand("rewrite flush"))
-              .catch(() => {});
-            await executor
-              .execute(wpCli.buildCommand("elementor flush-css"))
-              .catch(() => {});
+            if (
+              targetCreds &&
+              backup.type !== "files_only" &&
+              parsedRestore.db_imported === true
+            ) {
+              const dbName = this.encryption.decrypt(targetCreds.db_name_encrypted);
+              const dbUser = this.encryption.decrypt(targetCreds.db_user_encrypted);
+              const dbPass = this.encryption.decrypt(targetCreds.db_password_encrypted);
+              const dbHost = this.encryption.decrypt(targetCreds.db_host_encrypted);
 
-            // Purge all builder and performance disk caches
-            const restoreCacheDirs = [
-              shellQuote(`${contentPath}/cache`),
-              shellQuote(`${contentPath}/et-cache`),
-              shellQuote(`${contentPath}/litespeed`),
-              shellQuote(`${contentPath}/uploads/et-cache`),
-              shellQuote(`${contentPath}/uploads/et_temp`),
-              shellQuote(`${contentPath}/uploads/elementor/css`),
-              shellQuote(`${contentPath}/uploads/bb-plugin/cache`),
-              shellQuote(`${contentPath}/uploads/oxygen/css`),
-              shellQuote(`${contentPath}/uploads/bricks/css`),
-              shellQuote(`${contentPath}/uploads/fusion-styles`),
-              shellQuote(`${contentPath}/uploads/cache`),
-            ];
-            await executor
-              .execute(`rm -rf ${restoreCacheDirs.join(" ")} 2>/dev/null; true`)
-              .catch(() => {});
+              await runSerializedDbSearchReplace({
+                executor,
+                creds: { dbUser, dbPassword: dbPass, dbHost },
+                dbName,
+                sourceUrl: srcUrl,
+                targetUrl: tgtUrl,
+                jobId: job.id ?? "default",
+                tmpTag: "restore",
+                scriptsDir: scriptsPath,
+                onLog: (entry) => tracker.track(entry),
+              });
+            }
+
+            if (backup.type !== "db_only") {
+              const contentPath = await detectContentDirectory(
+                executor,
+                env.root_path,
+              );
+              await replaceLiteralUrlInFiles(
+                executor,
+                contentPath,
+                srcUrl,
+                tgtUrl,
+                (entry) => tracker.track(entry),
+              );
+
+              // Flush caches
+              const wpCli = await WpCliBuilder.create(executor, env.root_path);
+              await executor
+                .execute(wpCli.buildCommand("cache flush"))
+                .catch(() => {});
+              await executor
+                .execute(wpCli.buildCommand("rewrite flush"))
+                .catch(() => {});
+              await executor
+                .execute(wpCli.buildCommand("elementor flush-css"))
+                .catch(() => {});
+
+              // Purge all builder and performance disk caches
+              const restoreCacheDirs = [
+                shellQuote(`${contentPath}/cache`),
+                shellQuote(`${contentPath}/et-cache`),
+                shellQuote(`${contentPath}/litespeed`),
+                shellQuote(`${contentPath}/uploads/et-cache`),
+                shellQuote(`${contentPath}/uploads/et_temp`),
+                shellQuote(`${contentPath}/uploads/elementor/css`),
+                shellQuote(`${contentPath}/uploads/bb-plugin/cache`),
+                shellQuote(`${contentPath}/uploads/oxygen/css`),
+                shellQuote(`${contentPath}/uploads/bricks/css`),
+                shellQuote(`${contentPath}/uploads/fusion-styles`),
+                shellQuote(`${contentPath}/uploads/cache`),
+              ];
+              await executor
+                .execute(`rm -rf ${restoreCacheDirs.join(" ")} 2>/dev/null; true`)
+                .catch(() => {});
+            }
           }
         }
+      } catch (postErr) {
+        const msg = postErr instanceof Error ? postErr.message : String(postErr);
+        throw new UnrecoverableError(
+          `Post-restore adaptation failed after target mutation (not retrying to avoid re-wiping): ${msg}`,
+        );
       }
 
       await job.updateProgress({
@@ -1540,10 +1568,15 @@ export class BackupProcessor extends WorkerHost {
     backup: { id: bigint; file_path: string | null },
     environmentId: number,
   ): Promise<void> {
-    const remoteSqlPath = `/tmp/forge_restore_${job.id}.sql`;
+    const token = sanitizeJobToken(job.id);
+    const remoteStageDir = `/tmp/forge_sql_restore_${token}`;
+    const remoteSqlPath = `${remoteStageDir}/restore.sql`;
     let myCnfPath: string | null = null;
 
     try {
+      await this.checkCancelledOrThrow(tracker);
+      await executor.execute(`mkdir -p -m 700 ${shellQuote(remoteStageDir)}`);
+
       const configWritten = await this.rclone.writeConfig();
       if (!configWritten) {
         throw new Error(
@@ -1576,28 +1609,70 @@ export class BackupProcessor extends WorkerHost {
       rcloneChild.stderr?.on("data", (chunk: Buffer) => {
         rcloneStderrChunks.push(chunk.toString());
       });
+      const onDownloadError = () => undefined;
+      downloadStream.on("error", onDownloadError);
 
-      await executor.pushFileFromStream(remoteSqlPath, downloadStream, 45 * 60 * 1000);
-      await executor.execute(`chmod 600 ${shellQuote(remoteSqlPath)}`).catch(() => {});
+      let rcloneClosed = false;
+      let rejectRcloneFailure!: (err: Error) => void;
+      const rcloneFailurePromise = new Promise<never>((_, rej) => {
+        rejectRcloneFailure = rej;
+      });
+      rcloneFailurePromise.catch(() => undefined);
 
-      await new Promise<void>((resolve, reject) => {
-        if (rcloneChild.exitCode !== null) {
-          if (rcloneChild.exitCode !== 0) {
-            reject(new Error(`rclone cat failed (exit ${rcloneChild.exitCode}): ${rcloneStderrChunks.join("")}`));
+      const rcloneExitPromise = new Promise<void>((resolve, reject) => {
+        if (rcloneChild.exitCode !== null || rcloneChild.signalCode) {
+          rcloneClosed = true;
+          if (rcloneChild.signalCode || (rcloneChild.exitCode !== null && rcloneChild.exitCode !== 0)) {
+            const err = new Error(`rclone cat failed: ${rcloneStderrChunks.join("")}`);
+            rejectRcloneFailure(err);
+            reject(err);
           } else {
             resolve();
           }
           return;
         }
-        rcloneChild.on("close", (code) => {
-          if (code !== 0) {
-            reject(new Error(`rclone cat failed (exit ${code}): ${rcloneStderrChunks.join("")}`));
+        rcloneChild.once("error", (err) => {
+          rcloneClosed = true;
+          rejectRcloneFailure(err);
+          reject(err);
+        });
+        rcloneChild.once("close", (code, signal) => {
+          rcloneClosed = true;
+          if (signal || code !== 0) {
+            const err = new Error(`rclone cat failed (exit ${code ?? signal}): ${rcloneStderrChunks.join("")}`);
+            rejectRcloneFailure(err);
+            reject(err);
           } else {
             resolve();
           }
         });
-        rcloneChild.on("error", reject);
       });
+      rcloneExitPromise.catch(() => undefined);
+
+      try {
+        await Promise.race([
+          executor.pushFileFromStream(
+            remoteSqlPath,
+            downloadStream,
+            45 * 60 * 1000,
+            undefined,
+            0o600,
+          ),
+          rcloneFailurePromise,
+        ]);
+        await rcloneExitPromise;
+      } finally {
+        if (!rcloneClosed && !rcloneChild.killed && rcloneChild.exitCode === null) {
+          try {
+            rcloneChild.kill("SIGTERM");
+          } catch {
+            // ignore
+          }
+        }
+        downloadStream.removeListener("error", onDownloadError);
+      }
+
+      await this.checkCancelledOrThrow(tracker);
 
       myCnfPath = await createRemoteMyCnf(
         executor,
@@ -1624,7 +1699,7 @@ export class BackupProcessor extends WorkerHost {
       throw err;
     } finally {
       if (myCnfPath) await cleanupRemoteMyCnf(executor, myCnfPath).catch(() => undefined);
-      await executor.execute(`rm -f ${shellQuote(remoteSqlPath)}`).catch(() => undefined);
+      await executor.execute(`rm -rf ${shellQuote(remoteStageDir)}`).catch(() => undefined);
     }
   }
 
