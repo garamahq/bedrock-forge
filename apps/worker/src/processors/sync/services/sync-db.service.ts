@@ -11,6 +11,7 @@ import {
   createRemoteExecutor,
   CredentialParserService,
 } from "@bedrock-forge/remote-executor";
+import { formatMysqlPacketHint } from "@bedrock-forge/shared";
 import { escapeMysql } from "../../../utils/cyberpanel-http";
 import {
   shellQuote,
@@ -848,7 +849,7 @@ export class SyncDbService {
 
     if (dumpResult.code !== 0) {
       throw new Error(
-        `Safety backup mysqldump failed (exit ${dumpResult.code}): ${dumpResult.stderr}`,
+        `Safety backup mysqldump failed (exit ${dumpResult.code}): ${dumpResult.stderr}${formatMysqlPacketHint(dumpResult.stderr ?? "", "safety backup mysqldump")}`,
       );
     }
 

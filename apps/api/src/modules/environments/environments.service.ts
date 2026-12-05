@@ -36,6 +36,7 @@ import {
   JOB_TYPES,
   DEFAULT_JOB_OPTIONS,
   normalizeGoogleDriveFolderId,
+  buildMysqlClientCnfLines,
 } from "@bedrock-forge/shared";
 import { BackupSchedulesService } from "../backups/backup-schedules.service";
 import { PluginUpdateSchedulesService } from "../plugin-update-schedules/plugin-update-schedules.service";
@@ -465,7 +466,12 @@ export class EnvironmentsService {
     }
 
     // Write creds to a temp .my.cnf via base64 (safe: no shell-special chars)
-    const cnfContent = `[client]\nhost=${creds.dbHost}\nuser=${creds.dbUser}\npassword=${creds.dbPassword}\n`;
+    const cnfContent =
+      buildMysqlClientCnfLines({
+        dbUser: creds.dbUser,
+        dbPassword: creds.dbPassword,
+        dbHost: creds.dbHost,
+      }).join("\n") + "\n";
     const cnfB64 = Buffer.from(cnfContent).toString("base64");
     const tmpDir = `/tmp/bf-dbt-${Date.now()}`;
     const cnfPath = `${tmpDir}/.my.cnf`;

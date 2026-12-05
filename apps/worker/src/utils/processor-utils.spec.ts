@@ -117,6 +117,29 @@ describe("createRemoteMyCnf & cleanupRemoteMyCnf", () => {
     expect(uploaded).toContain("user=user");
   });
 
+  it("parses host:port, Unix sockets, and IPv6 DB_HOST formats in .my.cnf (#66)", async () => {
+    await createRemoteMyCnf(
+      mockExecutor,
+      { dbUser: "u", dbPassword: "p", dbHost: "localhost:/run/mysqld/mysqld.sock" },
+      125,
+      "test",
+    );
+    const sockCnf = mockExecutor.pushFile.mock.calls[0][0].content.toString();
+    expect(sockCnf).toContain("host=localhost\n");
+    expect(sockCnf).toContain("socket=/run/mysqld/mysqld.sock\n");
+    expect(sockCnf).not.toContain("port=");
+
+    await createRemoteMyCnf(
+      mockExecutor,
+      { dbUser: "u", dbPassword: "p", dbHost: "[::1]:3307" },
+      126,
+      "test",
+    );
+    const v6Cnf = mockExecutor.pushFile.mock.calls[1][0].content.toString();
+    expect(v6Cnf).toContain("host=::1\n");
+    expect(v6Cnf).toContain("port=3307\n");
+  });
+
   it("cleans up remote my.cnf file", async () => {
     await cleanupRemoteMyCnf(mockExecutor, "/tmp/stale.cnf");
     expect(mockExecutor.execute).toHaveBeenCalledWith(`rm -f '/tmp/stale.cnf'`);

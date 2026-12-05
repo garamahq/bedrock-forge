@@ -1,4 +1,5 @@
 import { RemoteExecutorService } from "@bedrock-forge/remote-executor";
+import { buildMysqlClientCnfLines } from "@bedrock-forge/shared";
 import { StepTracker } from "../services/step-tracker";
 import { readFile } from "fs/promises";
 import { randomBytes } from "crypto";
@@ -611,10 +612,13 @@ export async function createRemoteMyCnf(
 
   const rand = randomBytes(16).toString("hex");
   const remotePath = `/tmp/${prefix}_mycnf_${jobId}_${rand}.cnf`;
-  let content = `[client]\nuser=${creds.dbUser}\npassword=${creds.dbPassword ?? ""}\nhost=${creds.dbHost}\n`;
-  if (creds.dbName && options.includeDatabase !== false) {
-    content += `database=${creds.dbName}\n`;
-  }
+  const lines = buildMysqlClientCnfLines({
+    dbUser: creds.dbUser,
+    dbPassword: creds.dbPassword,
+    dbHost: creds.dbHost,
+    dbName: options.includeDatabase !== false ? creds.dbName : undefined,
+  });
+  const content = lines.join("\n") + "\n";
   await executor.pushFile({
     remotePath,
     content: Buffer.from(content),
