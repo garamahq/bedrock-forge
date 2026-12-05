@@ -100,6 +100,7 @@ BEGIN
         ssh_port = 22,
         ssh_user = 'root',
         ssh_private_key_encrypted = ${sqlEscape(encSshKey)},
+        host_key_fingerprint = NULL,
         status = 'online',
         updated_at = NOW()
     WHERE id = v_server_id;

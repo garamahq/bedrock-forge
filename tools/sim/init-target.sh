@@ -27,7 +27,11 @@ if [ ! -d /var/lib/mysql/mysql ]; then
   mariadb-install-db --user=mysql --datadir=/var/lib/mysql >/dev/null
 fi
 
-mariadbd --user=mysql --datadir=/var/lib/mysql --socket=/run/mysqld/mysqld.sock --bind-address=0.0.0.0 --port=3306 --skip-networking=OFF &
+if [ -f /etc/my.cnf.d/mariadb-server.cnf ]; then
+  sed -i 's/^skip-networking/# skip-networking/' /etc/my.cnf.d/mariadb-server.cnf || true
+fi
+
+mariadbd --user=mysql --datadir=/var/lib/mysql --socket=/run/mysqld/mysqld.sock --bind-address=0.0.0.0 --port=3306 --skip-networking=0 &
 for i in $(seq 1 30); do
   if mariadb-admin --socket=/run/mysqld/mysqld.sock ping >/dev/null 2>&1; then
     break
@@ -147,6 +151,7 @@ seed_wp_site_files() {
 /**
  * The WordPress version string.
  */
+global $wp_version;
 $wp_version = '6.7.1';
 $wp_db_version = 58975;
 PHP
