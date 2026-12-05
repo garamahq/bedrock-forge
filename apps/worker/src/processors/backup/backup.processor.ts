@@ -34,6 +34,7 @@ import {
   cleanupRemoteMyCnf,
   WpCliBuilder,
   resolveSitePhpBinary,
+  resolveWpCorePath,
 } from "../../utils/processor-utils";
 import {
   detectContentDirectory,
@@ -1314,7 +1315,11 @@ export class BackupProcessor extends WorkerHost {
               );
 
               // Flush caches
-              const wpCli = await WpCliBuilder.create(executor, env.root_path);
+              const wpCorePath = await resolveWpCorePath(
+                executor,
+                env.root_path,
+              );
+              const wpCli = await WpCliBuilder.create(executor, wpCorePath);
               await executor
                 .execute(wpCli.buildCommand("cache flush"))
                 .catch(() => {});

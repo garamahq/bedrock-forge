@@ -1,7 +1,7 @@
 import { Injectable, Logger } from "@nestjs/common";
 import { Job } from "bullmq";
 import { mkdir, rm, writeFile, stat } from "fs/promises";
-import { join } from "path";
+import { join, dirname } from "path";
 import { randomBytes } from "node:crypto";
 import { PrismaService } from "../../../prisma/prisma.service";
 import { RcloneService } from "../../../services/rclone.service";
@@ -1582,22 +1582,31 @@ export class SyncDbService {
     tablePrefix = "wp_",
   ): Promise<void> {
     const rootPath = targetEnv.root_path.replace(/\/+$/, "");
+    const cleanCore = targetLayout.corePath.replace(/\/+$/, "");
+    const isDocrootWeb =
+      targetLayout.isBedrock && cleanCore === `${rootPath}/wp`;
 
     // Check if target is Bedrock (via layout detector or presence of Bedrock markers)
     let isBedrock = targetLayout.isBedrock;
+    let bedrockRoot = isDocrootWeb ? dirname(rootPath) : rootPath;
     if (!isBedrock) {
       const bedrockMarkerCheck = await executor.execute(
-        `test -f ${shellQuote(`${rootPath}/config/application.php`)} || test -f ${shellQuote(`${rootPath}/web/wp-config.php`)} && echo yes || echo no`,
+        `test -f ${shellQuote(`${rootPath}/config/application.php`)} || test -f ${shellQuote(`${rootPath}/web/wp-config.php`)} && echo root || (test -f ${shellQuote(`${dirname(rootPath)}/config/application.php`)} && echo parent || echo no)`,
       );
-      if (bedrockMarkerCheck.stdout.trim() === "yes") {
+      const marker = bedrockMarkerCheck.stdout.trim();
+      if (marker === "root") {
         isBedrock = true;
+        bedrockRoot = rootPath;
+      } else if (marker === "parent") {
+        isBedrock = true;
+        bedrockRoot = dirname(rootPath);
       }
     }
 
     if (isBedrock) {
       await this.ensureTargetBedrockEnv(
         executor,
-        rootPath,
+        bedrockRoot,
         targetEnv,
         targetCreds,
         targetUrl,

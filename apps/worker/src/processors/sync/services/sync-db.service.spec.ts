@@ -910,6 +910,42 @@ describe("SyncDbService", () => {
       expect(pushedEnvContent).toContain("NONCE_SALT=");
     });
 
+    it("writes .env to Bedrock parent directory when root_path is .../web", async () => {
+      let pushedRemotePath = "";
+      const executor = {
+        execute: jest.fn().mockImplementation((cmd: string) => {
+          if (cmd.includes("test -f") && cmd.includes(".env")) {
+            return Promise.resolve({ code: 1, stdout: "missing", stderr: "" });
+          }
+          return Promise.resolve({ code: 0, stdout: "", stderr: "" });
+        }),
+        pushFile: jest.fn().mockImplementation(({ remotePath }) => {
+          pushedRemotePath = remotePath;
+          return Promise.resolve(undefined);
+        }),
+      };
+
+      await service.ensureTargetEnvironmentConfig(
+        executor as any,
+        {
+          id: BigInt(1),
+          root_path: "/home/target/public_html/web",
+          url: "https://target.com",
+          type: "production",
+        },
+        {
+          corePath: "/home/target/public_html/web/wp",
+          contentPath: "/home/target/public_html/web/app",
+          isBedrock: true,
+        },
+        creds,
+        "https://target.com",
+        makeTracker(),
+      );
+
+      expect(pushedRemotePath).toBe("/home/target/public_html/.env");
+    });
+
     it("updates existing .env with target DB credentials while preserving custom keys and existing salts", async () => {
       const existingEnv = [
         "DB_NAME='old_db'",
