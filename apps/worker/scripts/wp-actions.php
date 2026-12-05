@@ -220,9 +220,13 @@ function fixPermissions(string $docroot): void {
 }
 
 function togglePlugins(string $docroot, bool $enable): void {
-    $base = (is_dir($docroot . '/web/app/plugins') || is_dir($docroot . '/web/app/plugins-disabled'))
-        ? $docroot . '/web/app'
-        : $docroot . '/wp-content';
+    $base = $docroot . '/wp-content';
+    foreach ([$docroot . '/web/app', $docroot . '/app', $docroot . '/wp-content'] as $candidate) {
+        if (is_dir($candidate . '/plugins') || is_dir($candidate . '/plugins-disabled')) {
+            $base = $candidate;
+            break;
+        }
+    }
 
     $pluginsDir  = $base . '/plugins';
     $disabledDir = $base . '/plugins-disabled';
@@ -245,11 +249,12 @@ function togglePlugins(string $docroot, bool $enable): void {
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
 function findWpCli(string $docroot): ?string {
-    $candidates = [
+    $candidates = array_values(array_unique([
         $docroot . '/vendor/bin/wp',
+        dirname($docroot) . '/vendor/bin/wp',
         '/usr/local/bin/wp',
         '/usr/bin/wp',
-    ];
+    ]));
     foreach ($candidates as $c) {
         if (is_executable($c)) return $c;
     }

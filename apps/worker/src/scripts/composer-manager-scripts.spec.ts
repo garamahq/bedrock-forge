@@ -22,6 +22,8 @@ const composerManager = resolve(
   "../../scripts/composer-manager.php",
 );
 const wpActions = resolve(__dirname, "../../scripts/wp-actions.php");
+const wpLogs = resolve(__dirname, "../../scripts/wp-logs.php");
+const wpDebug = resolve(__dirname, "../../scripts/wp-debug.php");
 
 function makeFixture(composerKind: "bash" | "php" = "bash") {
   const root = mkdtempSync(join(tmpdir(), "bf-composer-manager-"));
@@ -685,6 +687,50 @@ suite("Composer manager PHP scripts", () => {
       const parsed = JSON.parse(output);
       expect(parsed.success).toBe(true);
       expect(parsed.output).toContain("composer updated with all dependencies");
+    } finally {
+      fixture.cleanup();
+    }
+  });
+
+  it("resolves Bedrock app/debug.log when docroot is .../web in wp-logs.php", () => {
+    const fixture = makeFixture();
+    try {
+      const appDir = join(fixture.docroot, "app");
+      mkdirSync(appDir, { recursive: true });
+      writeFileSync(join(appDir, "debug.log"), "line1\nline2\n");
+
+      const output = runPhp(
+        wpLogs,
+        [`--docroot=${fixture.docroot}`, "--type=debug", "--lines=5"],
+        fixture.env,
+      );
+      const parsed = JSON.parse(output);
+      expect(parsed.success).toBe(true);
+      expect(parsed.file).toBe(join(appDir, "debug.log"));
+      expect(parsed.lines).toEqual(["line1", "line2"]);
+    } finally {
+      fixture.cleanup();
+    }
+  });
+
+  it("resolves Bedrock parent .env instead of web/wp-config.php in wp-debug.php", () => {
+    const fixture = makeFixture();
+    try {
+      writeFileSync(
+        join(fixture.projectDir, ".env"),
+        "WP_ENV=development\nWP_DEBUG=false\n",
+      );
+      writeFileSync(join(fixture.docroot, "wp-config.php"), "<?php\n");
+
+      const statusOut = runPhp(
+        wpDebug,
+        [`--docroot=${fixture.docroot}`, "--action=status"],
+        fixture.env,
+      );
+      const parsed = JSON.parse(statusOut);
+      expect(parsed.success).toBe(true);
+      expect(parsed.modified_file).toBe(join(fixture.projectDir, ".env"));
+      expect(parsed.now_enabled).toBe(false);
     } finally {
       fixture.cleanup();
     }

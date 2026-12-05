@@ -2,6 +2,7 @@ import { RemoteExecutorService } from "@bedrock-forge/remote-executor";
 import { buildMysqlClientCnfLines } from "@bedrock-forge/shared";
 import { StepTracker } from "../services/step-tracker";
 import { readFile } from "fs/promises";
+import { dirname } from "path";
 import { randomBytes } from "crypto";
 
 /**
@@ -117,11 +118,11 @@ export async function detectSiteOwnerAndGroup(
     }
   }
 
-  // 6. Detect web group (nogroup on Debian/Ubuntu, nobody on AlmaLinux/CentOS, www-data, nginx, apache)
+  // 6. Detect web group (prefer OLS nogroup on LiteSpeed hosts; otherwise match active PHP/web worker group)
   let webGroup = owner || "nogroup";
   const groupCheck = await executor
     .execute(
-      `for g in nogroup nobody www-data nginx apache; do if getent group "$g" >/dev/null 2>&1; then echo "$g"; exit 0; fi; done; echo ${shellQuote(owner || "root")}`,
+      `if [ -d /usr/local/lsws ]; then for g in nogroup nobody www-data nginx apache; do if getent group "$g" >/dev/null 2>&1; then echo "$g"; exit 0; fi; done; else wp_proc_grp=$( (ps -eo user:32,group:32,comm 2>/dev/null || ps -o user,group,comm 2>/dev/null) | awk '$1 != "root" && $1 != "USER" && $3 ~ /^(\\{?php-fpm|lsphp|litespeed|apache2|httpd)/ {print $2; exit}'); if [ -n "$wp_proc_grp" ] && getent group "$wp_proc_grp" >/dev/null 2>&1; then echo "$wp_proc_grp"; exit 0; fi; for g in www-data nginx apache nobody nogroup; do if getent group "$g" >/dev/null 2>&1; then echo "$g"; exit 0; fi; done; fi; echo ${shellQuote(owner || "root")}`,
     )
     .catch(() => ({ code: 1, stdout: "", stderr: "" }));
   const groupCand = groupCheck.stdout.trim();
@@ -497,6 +498,25 @@ export async function resolveSitePhpBinary(
 }
 
 /**
+ * Resolve the WordPress core directory for WP-CLI `--path` across both standard
+ * and Bedrock layouts (`{root}/web/wp`, `{root}/wp`, or `{root}`).
+ */
+export async function resolveWpCorePath(
+  executor: RemoteExecutorService,
+  rootPath: string,
+): Promise<string> {
+  const cleanRoot = rootPath.replace(/\/+$/, "");
+  const check = await executor.execute(
+    `[ -d ${shellQuote(cleanRoot + "/web/wp")} ] && echo bedrock || ([ -d ${shellQuote(cleanRoot + "/wp")} ] && echo bedrock_docroot || echo standard)`,
+    { timeout: 10_000 },
+  );
+  const layout = check.stdout.trim();
+  if (layout === "bedrock") return `${cleanRoot}/web/wp`;
+  if (layout === "bedrock_docroot") return `${cleanRoot}/wp`;
+  return cleanRoot;
+}
+
+/**
  * Detect the owner of a WordPress installation directory and return the
  * appropriate WP-CLI invocation prefix.
  *
@@ -506,7 +526,7 @@ export async function resolveSitePhpBinary(
  * causing WP-CLI to fail with "missing MySQL extension" when invoked as root.
  *
  * Returns:
- *   Non-root owner → `{ prefix: 'sudo -u <owner>', allowRootFlag: '' }`
+ *   Non-root owner → `{ prefix: 'sudo -u <owner>', allowRootFlag: '' }` (or empty prefix when already running as that owner)
  *   Root-owned or stat failure → `{ prefix: '', allowRootFlag: '--allow-root' }`
  *   CyberPanel/OLS host → `lsphpBin` = lowest-version lsphp path with mysqli,
  *                          `wpBin`    = absolute path to wp phar/binary.
@@ -545,12 +565,25 @@ export async function buildWpCliPrefix(
     }
 
     if (owner) {
-      const sudoCheck = await executor
-        .execute("command -v sudo >/dev/null 2>&1 || echo no")
-        .catch(() => ({ code: 1, stdout: "no", stderr: "" }));
-      if (sudoCheck.stdout.trim() !== "no") {
-        prefix = `sudo -u ${owner}`;
-        allowRootFlag = "";
+      const currentUserRes = await executor
+        .execute("id -u && id -un")
+        .catch(() => ({ code: 1, stdout: "", stderr: "" }));
+      const [uidLine, unameLine] = currentUserRes.stdout
+        .trim()
+        .split(/\r?\n/)
+        .map((l) => l.trim());
+      if (/^\d+$/.test(uidLine ?? "") && uidLine !== "0") {
+        if (unameLine === owner) {
+          allowRootFlag = "";
+        }
+      } else {
+        const sudoCheck = await executor
+          .execute("command -v sudo >/dev/null 2>&1 || echo no")
+          .catch(() => ({ code: 1, stdout: "no", stderr: "" }));
+        if (sudoCheck.stdout.trim() !== "no") {
+          prefix = `sudo -u ${owner}`;
+          allowRootFlag = "";
+        }
       }
     }
   } catch {
@@ -578,7 +611,20 @@ export async function buildWpCliPrefix(
   }
 
   if (!wpBin) {
-    for (const path of ["/usr/local/bin/wp", "/usr/bin/wp"]) {
+    const cleanWpPath = wpPath.replace(/\/+$/, "");
+    const parentWpPath = dirname(cleanWpPath);
+    const grandParentWpPath = dirname(parentWpPath);
+    const candidateBins = Array.from(
+      new Set([
+        "/usr/local/bin/wp",
+        "/usr/bin/wp",
+        `${cleanWpPath}/vendor/bin/wp`,
+        `${parentWpPath}/vendor/bin/wp`,
+        `${grandParentWpPath}/vendor/bin/wp`,
+      ]),
+    );
+    for (const path of candidateBins) {
+      if (!/^\/[a-zA-Z0-9_.\/-]+$/.test(path)) continue;
       try {
         const check = await executor.execute(
           `[ -x ${shellQuote(path)} ] && echo yes || echo no`,
@@ -702,9 +748,12 @@ export class WpCliBuilder {
   }
 
   buildCommand(args: string): string {
+    const isShellWrapper = Boolean(this.wpBin?.endsWith("/vendor/bin/wp"));
     let phpAndWp: string;
     if (this.lsphpBin && this.wpBin) {
-      phpAndWp = `${shellQuote(this.lsphpBin)} ${shellQuote(this.wpBin)}`;
+      phpAndWp = isShellWrapper
+        ? `env WP_CLI_PHP=${shellQuote(this.lsphpBin)} ${shellQuote(this.wpBin)}`
+        : `${shellQuote(this.lsphpBin)} ${shellQuote(this.wpBin)}`;
     } else if (this.lsphpBin) {
       phpAndWp = `env WP_CLI_PHP=${shellQuote(this.lsphpBin)} wp`;
     } else {

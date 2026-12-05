@@ -1,7 +1,7 @@
 import { Processor, WorkerHost, InjectQueue } from "@nestjs/bullmq";
 import { Logger, Optional } from "@nestjs/common";
 import { Job, Queue } from "bullmq";
-import { join } from "path";
+import { join, dirname } from "path";
 import { PrismaService } from "../../prisma/prisma.service";
 import { SshKeyService } from "../../services/ssh-key.service";
 import { StepTracker } from "../../services/step-tracker";
@@ -18,8 +18,10 @@ import {
 import { ConfigService } from "@nestjs/config";
 import {
   buildWpCliPrefix,
+  resolveWpCorePath,
   shellQuote,
   pushRemoteScript,
+  WpCliBuilder,
 } from "../../utils/processor-utils";
 import { runPreflightSafetyBackup } from "../../utils/preflight-backup";
 
@@ -189,14 +191,7 @@ export class PluginScanProcessor extends WorkerHost {
       await job.updateProgress(30);
 
       // Detect layout and WP path to resolve correct php binary version
-      const wpPathResult = await executor.execute(
-        `[ -d ${shellQuote(env.root_path + "/web/wp")} ] && echo bedrock || echo standard`,
-        { timeout: 10_000 },
-      );
-      const isBedrockLayout = wpPathResult.stdout.trim() === "bedrock";
-      const wpPath = isBedrockLayout
-        ? `${env.root_path}/web/wp`
-        : env.root_path;
+      const wpPath = await resolveWpCorePath(executor, env.root_path);
 
       const { lsphpBin } = await buildWpCliPrefix(executor, wpPath);
       const phpCmd = lsphpBin ? lsphpBin : "php";
@@ -409,44 +404,18 @@ export class PluginScanProcessor extends WorkerHost {
 
       await job.updateProgress(10);
 
-      // WP-CLI resolves the docroot via --path; for Bedrock the core is at
-      // <root_path>/web/wp — detect by checking if that subdirectory exists.
-      const wpPathResult = await executor.execute(
-        `[ -d ${shellQuote(env.root_path + "/web/wp")} ] && echo bedrock || echo standard`,
-        { timeout: 10_000 },
-      );
-      const isBedrockLayout = wpPathResult.stdout.trim() === "bedrock";
-      const wpPath = isBedrockLayout
-        ? `${env.root_path}/web/wp`
-        : env.root_path;
+      const wpPath = await resolveWpCorePath(executor, env.root_path);
+      const isBedrockLayout = wpPath !== env.root_path.replace(/\/+$/, "");
 
       await tracker.track({
         step: "Detected WP layout",
         level: "info",
-        detail: `${isBedrockLayout ? "Bedrock (web/wp)" : "Standard"} at ${wpPath}`,
+        detail: `${isBedrockLayout ? "Bedrock" : "Standard"} at ${wpPath}`,
       });
 
-      const {
-        prefix: wpPrefix,
-        allowRootFlag,
-        lsphpBin,
-        wpBin,
-      } = await buildWpCliPrefix(executor, wpPath);
-      const phpCmd = lsphpBin ? shellQuote(lsphpBin) : "php";
-
-      const buildWpCmd = (args: string): string => {
-        let phpAndWp: string;
-        if (lsphpBin && wpBin) {
-          phpAndWp = `${shellQuote(lsphpBin)} ${shellQuote(wpBin)}`;
-        } else if (lsphpBin) {
-          phpAndWp = `env WP_CLI_PHP=${shellQuote(lsphpBin)} wp`;
-        } else {
-          phpAndWp = "wp";
-        }
-        return [wpPrefix, phpAndWp, args.trim(), allowRootFlag]
-          .filter(Boolean)
-          .join(" ");
-      };
+      const wpCli = await WpCliBuilder.create(executor, wpPath);
+      const phpCmd = wpCli.lsphpBin ? shellQuote(wpCli.lsphpBin) : "php";
+      const buildWpCmd = (args: string): string => wpCli.buildCommand(args);
 
       // Fetch the latest scan to check plugin attributes (like managed_by_composer)
       const latestScan = await this.prisma.pluginScan.findFirst({
@@ -533,7 +502,8 @@ export class PluginScanProcessor extends WorkerHost {
             detail: slug,
           });
 
-          const backupDirCmd = `mv ${shellQuote(env.root_path + "/web/app/plugins/" + slug)} ${shellQuote(env.root_path + "/web/app/plugins/" + slug + "_backup")}`;
+          const pluginsBaseDir = `${dirname(wpPath)}/app/plugins`;
+          const backupDirCmd = `mv ${shellQuote(`${pluginsBaseDir}/${slug}`)} ${shellQuote(`${pluginsBaseDir}/${slug}_backup`)}`;
           await executor.execute(backupDirCmd);
 
           const composerCmd = `${phpCmd} ${shellQuote(remoteScript)} --docroot=${shellQuote(env.root_path)} --action=add --package=${shellQuote("wpackagist-plugin/" + slug)}`;
@@ -559,7 +529,7 @@ export class PluginScanProcessor extends WorkerHost {
               level: "info",
             });
             await executor.execute(
-              `rm -rf ${shellQuote(env.root_path + "/web/app/plugins/" + slug + "_backup")}`,
+              `rm -rf ${shellQuote(`${pluginsBaseDir}/${slug}_backup`)}`,
             );
           } else {
             await tracker.track({
@@ -568,7 +538,7 @@ export class PluginScanProcessor extends WorkerHost {
               detail: manageResult.stderr,
             });
             await executor.execute(
-              `mv ${shellQuote(env.root_path + "/web/app/plugins/" + slug + "_backup")} ${shellQuote(env.root_path + "/web/app/plugins/" + slug)}`,
+              `mv ${shellQuote(`${pluginsBaseDir}/${slug}_backup`)} ${shellQuote(`${pluginsBaseDir}/${slug}`)}`,
             );
             throw new Error(
               `composer migration failed: ${manageResult.stderr}`,

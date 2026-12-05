@@ -8,6 +8,8 @@ import {
   pushRemoteScript,
   detectSiteOwnerAndGroup,
   fixCyberPanelOwnership,
+  resolveWpCorePath,
+  buildWpCliPrefix,
   WpCliBuilder,
   ComposerCommandBuilder,
 } from "./processor-utils";
@@ -229,6 +231,66 @@ describe("WpCliBuilder", () => {
     const builder = await WpCliBuilder.create(mockExecutor, "/var/www");
     expect(builder.prefix).toBe("sudo -u site_user");
     expect(builder.allowRootFlag).toBe("");
+  });
+
+  it("falls back to Bedrock composer vendor/bin/wp without sudo when already running as owner", async () => {
+    const mockExecutor = {
+      execute: jest.fn().mockImplementation((cmd: string) => {
+        if (cmd.startsWith("stat -c '%U'")) {
+          return Promise.resolve({ code: 0, stdout: "siteuser\n", stderr: "" });
+        }
+        if (cmd === "id -u && id -un") {
+          return Promise.resolve({ code: 0, stdout: "1000\nsiteuser\n", stderr: "" });
+        }
+        if (cmd.includes("/home/site/public_html/vendor/bin/wp")) {
+          return Promise.resolve({ code: 0, stdout: "yes\n", stderr: "" });
+        }
+        return Promise.resolve({ code: 0, stdout: "", stderr: "" });
+      }),
+    } as any;
+
+    const info = await buildWpCliPrefix(
+      mockExecutor,
+      "/home/site/public_html/web/wp",
+    );
+    expect(info.prefix).toBe("");
+    expect(info.allowRootFlag).toBe("");
+    expect(info.wpBin).toBe("/home/site/public_html/vendor/bin/wp");
+
+    const builder = new WpCliBuilder(
+      info.prefix,
+      info.allowRootFlag,
+      "/usr/local/lsws/lsphp83/bin/lsphp",
+      info.wpBin,
+      "/home/site/public_html/web/wp",
+    );
+    expect(builder.buildCommand("core version")).toBe(
+      "env WP_CLI_PHP='/usr/local/lsws/lsphp83/bin/lsphp' '/home/site/public_html/vendor/bin/wp' core version --path='/home/site/public_html/web/wp' 2>&1",
+    );
+  });
+
+  it("resolves WordPress core path for Bedrock project root, Bedrock web docroot, and standard WP", async () => {
+    const mockExecutor = {
+      execute: jest.fn().mockImplementation((cmd: string) => {
+        if (cmd.includes("/proj/web/wp")) {
+          return Promise.resolve({ code: 0, stdout: "bedrock\n", stderr: "" });
+        }
+        if (cmd.includes("/site/web/wp'")) {
+          return Promise.resolve({
+            code: 0,
+            stdout: "bedrock_docroot\n",
+            stderr: "",
+          });
+        }
+        return Promise.resolve({ code: 0, stdout: "standard\n", stderr: "" });
+      }),
+    } as any;
+
+    expect(await resolveWpCorePath(mockExecutor, "/proj")).toBe("/proj/web/wp");
+    expect(await resolveWpCorePath(mockExecutor, "/site/web")).toBe(
+      "/site/web/wp",
+    );
+    expect(await resolveWpCorePath(mockExecutor, "/std")).toBe("/std");
   });
 });
 

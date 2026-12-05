@@ -13,12 +13,11 @@ import {
   ThemeScanRunPayload,
 } from "@bedrock-forge/shared";
 import { ConfigService } from "@nestjs/config";
-import { buildWpCliPrefix } from "../../utils/processor-utils";
-
-/** Wrap a string in single quotes for safe shell embedding on the remote host. */
-function shellQuote(value: string): string {
-  return "'" + value.replace(/'/g, "'\\''") + "'";
-}
+import {
+  resolveWpCorePath,
+  shellQuote,
+  WpCliBuilder,
+} from "../../utils/processor-utils";
 
 type RawThemeInfo = Record<string, unknown>;
 
@@ -142,43 +141,17 @@ export class ThemeScanProcessor extends WorkerHost {
 
       await job.updateProgress(10);
 
-      // WP-CLI resolves the docroot via --path; for Bedrock the core is at
-      // <root_path>/web/wp — detect by checking if that subdirectory exists.
-      const wpPathResult = await executor.execute(
-        `[ -d ${shellQuote(env.root_path + "/web/wp")} ] && echo bedrock || echo standard`,
-        { timeout: 10_000 },
-      );
-      const isBedrockLayout = wpPathResult.stdout.trim() === "bedrock";
-      const wpPath = isBedrockLayout
-        ? `${env.root_path}/web/wp`
-        : env.root_path;
+      const wpPath = await resolveWpCorePath(executor, env.root_path);
+      const isBedrockLayout = wpPath !== env.root_path.replace(/\/+$/, "");
 
       await tracker.track({
         step: "Detected WP layout",
         level: "info",
-        detail: `${isBedrockLayout ? "Bedrock (web/wp)" : "Standard"} at ${wpPath}`,
+        detail: `${isBedrockLayout ? "Bedrock" : "Standard"} at ${wpPath}`,
       });
 
-      const {
-        prefix: wpPrefix,
-        allowRootFlag,
-        lsphpBin,
-        wpBin,
-      } = await buildWpCliPrefix(executor, wpPath);
-
-      const buildWpCmd = (args: string): string => {
-        let phpAndWp: string;
-        if (lsphpBin && wpBin) {
-          phpAndWp = `${shellQuote(lsphpBin)} ${shellQuote(wpBin)}`;
-        } else if (lsphpBin) {
-          phpAndWp = `env WP_CLI_PHP=${shellQuote(lsphpBin)} wp`;
-        } else {
-          phpAndWp = "wp";
-        }
-        return [wpPrefix, phpAndWp, args.trim(), allowRootFlag]
-          .filter(Boolean)
-          .join(" ");
-      };
+      const wpCli = await WpCliBuilder.create(executor, wpPath);
+      const buildWpCmd = (args: string): string => wpCli.buildCommand(args);
 
       const fields =
         "name,status,version,update_version,update,title,description,author";
@@ -321,36 +294,9 @@ export class ThemeScanProcessor extends WorkerHost {
 
       await job.updateProgress(10);
 
-      // Detect Bedrock layout (same as processScan)
-      const wpPathResult = await executor.execute(
-        `[ -d ${shellQuote(env.root_path + "/web/wp")} ] && echo bedrock || echo standard`,
-        { timeout: 10_000 },
-      );
-      const isBedrockLayout = wpPathResult.stdout.trim() === "bedrock";
-      const wpPath = isBedrockLayout
-        ? `${env.root_path}/web/wp`
-        : env.root_path;
-
-      const {
-        prefix: wpPrefix,
-        allowRootFlag,
-        lsphpBin,
-        wpBin,
-      } = await buildWpCliPrefix(executor, wpPath);
-
-      const buildWpCmd = (args: string): string => {
-        let phpAndWp: string;
-        if (lsphpBin && wpBin) {
-          phpAndWp = `${shellQuote(lsphpBin)} ${shellQuote(wpBin)}`;
-        } else if (lsphpBin) {
-          phpAndWp = `env WP_CLI_PHP=${shellQuote(lsphpBin)} wp`;
-        } else {
-          phpAndWp = "wp";
-        }
-        return [wpPrefix, phpAndWp, args.trim(), allowRootFlag]
-          .filter(Boolean)
-          .join(" ");
-      };
+      const wpPath = await resolveWpCorePath(executor, env.root_path);
+      const wpCli = await WpCliBuilder.create(executor, wpPath);
+      const buildWpCmd = (args: string): string => wpCli.buildCommand(args);
 
       let cmd: string;
       switch (action) {

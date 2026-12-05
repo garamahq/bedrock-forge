@@ -16,6 +16,7 @@ import { ConfigService } from "@nestjs/config";
 import {
   shellQuote,
   pushRemoteScript,
+  resolveWpCorePath,
   WpCliBuilder,
 } from "../../utils/processor-utils";
 
@@ -111,14 +112,7 @@ export class CustomPluginProcessor extends WorkerHost {
 
       await job.updateProgress(20);
 
-      const wpPathResult = await executor.execute(
-        `[ -d ${shellQuote(env.root_path + "/web/wp")} ] && echo bedrock || echo standard`,
-        { timeout: 10_000 },
-      );
-      const wpPath =
-        wpPathResult.stdout.trim() === "bedrock"
-          ? `${env.root_path}/web/wp`
-          : env.root_path;
+      const wpPath = await resolveWpCorePath(executor, env.root_path);
       const wpCli = await WpCliBuilder.create(executor, wpPath);
       const phpCmd = wpCli.lsphpBin ? shellQuote(wpCli.lsphpBin) : "php";
 
