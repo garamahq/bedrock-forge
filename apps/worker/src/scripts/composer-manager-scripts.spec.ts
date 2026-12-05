@@ -1,6 +1,6 @@
 /// <reference types="jest" />
 
-import { execFileSync } from "child_process";
+import { execFileSync, spawnSync } from "child_process";
 import {
   chmodSync,
   existsSync,
@@ -132,7 +132,18 @@ function runPhp(script: string, args: string[], env: NodeJS.ProcessEnv) {
   });
 }
 
-describe("Composer manager PHP scripts", () => {
+const hasPhp = (() => {
+  try {
+    const res = spawnSync("php", ["-v"]);
+    return res.status === 0;
+  } catch {
+    return false;
+  }
+})();
+
+const suite = hasPhp ? describe : describe.skip;
+
+suite("Composer manager PHP scripts", () => {
   it("runs wp-actions WP-CLI calls through WP_CLI_PHP with skip-plugins", () => {
     const root = mkdtempSync(join(tmpdir(), "bf-wp-actions-"));
     try {

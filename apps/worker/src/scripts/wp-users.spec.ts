@@ -1,13 +1,24 @@
 /// <reference types="jest" />
 
-import { execFileSync } from "child_process";
+import { execFileSync, spawnSync } from "child_process";
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import { join, resolve } from "path";
 
 const wpUsersScript = resolve(__dirname, "../../scripts/wp-users.php");
 
-describe("wp-users.php script", () => {
+const hasPhp = (() => {
+  try {
+    const res = spawnSync("php", ["-v"]);
+    return res.status === 0;
+  } catch {
+    return false;
+  }
+})();
+
+const suite = hasPhp ? describe : describe.skip;
+
+suite("wp-users.php script", () => {
   it("extracts users via WP-CLI fallback and normalizes field case correctly", () => {
     const root = mkdtempSync(join(tmpdir(), "bf-wp-users-test-"));
     const docroot = join(root, "site");

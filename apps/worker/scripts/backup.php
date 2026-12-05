@@ -289,14 +289,23 @@ $cliDbHost = $opts['db-host'] ?? null;
 $cliSiteUrl = $opts['site-url'] ?? null;
 
 // Parse mycnf override if supplied to avoid command-line argument exposure
+// Avoid parse_ini_file() which chokes on passwords containing reserved characters (!, #, ;)
 $mycnf = $opts['mycnf'] ?? null;
 if ($mycnf && file_exists($mycnf)) {
-    $ini = parse_ini_file($mycnf, true, INI_SCANNER_RAW);
-    $section = isset($ini['client']) ? $ini['client'] : (isset($ini['mysql']) ? $ini['mysql'] : $ini);
-    if (!empty($section['user'])) $cliDbUser = $section['user'];
-    if (!empty($section['password'])) $cliDbPass = $section['password'];
-    if (!empty($section['host'])) $cliDbHost = $section['host'];
-    if (!empty($section['database'])) $cliDbName = $section['database'];
+    $lines = file($mycnf, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) ?: [];
+    foreach ($lines as $line) {
+        $line = trim($line);
+        if ($line === '' || $line[0] === '#' || $line[0] === ';' || $line[0] === '[') continue;
+        if (strpos($line, '=') !== false) {
+            [$k, $v] = explode('=', $line, 2);
+            $k = trim($k);
+            $v = trim($v, " \t\n\r\0\x0B\"'");
+            if ($k === 'user' && !empty($v)) $cliDbUser = $v;
+            if ($k === 'password' && !empty($v)) $cliDbPass = $v;
+            if ($k === 'host' && !empty($v)) $cliDbHost = $v;
+            if ($k === 'database' && !empty($v)) $cliDbName = $v;
+        }
+    }
 }
 
 $docrootTrimmed = is_string($docroot) ? rtrim($docroot, '/') : '';
@@ -656,31 +665,42 @@ function fixSiteOwnershipAndPermissions(string $docroot): array {
 }
 
 // Parse DB credentials — tries Bedrock .env first, then wp-config.php, then config/application.php
+// Also inspects parent directory for Roots Bedrock setups where docroot is site/web
 function parseWpConfig(string $docroot): array {
-    $envFile = $docroot . '/.env';
-    if (file_exists($envFile)) {
-        $creds = parseEnvFile($envFile);
-        if (!empty($creds['DB_NAME'])) return $creds;
+    $candidates = [$docroot];
+    $parent = dirname($docroot);
+    if ($parent && $parent !== $docroot && is_dir($parent)) {
+        $candidates[] = $parent;
     }
 
-    $configFile = $docroot . '/wp-config.php';
-    if (!file_exists($configFile)) {
-        $configFile = $docroot . '/config/application.php';
-    }
-    if (!file_exists($configFile)) return [];
+    foreach ($candidates as $dir) {
+        $envFile = $dir . '/.env';
+        if (file_exists($envFile)) {
+            $creds = parseEnvFile($envFile);
+            if (!empty($creds['DB_NAME'])) return $creds;
+        }
 
-    $content = file_get_contents($configFile);
-    $creds = [];
-    foreach (['DB_NAME', 'DB_USER', 'DB_PASSWORD', 'DB_HOST'] as $const) {
-        if (preg_match("/define\s*\(\s*['\"]" . $const . "['\"]\s*,\s*['\"]([^'\"]+)['\"]\s*\)/", $content, $m)) {
-            $creds[$const] = $m[1];
-        } elseif (preg_match("/Config::define\s*\(\s*['\"]" . $const . "['\"]\s*,\s*['\"]([^'\"]+)['\"]\s*\)/", $content, $m)) {
-            $creds[$const] = $m[1];
-        } elseif (preg_match("/" . $const . "\s*=\s*['\"]([^'\"]+)['\"]/", $content, $m)) {
-            $creds[$const] = $m[1];
+        $configFile = $dir . '/wp-config.php';
+        if (!file_exists($configFile)) {
+            $configFile = $dir . '/config/application.php';
+        }
+        if (file_exists($configFile)) {
+            $content = file_get_contents($configFile);
+            $creds = [];
+            foreach (['DB_NAME', 'DB_USER', 'DB_PASSWORD', 'DB_HOST'] as $const) {
+                if (preg_match("/define\s*\(\s*['\"]" . $const . "['\"]\s*,\s*['\"]([^'\"]+)['\"]\s*\)/", $content, $m)) {
+                    $creds[$const] = $m[1];
+                } elseif (preg_match("/Config::define\s*\(\s*['\"]" . $const . "['\"]\s*,\s*['\"]([^'\"]+)['\"]\s*\)/", $content, $m)) {
+                    $creds[$const] = $m[1];
+                } elseif (preg_match("/" . $const . "\s*=\s*['\"]([^'\"]+)['\"]/", $content, $m)) {
+                    $creds[$const] = $m[1];
+                }
+            }
+            if (!empty($creds['DB_NAME'])) return $creds;
         }
     }
-    return $creds;
+
+    return [];
 }
 
 /**

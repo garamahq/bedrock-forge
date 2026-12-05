@@ -5,7 +5,18 @@ import { join, resolve } from "node:path";
 
 const script = resolve(__dirname, "../../scripts/backup.php");
 
-describe("backup.php restore types with real PHP and tar", () => {
+const hasPhp = (() => {
+  try {
+    const res = spawnSync("php", ["-v"]);
+    return res.status === 0;
+  } catch {
+    return false;
+  }
+})();
+
+const suite = hasPhp ? describe : describe.skip;
+
+suite("backup.php restore types with real PHP and tar", () => {
   let root: string;
   let site: string;
   let fixtures: string;

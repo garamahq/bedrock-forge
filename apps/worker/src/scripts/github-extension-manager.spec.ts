@@ -1,7 +1,7 @@
 /// <reference types="jest" />
 
 import { chmodSync, existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "fs";
-import { execFileSync } from "child_process";
+import { execFileSync, spawnSync } from "child_process";
 import { tmpdir } from "os";
 import { join, resolve } from "path";
 
@@ -28,7 +28,18 @@ function run(site: string, env: NodeJS.ProcessEnv, action = "add") {
   return execFileSync("php", [manager, `--action=${action}`, `--docroot=${site}`, "--slug=wp-secure-guard", "--repo-url=https://github.com/satusdev/wp-secure-guard.git", "--repo-path=.", "--type=plugin"], { env, encoding: "utf8" });
 }
 
-describe("atomic GitHub extension manager", () => {
+const hasPhp = (() => {
+  try {
+    const res = spawnSync("php", ["-v"]);
+    return res.status === 0;
+  } catch {
+    return false;
+  }
+})();
+
+const suite = hasPhp ? describe : describe.skip;
+
+suite("atomic GitHub extension manager", () => {
   it("installs only the requested plugin and preserves Divi byte-for-byte", () => {
     const f = fixture();
     try {
