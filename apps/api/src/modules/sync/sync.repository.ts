@@ -70,6 +70,21 @@ export class SyncRepository {
     return result.count > 0;
   }
 
+  async cancelQueuedJobExecution(
+    id: bigint,
+    error: string,
+  ): Promise<boolean> {
+    const result = await this.prisma.jobExecution.updateMany({
+      where: { id, status: "queued" },
+      data: {
+        status: "failed",
+        last_error: error,
+        completed_at: new Date(),
+      },
+    });
+    return result.count > 0;
+  }
+
   updateJobExecution(
     id: bigint,
     data: {

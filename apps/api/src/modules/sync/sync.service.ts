@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ConflictException,
   Injectable,
   NotFoundException,
 } from "@nestjs/common";
@@ -98,10 +99,28 @@ export class SyncService {
   async cancelJobExecution(id: number) {
     const exec = await this.repo.findJobExecutionById(BigInt(id));
     if (!exec) throw new NotFoundException(`JobExecution ${id} not found`);
-    if (exec.status !== "active") {
+    if (exec.status !== "active" && exec.status !== "queued") {
       throw new BadRequestException(
-        `Job execution ${id} is not active (status: ${exec.status})`,
+        `Job execution ${id} is not active or queued (status: ${exec.status})`,
       );
+    }
+
+    if (exec.status === "queued") {
+      const bullJob = await this.queue.getJob?.(exec.bull_job_id);
+      const state = bullJob ? await bullJob.getState?.() : null;
+      if (state !== "active") {
+        await bullJob?.remove?.().catch(() => undefined);
+        const cancelled = await this.repo.cancelQueuedJobExecution(
+          BigInt(id),
+          "Cancelled by user before start",
+        );
+        if (!cancelled) {
+          throw new ConflictException(
+            `Job execution ${id} transitioned state before queued cancellation could be applied.`,
+          );
+        }
+        return { cancelled: true };
+      }
     }
 
     const client = await this.queue.client;

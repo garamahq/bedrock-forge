@@ -233,5 +233,32 @@ describe("SyncService", () => {
       );
       expect(result).toEqual({ cancelled: true });
     });
+
+    it("removes queued BullMQ job and calls cancelQueuedJobExecution when status is queued", async () => {
+      const remove = jest.fn().mockResolvedValue(undefined);
+      (queue as unknown as { getJob: jest.Mock }).getJob = jest
+        .fn()
+        .mockResolvedValue({
+          getState: jest.fn().mockResolvedValue("waiting"),
+          remove,
+        });
+      (repo as unknown as { cancelQueuedJobExecution: jest.Mock }).cancelQueuedJobExecution =
+        jest.fn().mockResolvedValue(true);
+
+      repo.findJobExecutionById.mockResolvedValue({
+        id: BigInt(6),
+        status: "queued",
+        bull_job_id: "bull-exec-6",
+      });
+
+      const result = await svc.cancelJobExecution(6);
+
+      expect(remove).toHaveBeenCalledTimes(1);
+      expect(
+        (repo as unknown as { cancelQueuedJobExecution: jest.Mock })
+          .cancelQueuedJobExecution,
+      ).toHaveBeenCalledWith(BigInt(6), "Cancelled by user before start");
+      expect(result).toEqual({ cancelled: true });
+    });
   });
 });

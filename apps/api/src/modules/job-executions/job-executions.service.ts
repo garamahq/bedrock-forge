@@ -21,6 +21,8 @@ import {
 import { JobOrchestratorService } from "./job-orchestrator.service";
 import { BackupsService } from "../backups/backups.service";
 import { SystemBackupsService } from "../system-backups/system-backups.service";
+import { SyncService } from "../sync/sync.service";
+import { SyncCloneDto, SyncPushDto } from "../sync/dto/sync.dto";
 
 const VALID_BACKUP_TYPES = new Set([
   "full",
@@ -220,6 +222,50 @@ export class JobExecutionsService {
           `Cannot retry backup execution with unsupported job type: ${jobExec.job_type ?? "missing"}.`,
         );
       }
+    }
+
+    if (jobExec.queue_name === QUEUES.SYNC) {
+      const syncService = this.moduleRef.get(SyncService, { strict: false });
+      if (!syncService) {
+        throw new BadRequestException("SyncService is unavailable for retry.");
+      }
+
+      if (jobExec.job_type === JOB_TYPES.SYNC_CLONE) {
+        const dto = Object.assign(new SyncCloneDto(), {
+          sourceEnvironmentId:
+            payload.sourceEnvironmentId ?? payload.source_environment_id,
+          targetEnvironmentId:
+            payload.targetEnvironmentId ?? payload.target_environment_id,
+          skipSafetyBackup: payload.skipSafetyBackup,
+        });
+        if (validateSync(dto).length > 0) {
+          throw new BadRequestException(
+            "Sync clone execution has invalid source or target environment.",
+          );
+        }
+        return syncService.enqueueClone(dto);
+      }
+
+      if (jobExec.job_type === JOB_TYPES.SYNC_PUSH) {
+        const dto = Object.assign(new SyncPushDto(), {
+          sourceEnvironmentId:
+            payload.sourceEnvironmentId ?? payload.source_environment_id,
+          targetEnvironmentId:
+            payload.targetEnvironmentId ?? payload.target_environment_id,
+          scope: payload.scope,
+          skipSafetyBackup: payload.skipSafetyBackup,
+        });
+        if (validateSync(dto).length > 0) {
+          throw new BadRequestException(
+            "Sync push execution has invalid source, target, or scope.",
+          );
+        }
+        return syncService.enqueuePush(dto);
+      }
+
+      throw new BadRequestException(
+        `Cannot retry sync execution with unsupported job type: ${jobExec.job_type ?? "missing"}.`,
+      );
     }
 
     if (!jobExec.job_type) {

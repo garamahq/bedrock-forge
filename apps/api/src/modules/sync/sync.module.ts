@@ -13,5 +13,6 @@ import { JobExecutionsModule } from "../job-executions/job-executions.module";
   ],
   controllers: [SyncController],
   providers: [SyncService, SyncRepository],
+  exports: [SyncService],
 })
 export class SyncModule {}

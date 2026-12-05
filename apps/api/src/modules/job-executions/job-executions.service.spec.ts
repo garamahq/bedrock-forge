@@ -302,5 +302,57 @@ describe("JobExecutionsService", () => {
       expect(orchestratorEnqueue).not.toHaveBeenCalled();
       expect(repo.updateStatus).toHaveBeenCalledWith(61n, "queued");
     });
+
+    it("routes sync:clone and sync:push retries through SyncService", async () => {
+      const syncService = {
+        enqueueClone: jest.fn().mockResolvedValue({ jobExecutionId: 91 }),
+        enqueuePush: jest.fn().mockResolvedValue({ jobExecutionId: 92 }),
+      };
+      const moduleGet = jest.fn().mockReturnValue(syncService);
+      const svcWithSync = new JobExecutionsService(
+        repo,
+        { enqueue: jest.fn() } as unknown as JobOrchestratorService,
+        { get: moduleGet } as unknown as ModuleRef,
+      );
+
+      repo.findById.mockResolvedValueOnce({
+        id: 71n,
+        queue_name: "sync",
+        job_type: "sync:clone",
+        status: "failed",
+        payload: { sourceEnvironmentId: 1, targetEnvironmentId: 2 },
+      } as never);
+      await expect(svcWithSync.retry(71)).resolves.toEqual({
+        jobExecutionId: 91,
+      });
+      expect(syncService.enqueueClone).toHaveBeenCalledWith(
+        expect.objectContaining({
+          sourceEnvironmentId: 1,
+          targetEnvironmentId: 2,
+        }),
+      );
+
+      repo.findById.mockResolvedValueOnce({
+        id: 72n,
+        queue_name: "sync",
+        job_type: "sync:push",
+        status: "failed",
+        payload: {
+          sourceEnvironmentId: 1,
+          targetEnvironmentId: 2,
+          scope: "database",
+        },
+      } as never);
+      await expect(svcWithSync.retry(72)).resolves.toEqual({
+        jobExecutionId: 92,
+      });
+      expect(syncService.enqueuePush).toHaveBeenCalledWith(
+        expect.objectContaining({
+          sourceEnvironmentId: 1,
+          targetEnvironmentId: 2,
+          scope: "database",
+        }),
+      );
+    });
   });
 });
