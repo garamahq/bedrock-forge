@@ -1,3 +1,4 @@
+import { dirname } from "path";
 import type { SecurityFinding } from "@bedrock-forge/shared";
 import { makeFinding } from "./scoring";
 
@@ -7,6 +8,57 @@ type Executor = {
     opts?: { timeout?: number },
   ): Promise<{ stdout: string; stderr: string; code: number }>;
 };
+
+async function resolveSecurityWpCli(
+  exec: Executor,
+  rootPath: string,
+): Promise<{ wpBin: string | null; corePath: string }> {
+  const q = (s: string) => `'${s.replace(/'/g, "'\\''")}'`;
+  const cleanRoot = rootPath.replace(/\/+$/, "");
+
+  let corePath = cleanRoot;
+  for (const cand of [`${cleanRoot}/web/wp`, `${cleanRoot}/wp`]) {
+    const { stdout } = await exec.execute(
+      `test -f ${q(`${cand}/wp-includes/version.php`)} && echo found || echo missing`,
+    );
+    if (stdout.trim() === "found") {
+      corePath = cand;
+      break;
+    }
+  }
+
+  let wpBin: string | null = null;
+  const { stdout: whichOut } = await exec.execute(
+    `which wp 2>/dev/null || true`,
+  );
+  const whichBin = whichOut.trim().split(/\r?\n/)[0]?.trim();
+  if (whichBin && /^\/[a-zA-Z0-9_.\/-]+$/.test(whichBin)) {
+    wpBin = whichBin;
+  }
+
+  if (!wpBin) {
+    const candidates = Array.from(
+      new Set([
+        "/usr/local/bin/wp",
+        "/usr/bin/wp",
+        `${cleanRoot}/vendor/bin/wp`,
+        `${dirname(cleanRoot)}/vendor/bin/wp`,
+      ]),
+    );
+    for (const cand of candidates) {
+      if (!/^\/[a-zA-Z0-9_.\/-]+$/.test(cand)) continue;
+      const { stdout } = await exec.execute(
+        `test -x ${q(cand)} && echo yes || echo no`,
+      );
+      if (stdout.trim() === "yes") {
+        wpBin = cand;
+        break;
+      }
+    }
+  }
+
+  return { wpBin, corePath };
+}
 
 // ─── WP_AUDIT ────────────────────────────────────────────────────────────────
 
@@ -214,12 +266,10 @@ export async function runWpAudit(
   }
 
   // 7. WP admin users
-  const { stdout: wpCliCheck } = await exec.execute(
-    `which wp 2>/dev/null && echo found || echo missing`,
-  );
-  if (wpCliCheck.trim() === "found") {
+  const { wpBin, corePath } = await resolveSecurityWpCli(exec, rootPath);
+  if (wpBin) {
     const { stdout: adminUsers } = await exec.execute(
-      `wp user list --role=administrator --fields=ID,user_login,user_email,user_registered --format=json --path=${q(rootPath)} 2>/dev/null || true`,
+      `${q(wpBin)} user list --role=administrator --fields=ID,user_login,user_email,user_registered --format=json --path=${q(corePath)} 2>/dev/null || true`,
       { timeout: 30000 },
     );
     try {
@@ -419,22 +469,25 @@ export async function runWpAudit(
       );
     }
 
-    // wp-content/debug.log accessible — may expose credentials and stack traces
-    const debugLogCode = await probeStatus("/wp-content/debug.log");
-    if (debugLogCode === "200") {
-      findings.push(
-        makeFinding(
-          "high",
-          "VERSION_DISCLOSURE",
-          "WordPress debug.log is publicly accessible",
-          "The debug log is accessible over HTTP and may contain database credentials, file paths, API keys, and detailed error traces.",
-          {
-            remediation:
-              'Block access via .htaccess: <Files "debug.log"> Order Deny,Allow Deny from all </Files>. Also set WP_DEBUG_LOG to false in wp-config.php.',
-            resource: `${cleanUrl}/wp-content/debug.log`,
-          },
-        ),
-      );
+    // debug.log accessible — check both standard WP and Bedrock paths
+    for (const debugPath of ["/wp-content/debug.log", "/app/debug.log"]) {
+      const debugLogCode = await probeStatus(debugPath);
+      if (debugLogCode === "200") {
+        findings.push(
+          makeFinding(
+            "high",
+            "VERSION_DISCLOSURE",
+            "WordPress debug.log is publicly accessible",
+            "The debug log is accessible over HTTP and may contain database credentials, file paths, API keys, and detailed error traces.",
+            {
+              remediation:
+                'Block access via .htaccess: <Files "debug.log"> Order Deny,Allow Deny from all </Files>. Also set WP_DEBUG_LOG to false in wp-config.php.',
+              resource: `${cleanUrl}${debugPath}`,
+            },
+          ),
+        );
+        break;
+      }
     }
 
     // .env accessible — critical credential exposure (common in misconfigured Bedrock installs)
@@ -574,7 +627,7 @@ export async function runWpAudit(
 
   // 10. WordPress core file integrity — modified files outside wp-content indicate a breach
   const { stdout: coreModified } = await exec.execute(
-    `find ${q(rootPath + "/wp-includes")} ${q(rootPath + "/wp-admin")} -name "*.php" -newer ${q(rootPath + "/wp-includes/version.php")} -type f 2>/dev/null | head -20 || true`,
+    `find ${q(corePath + "/wp-includes")} ${q(corePath + "/wp-admin")} -name "*.php" -newer ${q(corePath + "/wp-includes/version.php")} -type f 2>/dev/null | head -20 || true`,
     { timeout: 30000 },
   );
   const modifiedCore = coreModified
@@ -941,12 +994,10 @@ export async function runBackdoorSearch(
   }
 
   // 4. WP Core Integrity check (Deep)
-  const { stdout: wpCliCheck } = await exec.execute(
-    `which wp 2>/dev/null && echo found || echo missing`,
-  );
-  if (wpCliCheck.trim() === "found") {
+  const { wpBin, corePath } = await resolveSecurityWpCli(exec, rootPath);
+  if (wpBin) {
     const { stdout: checksums, code } = await exec.execute(
-      `wp core verify-checksums --path=${q(rootPath)} --format=json --skip-plugins 2>/dev/null || true`,
+      `${q(wpBin)} core verify-checksums --path=${q(corePath)} --format=json --skip-plugins 2>/dev/null || true`,
       { timeout: 60000 },
     );
     if (code !== 0 && checksums.trim()) {
@@ -989,9 +1040,7 @@ export async function runPluginAudit(
   const q = (s: string) => `'${s.replace(/'/g, "'\\''")}'`;
 
   // 1. WP-CLI Plugin List Audit
-  const { stdout: wpCliCheck } = await exec.execute(
-    `which wp 2>/dev/null && echo found || echo missing`,
-  );
+  const { wpBin, corePath } = await resolveSecurityWpCli(exec, rootPath);
 
   let pluginsList: Array<{
     name: string;
@@ -1000,9 +1049,9 @@ export async function runPluginAudit(
     version: string;
   }> = [];
 
-  if (wpCliCheck.trim() === "found") {
+  if (wpBin) {
     const { stdout: pluginOut } = await exec.execute(
-      `wp plugin list --path=${q(rootPath)} --format=json --skip-plugins --skip-themes 2>/dev/null || true`,
+      `${q(wpBin)} plugin list --path=${q(corePath)} --format=json --skip-plugins --skip-themes 2>/dev/null || true`,
       { timeout: 30000 },
     );
     try {
@@ -1055,9 +1104,9 @@ export async function runPluginAudit(
   }
 
   // 4. Plugin Checksum Verification (Tampering / Malware Injection in Plugins)
-  if (wpCliCheck.trim() === "found") {
+  if (wpBin) {
     const { stdout: checksumOut, code } = await exec.execute(
-      `wp plugin verify-checksums --all --path=${q(rootPath)} --format=json --skip-plugins --skip-themes 2>/dev/null || true`,
+      `${q(wpBin)} plugin verify-checksums --all --path=${q(corePath)} --format=json --skip-plugins --skip-themes 2>/dev/null || true`,
       { timeout: 60000 },
     );
     if (code !== 0 && checksumOut.trim().startsWith("[")) {
@@ -1091,6 +1140,7 @@ export async function runPluginAudit(
   // 5. Must-Use Plugins (mu-plugins) Audit
   const muDirs = [
     `${rootPath}/wp-content/mu-plugins`,
+    `${rootPath}/app/mu-plugins`,
     `${rootPath}/web/app/mu-plugins`,
   ];
   for (const muDir of muDirs) {
