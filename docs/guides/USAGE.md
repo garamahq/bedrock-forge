@@ -84,7 +84,7 @@ Project tabs:
 | Backups        | Create backups and manage backup schedules.                                           |
 | Plugins        | Scan, install, update, activate, deactivate, remove, and manage Composer constraints. |
 | Sync           | Clone or push files/database between environments.                                    |
-| Restore        | Restore backups to the originating environment.                                       |
+| Restore        | Restore backups to the originating environment or another environment in the same project. |
 | Tools          | Cleanup, WP logs, debug mode, cron listing, cache and operational tools.              |
 | Files & Config | Remote `.env`, safe file browser, downloads, uploads archive, log tail, notes.        |
 | Drift          | Compare environment config against stored baseline/committed config.                  |

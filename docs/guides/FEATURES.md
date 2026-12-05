@@ -20,7 +20,7 @@ one trusted team managing WordPress and Bedrock environments over SSH.
 
 | Feature | What it covers |
 | --- | --- |
-| Backups and restore | Create full, database-only, files-only, or incremental backups; configure schedules and retention; upload to Google Drive; restore a backup to its originating environment. |
+| Backups and restore | Create full, database-only, files-only, or incremental backups; configure schedules and retention; upload to Google Drive; restore a backup to its originating environment or another environment in the same project. |
 | Sync and clone | Move database and/or files between environments with safety backups, URL replacement, protected-data rules, and restoration of selected target-specific WordPress settings after database import. |
 | Plugins | Scan Composer, manual, and custom GitHub plugins; install, update, activate, deactivate, remove, and manage Composer constraints. Configure catalog entries and update schedules in Settings. |
 | Themes and WordPress core | Scan and manage themes; check and update the WordPress core version through remote WP-CLI workflows. |

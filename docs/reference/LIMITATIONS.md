@@ -40,8 +40,10 @@ SSH.
 - Incremental backups include a database dump and use remote rsync hard-link
   snapshots for files. They require `rsync` on the managed server and extra
   remote disk space for the cache directory beside the WordPress document root.
-- No cross-server restore from an existing backup record. Restores target the
-  originating environment.
+- Restore supports the originating environment or another environment within the
+  same project (cross-project restore is not supported). When restoring a `full`
+  or `db_only` backup to another environment in the same project, target DB
+  credentials must be configured on the target environment.
 - Google Drive is the only remote backup target wired into the backup UI.
 - S3, Backblaze B2, Wasabi, SFTP, and other rclone targets are not exposed as
   first-class UI workflows yet.
