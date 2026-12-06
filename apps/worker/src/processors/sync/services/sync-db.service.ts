@@ -1030,59 +1030,43 @@ export class SyncDbService {
 
     const wpCli = await WpCliBuilder.create(executor, rootPath);
 
-    let wpCliSuccess = false;
-    for (const skipPlugins of [false, true]) {
-      const skiparg = skipPlugins ? " --skip-themes --skip-plugins" : "";
-      let passOk = true;
-      for (const [oldUrl, newUrl] of allWpCliPairs) {
-        const srArgs = `search-replace ${shellQuote(oldUrl)} ${shellQuote(newUrl)} --path=${shellQuote(rootPath)} --all-tables --precise --skip-columns=guid${skipTablesArg}${skiparg}`;
-        const wpCliResult = await executor.execute(wpCli.buildCommand(srArgs));
-        if (wpCliResult.code === 0) {
-          await tracker.track({
-            step: `URL search-replace complete (WP-CLI${skipPlugins ? ", skip-plugins" : ""}): ${oldUrl} → ${newUrl}`,
-            level: "info",
-            detail: wpCliResult.stdout.trim() || "Done",
-          });
-        } else {
-          let cdOk = false;
-          if (!wpCli.prefix) {
-            const cdArgs = `search-replace ${shellQuote(oldUrl)} ${shellQuote(newUrl)} --all-tables --precise --skip-columns=guid${skipTablesArg}${skiparg}`;
-            const cdResult = await executor.execute(
-              wpCli.buildCdCommand(cdArgs),
-            );
-            if (cdResult.code === 0) {
-              await tracker.track({
-                step: `URL search-replace complete (WP-CLI via cd${skipPlugins ? ", skip-plugins" : ""}): ${oldUrl} → ${newUrl}`,
-                level: "info",
-                detail: cdResult.stdout.trim() || "Done",
-              });
-              cdOk = true;
-            }
-          }
-          if (!cdOk) {
-            passOk = false;
-            if (!skipPlugins) {
-              await tracker.track({
-                step: "WP-CLI failed without --skip-plugins — retrying with --skip-plugins",
-                level: "warn",
-                detail: `exit ${wpCliResult.code}: ${(wpCliResult.stderr || wpCliResult.stdout || "").slice(0, 200)}`,
-              });
-            } else {
-              await tracker.track({
-                step: "WP-CLI unavailable — falling back to SQL",
-                level: "warn",
-                detail: `exit ${wpCliResult.code}: ${(wpCliResult.stderr || wpCliResult.stdout || "command not found").slice(0, 200)}`,
-              });
-            }
-            break;
+    let wpCliSuccess = true;
+    const skiparg = " --skip-themes --skip-plugins";
+    for (const [oldUrl, newUrl] of allWpCliPairs) {
+      const srArgs = `search-replace ${shellQuote(oldUrl)} ${shellQuote(newUrl)} --path=${shellQuote(rootPath)} --all-tables --precise --skip-columns=guid${skipTablesArg}${skiparg}`;
+      const wpCliResult = await executor.execute(wpCli.buildCommand(srArgs));
+      if (wpCliResult.code === 0) {
+        await tracker.track({
+          step: `URL search-replace complete (WP-CLI, skip-plugins): ${oldUrl} → ${newUrl}`,
+          level: "info",
+          detail: wpCliResult.stdout.trim() || "Done",
+        });
+      } else {
+        let cdOk = false;
+        if (!wpCli.prefix) {
+          const cdArgs = `search-replace ${shellQuote(oldUrl)} ${shellQuote(newUrl)} --all-tables --precise --skip-columns=guid${skipTablesArg}${skiparg}`;
+          const cdResult = await executor.execute(
+            wpCli.buildCdCommand(cdArgs),
+          );
+          if (cdResult.code === 0) {
+            await tracker.track({
+              step: `URL search-replace complete (WP-CLI via cd, skip-plugins): ${oldUrl} → ${newUrl}`,
+              level: "info",
+              detail: cdResult.stdout.trim() || "Done",
+            });
+            cdOk = true;
           }
         }
+        if (!cdOk) {
+          wpCliSuccess = false;
+          await tracker.track({
+            step: "WP-CLI unavailable — falling back to serialization-aware PHP search-replace",
+            level: "warn",
+            detail: `exit ${wpCliResult.code}: ${(wpCliResult.stderr || wpCliResult.stdout || "command not found").slice(0, 200)}`,
+          });
+          break;
+        }
       }
-      if (passOk) {
-        wpCliSuccess = true;
-        break;
-      }
-      if (skipPlugins) break;
     }
 
     if (wpCliSuccess) return;

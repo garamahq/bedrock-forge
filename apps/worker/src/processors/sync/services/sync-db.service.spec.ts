@@ -782,7 +782,14 @@ describe("SyncDbService", () => {
       const commands = (executor.execute as jest.Mock).mock.calls
         .map(([cmd]) => String(cmd))
         .join("\n");
+      const srCommands = (executor.execute as jest.Mock).mock.calls
+        .map(([cmd]) => String(cmd))
+        .filter((cmd) => cmd.includes("search-replace") && !cmd.includes("forge_sr_"));
       expect(commands).toContain("search-replace");
+      expect(srCommands.length).toBeGreaterThan(0);
+      for (const cmd of srCommands) {
+        expect(cmd).toContain("--skip-themes --skip-plugins");
+      }
       expect(commands).toContain(
         "--skip-tables='wp_posts,wp_ct_registrations'",
       );

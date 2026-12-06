@@ -511,15 +511,19 @@ export class CreateBedrockProcessor extends WorkerHost {
           );
         }
 
-        // Flush WordPress caches (WP-CLI preferred; disk cache fallback)
+        // Flush WordPress caches (isolated from third-party plugins/themes)
         // Run as the site owner so their PHP-FPM environment (with mysqli) is used.
         {
           const wpCli = await WpCliBuilder.create(executor, tgtPath);
           await executor
-            .execute(wpCli.buildCommand("cache flush"))
+            .execute(
+              wpCli.buildCommand("cache flush --skip-themes --skip-plugins"),
+            )
             .catch(() => {});
           await executor
-            .execute(wpCli.buildCommand("rewrite flush"))
+            .execute(
+              wpCli.buildCommand("rewrite flush --skip-themes --skip-plugins"),
+            )
             .catch(() => {});
         }
         await executor
@@ -1509,11 +1513,11 @@ export class CreateBedrockProcessor extends WorkerHost {
           detail: "wp core update-db",
         });
         const dbRes = await executor.execute(
-          wpCli.buildCommand("core update-db"),
+          wpCli.buildCommand("core update-db --skip-themes --skip-plugins"),
         );
         await tracker.trackRequiredCommand(
           "WP DB update",
-          "wp core update-db",
+          "wp core update-db --skip-themes --skip-plugins",
           dbRes,
           0,
           `Code checked out (${deployedSha.slice(0, 7)}), but wp core update-db failed`,
@@ -1526,10 +1530,14 @@ export class CreateBedrockProcessor extends WorkerHost {
           level: "info",
         });
         await executor
-          .execute(wpCli.buildCommand("cache flush"))
+          .execute(
+            wpCli.buildCommand("cache flush --skip-themes --skip-plugins"),
+          )
           .catch(() => {});
         await executor
-          .execute(wpCli.buildCommand("rewrite flush"))
+          .execute(
+            wpCli.buildCommand("rewrite flush --skip-themes --skip-plugins"),
+          )
           .catch(() => {});
       }
 

@@ -1324,21 +1324,36 @@ export class BackupProcessor extends WorkerHost {
                 (entry) => tracker.track(entry),
               );
 
-              // Flush caches
+              // Flush caches (isolate core commands from third-party plugins/themes)
               const wpCorePath = await resolveWpCorePath(
                 executor,
                 env.root_path,
               );
               const wpCli = await WpCliBuilder.create(executor, wpCorePath);
               await executor
-                .execute(wpCli.buildCommand("cache flush"))
+                .execute(
+                  wpCli.buildCommand("cache flush --skip-themes --skip-plugins"),
+                )
                 .catch(() => {});
               await executor
-                .execute(wpCli.buildCommand("rewrite flush"))
+                .execute(
+                  wpCli.buildCommand(
+                    "rewrite flush --skip-themes --skip-plugins",
+                  ),
+                )
                 .catch(() => {});
-              await executor
-                .execute(wpCli.buildCommand("elementor flush-css"))
-                .catch(() => {});
+              const elementorActive = await executor
+                .execute(
+                  wpCli.buildCommand(
+                    "plugin is-active elementor --skip-themes --skip-plugins",
+                  ),
+                )
+                .catch(() => ({ code: 1, stdout: "", stderr: "" }));
+              if (elementorActive.code === 0) {
+                await executor
+                  .execute(wpCli.buildCommand("elementor flush-css"))
+                  .catch(() => {});
+              }
 
               // Purge all builder and performance disk caches
               const restoreCacheDirs = [
