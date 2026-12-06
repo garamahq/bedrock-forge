@@ -23,6 +23,7 @@ import {
   BackupRestorePayloadSchema,
   BackupCreatePayloadSchema,
   classifyRestorableBackupFormat,
+  removeBullScheduler,
 } from "@bedrock-forge/shared";
 import { ConfigService } from "@nestjs/config";
 import { acquireEnvLock, isEnvLockHeld } from "../../utils/env-lock";
@@ -32,6 +33,7 @@ import {
   pushRemoteScript,
   createRemoteMyCnf,
   cleanupRemoteMyCnf,
+  buildMysqlCliCommand,
   WpCliBuilder,
   resolveSitePhpBinary,
   resolveWpCorePath,
@@ -533,6 +535,14 @@ export class BackupProcessor extends WorkerHost {
         }
 
         if (result.code !== 0) {
+          if (/Missing or empty credential/i.test(result.stderr)) {
+            throw new UnrecoverableError(
+              `Backup type "${type}" requires WordPress database credentials, ` +
+                `but none were found on disk (.env, wp-config.php, config/application.php) or in Forge DB credentials. ` +
+                `Use a "files_only" backup for non-database sites, or configure database credentials before retrying. ` +
+                `(${result.stderr.trim()})`,
+            );
+          }
           throw new Error(
             `backup.php failed (exit ${result.code}): ${result.stderr}`,
           );
@@ -1314,21 +1324,36 @@ export class BackupProcessor extends WorkerHost {
                 (entry) => tracker.track(entry),
               );
 
-              // Flush caches
+              // Flush caches (isolate core commands from third-party plugins/themes)
               const wpCorePath = await resolveWpCorePath(
                 executor,
                 env.root_path,
               );
               const wpCli = await WpCliBuilder.create(executor, wpCorePath);
               await executor
-                .execute(wpCli.buildCommand("cache flush"))
+                .execute(
+                  wpCli.buildCommand("cache flush --skip-themes --skip-plugins"),
+                )
                 .catch(() => {});
               await executor
-                .execute(wpCli.buildCommand("rewrite flush"))
+                .execute(
+                  wpCli.buildCommand(
+                    "rewrite flush --skip-themes --skip-plugins",
+                  ),
+                )
                 .catch(() => {});
-              await executor
-                .execute(wpCli.buildCommand("elementor flush-css"))
-                .catch(() => {});
+              const elementorActive = await executor
+                .execute(
+                  wpCli.buildCommand(
+                    "plugin is-active elementor --skip-themes --skip-plugins",
+                  ),
+                )
+                .catch(() => ({ code: 1, stdout: "", stderr: "" }));
+              if (elementorActive.code === 0) {
+                await executor
+                  .execute(wpCli.buildCommand("elementor flush-css"))
+                  .catch(() => {});
+              }
 
               // Purge all builder and performance disk caches
               const restoreCacheDirs = [
@@ -1414,15 +1439,11 @@ export class BackupProcessor extends WorkerHost {
       );
       const orphanKey = `backup-schedule-${scheduleId}`;
       try {
-        await this.backupsQueue.removeJobScheduler?.(orphanKey);
-        const repeatableJobs = await this.backupsQueue.getRepeatableJobs();
-        for (const rj of repeatableJobs) {
-          if (rj.id === orphanKey || rj.key?.includes(orphanKey)) {
-            await this.backupsQueue.removeRepeatableByKey(rj.key);
-            this.logger.log(
-              `[${job.id}] Removed orphaned repeatable job: ${rj.key}`,
-            );
-          }
+        const removed = await removeBullScheduler(this.backupsQueue, orphanKey);
+        if (removed > 0) {
+          this.logger.log(
+            `[${job.id}] Removed ${removed} orphaned scheduler/repeatable entry(ies) for ${orphanKey}`,
+          );
         }
       } catch (cleanupErr) {
         this.logger.warn(
@@ -1686,7 +1707,11 @@ export class BackupProcessor extends WorkerHost {
         "forge_sql_restore",
       );
 
-      const importCmd = `mysql --defaults-extra-file=${shellQuote(myCnfPath)} ${shellQuote(dbName)} < ${shellQuote(remoteSqlPath)}`;
+      const importCmd = buildMysqlCliCommand(
+        "mysql",
+        myCnfPath,
+        `${shellQuote(dbName)} < ${shellQuote(remoteSqlPath)}`,
+      );
       const importRes = await executor.execute(importCmd, { timeout: 20 * 60 * 1000 });
       if (importRes.code !== 0) {
         throw new Error(`mysql import failed (exit ${importRes.code}): ${importRes.stderr}`);

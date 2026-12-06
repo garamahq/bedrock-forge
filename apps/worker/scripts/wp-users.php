@@ -180,7 +180,7 @@ function tryMysqlCliQuery(string $dbHost, string $dbUser, string $dbPass, string
     chmod($mycnf, 0600);
 
     $cmd = sprintf(
-        'mysql --defaults-extra-file=%s %s -sN -e %s 2>&1',
+        'HOME=/nonexistent mysql --defaults-extra-file=%s %s -sN -e %s 2>&1',
         escapeshellarg($mycnf),
         escapeshellarg($dbName),
         escapeshellarg($sql)

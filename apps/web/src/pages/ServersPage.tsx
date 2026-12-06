@@ -16,6 +16,7 @@ import {
   Activity,
 } from "lucide-react";
 import { api } from "@/lib/api-client";
+import { isValidPemPrivateKey } from "@bedrock-forge/shared";
 import { toast } from "@/hooks/use-toast";
 import { useAuthStore } from "@/store/auth.store";
 import { Button } from "@/components/ui/button";
@@ -63,7 +64,13 @@ const serverSchema = z.object({
   ip_address: z.string().min(1, "IP/hostname is required"),
   ssh_port: z.coerce.number().int().min(1).max(65535).default(22),
   ssh_user: z.string().min(1, "SSH user is required").default("root"),
-  ssh_private_key: z.string().optional(),
+  ssh_private_key: z
+    .string()
+    .optional()
+    .refine(
+      (val) => !val || isValidPemPrivateKey(val),
+      "SSH key must be a valid PEM/OpenSSH private key (-----BEGIN ... PRIVATE KEY-----)",
+    ),
   provider: z.string().optional().or(z.literal("")),
   // Panel credentials (CyberPanel / control panel)
   panel_url: z.string().optional().or(z.literal("")),
@@ -97,6 +104,10 @@ export function ServerFormDialog({
   onSuccess: () => void;
 }) {
   const [panelExpanded, setPanelExpanded] = useState(false);
+  const [clearSshKey, setClearSshKey] = useState(false);
+  useEffect(() => {
+    setClearSshKey(false);
+  }, [open, initial?.id]);
 
   const {
     register,
@@ -156,6 +167,8 @@ export function ServerFormDialog({
       };
       if (data.ssh_private_key) {
         payload.ssh_private_key = data.ssh_private_key;
+      } else if (initial && clearSshKey) {
+        payload.ssh_private_key = "";
       }
       let serverId: number;
       if (initial) {
@@ -286,12 +299,29 @@ export function ServerFormDialog({
               id="s-key"
               {...register("ssh_private_key")}
               rows={6}
+              disabled={clearSshKey}
               placeholder="-----BEGIN OPENSSH PRIVATE KEY-----"
               className="font-mono resize-y"
             />
+            {errors.ssh_private_key && (
+              <p className="text-xs text-destructive">
+                {errors.ssh_private_key.message}
+              </p>
+            )}
             <p className="text-xs text-muted-foreground">
               Leave blank to use the global SSH key configured in Settings.
             </p>
+            {initial && (
+              <label className="flex items-center gap-2 text-xs text-muted-foreground pt-1 cursor-pointer">
+                <Checkbox
+                  checked={clearSshKey}
+                  onCheckedChange={(checked) => setClearSshKey(checked === true)}
+                />
+                <span>
+                  Clear stored per-server SSH key (fall back to global key)
+                </span>
+              </label>
+            )}
           </div>
           {/* Panel Credentials (collapsible) */}
           <div className="border rounded-lg">

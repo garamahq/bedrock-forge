@@ -7,7 +7,13 @@ import {
 import { InjectQueue } from "@nestjs/bullmq";
 import { Queue } from "bullmq";
 import { MonitorsRepository } from "./monitors.repository";
-import { QUEUES, JOB_TYPES, DEFAULT_JOB_OPTIONS } from "@bedrock-forge/shared";
+import {
+  QUEUES,
+  JOB_TYPES,
+  DEFAULT_JOB_OPTIONS,
+  removeBullScheduler,
+  syncBullScheduler,
+} from "@bedrock-forge/shared";
 import { CreateMonitorDto, UpdateMonitorDto } from "./dto/monitor.dto";
 
 export interface PaginationQuery {
@@ -143,29 +149,28 @@ export class MonitorsService {
   async registerRepeatable(monitor: {
     id: bigint;
     interval_seconds: number;
-  }) {
-    await this.queue.add(
-      JOB_TYPES.MONITOR_CHECK,
-      { monitorId: Number(monitor.id) },
-      {
-        ...DEFAULT_JOB_OPTIONS,
-        jobId: `monitor-${monitor.id}`,
-        repeat: { every: monitor.interval_seconds * 1000 },
-      },
-    );
+  }): Promise<void> {
+    await syncBullScheduler({
+      queue: this.queue,
+      schedulerId: `monitor-${monitor.id}`,
+      enabled: true,
+      every: monitor.interval_seconds * 1000,
+      jobName: JOB_TYPES.MONITOR_CHECK,
+      data: { monitorId: Number(monitor.id) },
+      jobOpts: DEFAULT_JOB_OPTIONS,
+    });
   }
 
   async unregisterRepeatable(monitor: {
     id: bigint;
-  }) {
-    const jobId = `monitor-${monitor.id}`;
+  }): Promise<void> {
+    const schedulerId = `monitor-${monitor.id}`;
     try {
-      const repeatableJobs = await this.queue.getRepeatableJobs();
-      for (const rj of repeatableJobs) {
-        if (rj.id === jobId) {
-          await this.queue.removeRepeatableByKey(rj.key);
-          this.logger.log(`Removed repeatable job key: ${rj.key} for monitor ${monitor.id}`);
-        }
+      const removed = await removeBullScheduler(this.queue, schedulerId);
+      if (removed > 0) {
+        this.logger.log(
+          `Removed ${removed} scheduler/repeatable entry(ies) for monitor ${monitor.id}`,
+        );
       }
     } catch (err) {
       this.logger.warn(`Could not remove repeatable job for monitor ${monitor.id}: ${err}`);

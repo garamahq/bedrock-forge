@@ -818,7 +818,7 @@ if ($restore) {
             $forgeCleanupState['mycnf'] = $mycnfFile;
 
             $importCmd = sprintf(
-                'mysql --defaults-extra-file=%s %s 2>&1',
+                'HOME=/nonexistent mysql --defaults-extra-file=%s %s 2>&1',
                 escapeshellarg($mycnfFile),
                 escapeshellarg($creds['DB_NAME'])
             );
@@ -1061,7 +1061,7 @@ function estimateMysqlBytes(string $mycnfFile, string $dbPort, string $dbName): 
         str_replace("'", "''", $dbName)
     );
     $cmd = sprintf(
-        'mysql --defaults-extra-file=%s%s -N -s -e %s 2>/dev/null',
+        'HOME=/nonexistent mysql --defaults-extra-file=%s%s -N -s -e %s 2>/dev/null',
         escapeshellarg($mycnfFile),
         $dbPort,
         escapeshellarg($query)
@@ -1098,7 +1098,7 @@ function assertDiskFreeSpace(string $targetPath, int $requiredBytes, string $sta
 function classifyTarWarnings(array $tarLines): array {
     $benign = [];
     $critical = [];
-    $benignPattern = '/(?:^|\/)(?:cache|et-cache|et_temp|litespeed|uploads\/elementor\/css|storage\/framework\/cache)(?:\/|$)|\.log(?:\.\d+)?$|\/sess_[a-zA-Z0-9]+$/i';
+    $benignPattern = '/^(?:\.\/)?[^\/]+\/(?:(?:wp-content|web\/app|app)\/(?:uploads\/(?:bb-plugin\/)?)?cache)(?:\/|$)|(?:^|\/)(?:et-cache|et_temp|litespeed|uploads\/elementor\/css|storage\/framework\/cache)(?:\/|$)|\.log(?:\.\d+)?$|\/sess_[a-zA-Z0-9]+$/i';
 
     foreach ($tarLines as $line) {
         $trimmed = trim($line);
@@ -1145,7 +1145,10 @@ if ($type === 'full' || $type === 'db_only' || $isIncremental) {
 
     foreach (['DB_NAME', 'DB_USER', 'DB_PASSWORD', 'DB_HOST'] as $required) {
         if (empty($creds[$required])) {
-            fwrite(STDERR, "ERROR: Missing or empty credential '{$required}'. Checked .env, wp-config.php, and config/application.php under {$resolvedDocroot}\n");
+            fwrite(
+                STDERR,
+                "ERROR: Missing or empty credential '{$required}'. Checked .env, wp-config.php, and config/application.php under {$resolvedDocroot} and stored Forge DB credentials. Use backup type 'files_only' for non-database sites or configure WordPress database credentials before retrying.\n"
+            );
             exit(1);
         }
     }
@@ -1176,7 +1179,7 @@ if ($type === 'full' || $type === 'db_only' || $isIncremental) {
     }
 
     $cmd = sprintf(
-        'mysqldump --defaults-extra-file=%s --single-transaction --quick %s > %s 2>%s',
+        'HOME=/nonexistent mysqldump --defaults-extra-file=%s --single-transaction --quick %s > %s 2>%s',
         escapeshellarg($mycnfFile),
         escapeshellarg($creds['DB_NAME']),
         escapeshellarg($dbDumpFile),
@@ -1253,9 +1256,11 @@ if ($estimatedRawTotal > 0) {
     assertDiskFreeSpace($outputDir, $requiredTarSpace, 'archive creation');
 }
 
-// Exclude volatile cache and temporary directories from backup archive
+// Exclude volatile runtime cache and temporary directories without dropping plugin/theme cache/ code
+$tarExcludeRoots = array_values(array_unique(array_filter([$basename, $physicalBasename], static function (string $name): bool {
+    return $name !== '';
+})));
 $tarExcludes = [
-    '--exclude="*/cache/*"',
     '--exclude="*/et-cache/*"',
     '--exclude="*/et_temp/*"',
     '--exclude="*/elementor/css/*"',
@@ -1264,6 +1269,21 @@ $tarExcludes = [
     '--exclude="*/storage/framework/cache/*"',
     '--exclude="*/.forge_backup_cache/*"',
 ];
+foreach ($tarExcludeRoots as $excludeRoot) {
+    foreach ([
+        '/wp-content/cache/*',
+        '/wp-content/uploads/cache/*',
+        '/wp-content/uploads/bb-plugin/cache/*',
+        '/web/app/cache/*',
+        '/web/app/uploads/cache/*',
+        '/web/app/uploads/bb-plugin/cache/*',
+        '/app/cache/*',
+        '/app/uploads/cache/*',
+        '/app/uploads/bb-plugin/cache/*',
+    ] as $runtimeCacheSubpath) {
+        $tarExcludes[] = '--exclude=' . escapeshellarg($excludeRoot . $runtimeCacheSubpath);
+    }
+}
 $excludeFlags = ' ' . implode(' ', $tarExcludes) . ' ';
 
 $transformFlag = '';

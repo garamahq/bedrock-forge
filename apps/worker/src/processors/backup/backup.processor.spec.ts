@@ -332,5 +332,63 @@ describe("BackupProcessor", () => {
         expect.any(Object),
       );
     });
+
+    it("throws UnrecoverableError with actionable files_only guidance when backup.php reports missing DB credentials (#142)", async () => {
+      const { UnrecoverableError } = require("bullmq");
+      const path = require("path");
+      (processor as any).config = {
+        get: jest.fn().mockReturnValue(path.resolve(__dirname, "../../../scripts")),
+      };
+      prisma.backup.update.mockResolvedValue({});
+      (prisma as any).wpDbCredentials = { findUnique: jest.fn().mockResolvedValue(null) };
+      (prisma.environment as any).findUniqueOrThrow = jest.fn().mockResolvedValue({
+        id: BigInt(1),
+        google_drive_folder_id: "folder-1",
+        root_path: "/home/site/public_html",
+        type: "production",
+        project: { id: BigInt(9), name: "Static Site" },
+        server: { id: BigInt(3), ip_address: "192.0.2.1", ssh_port: 22, ssh_user: "root" },
+      });
+
+      const remoteExec = require("@bedrock-forge/remote-executor");
+      jest.spyOn(remoteExec, "createRemoteExecutor").mockReturnValue({
+        execute: jest.fn().mockImplementation(async (cmd: string) => {
+          if (cmd.includes("command -v php")) return { code: 0, stdout: "/usr/bin/php", stderr: "" };
+          if (cmd.includes("echo yes")) return { code: 0, stdout: "yes", stderr: "" };
+          if (cmd.includes("backup.php")) {
+            return {
+              code: 1,
+              stdout: "",
+              stderr:
+                "ERROR: Missing or empty credential 'DB_NAME'. Checked .env, wp-config.php, and config/application.php under /home/site/public_html and stored Forge DB credentials. Use backup type 'files_only' for non-database sites or configure WordPress database credentials before retrying.",
+            };
+          }
+          return { code: 0, stdout: "", stderr: "" };
+        }),
+        pushFile: jest.fn().mockResolvedValue(undefined),
+      });
+
+      const job = makeJob(JOB_TYPES.BACKUP_CREATE, {
+        environmentId: 1,
+        type: "full",
+        jobExecutionId: 10,
+        backupId: 20,
+      });
+
+      try {
+        await expect(processor.process(job)).rejects.toThrow(UnrecoverableError);
+        expect(prisma.backup.update).toHaveBeenCalledWith(
+          expect.objectContaining({
+            where: { id: BigInt(20) },
+            data: expect.objectContaining({
+              status: "failed",
+              error_message: expect.stringContaining("files_only"),
+            }),
+          }),
+        );
+      } finally {
+        jest.restoreAllMocks();
+      }
+    });
   });
 });

@@ -6,6 +6,7 @@ import {
 } from "@nestjs/common";
 import { PrismaClient } from "@prisma/client";
 import { PrismaPg } from "@prisma/adapter-pg";
+import { wrapPgPoolSequentialClientQueries } from "@bedrock-forge/shared";
 import pg from "pg";
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -49,9 +50,11 @@ export class PrismaService
   private readonly logger = new Logger(PrismaService.name);
 
   constructor() {
-    const pool = new pg.Pool({
-      connectionString: process.env.DATABASE_URL ?? "",
-    });
+    const pool = wrapPgPoolSequentialClientQueries(
+      new pg.Pool({
+        connectionString: process.env.DATABASE_URL ?? "",
+      }),
+    );
     const adapter = new PrismaPg(pool);
     super({
       adapter,

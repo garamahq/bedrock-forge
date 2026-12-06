@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { RemoteExecutorService } from "@bedrock-forge/remote-executor";
 import { escapeMysql } from "./cyberpanel-http";
 import {
+  buildMysqlCliCommand,
   cleanupRemoteMyCnf,
   createRemoteMyCnf,
   flipProtocol,
@@ -129,9 +130,13 @@ export async function runSerializedDbSearchReplace(
     );
 
     const prefixRes = await executor.execute(
-      `mysql --defaults-extra-file=${shellQuote(srMycnf)} ${shellQuote(dbName)} -sN -e ${shellQuote(
-        `SELECT REPLACE(table_name,'options','') FROM information_schema.tables WHERE table_schema='${escapeMysql(dbName)}' AND table_name LIKE '%options' LIMIT 1`,
-      )}`,
+      buildMysqlCliCommand(
+        "mysql",
+        srMycnf,
+        `${shellQuote(dbName)} -sN -e ${shellQuote(
+          `SELECT REPLACE(table_name,'options','') FROM information_schema.tables WHERE table_schema='${escapeMysql(dbName)}' AND table_name LIKE '%options' LIMIT 1`,
+        )}`,
+      ),
     );
     const prefix =
       prefixRes.code === 0 && prefixRes.stdout.trim()

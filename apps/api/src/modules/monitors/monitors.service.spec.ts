@@ -16,8 +16,11 @@ describe("MonitorsService", () => {
   };
   let queue: {
     add: jest.Mock;
+    upsertJobScheduler: jest.Mock;
     removeJobScheduler: jest.Mock;
     getJobSchedulers: jest.Mock;
+    getRepeatableJobs: jest.Mock;
+    removeRepeatableByKey: jest.Mock;
   };
 
   beforeEach(async () => {
@@ -30,8 +33,11 @@ describe("MonitorsService", () => {
     };
     queue = {
       add: jest.fn(),
-      removeJobScheduler: jest.fn(),
+      upsertJobScheduler: jest.fn().mockResolvedValue({ id: "next-job" }),
+      removeJobScheduler: jest.fn().mockResolvedValue(true),
       getJobSchedulers: jest.fn().mockResolvedValue([]),
+      getRepeatableJobs: jest.fn().mockResolvedValue([]),
+      removeRepeatableByKey: jest.fn().mockResolvedValue(true),
     };
 
     const module = await Test.createTestingModule({
@@ -73,7 +79,37 @@ describe("MonitorsService", () => {
 
     expect(created.id).toBe(BigInt(10));
     expect(repo.create).toHaveBeenCalledTimes(1);
-    expect(queue.add).toHaveBeenCalledTimes(1);
+    expect(queue.removeJobScheduler).toHaveBeenCalledWith("monitor-10");
+    expect(queue.upsertJobScheduler).toHaveBeenCalledWith(
+      "monitor-10",
+      { every: 120_000 },
+      expect.objectContaining({
+        name: "monitor:check",
+        data: { monitorId: 10 },
+      }),
+    );
+  });
+
+  it("removes legacy repeatable jobs without id when unregistering without colliding with prefix-similar IDs (#140)", async () => {
+    queue.getJobSchedulers.mockResolvedValue([
+      { id: null, key: "monitor-2", name: "monitor:check" },
+      { id: null, key: "monitor-23", name: "monitor:check" },
+    ]);
+    queue.getRepeatableJobs.mockResolvedValue([
+      { key: "monitor:check:monitor-2:::60000", name: "monitor:check" },
+      { key: "monitor:check:monitor-23:::60000", name: "monitor:check" },
+    ]);
+
+    await service.unregisterRepeatable({ id: BigInt(2) });
+
+    expect(queue.removeJobScheduler).toHaveBeenCalledWith("monitor-2");
+    expect(queue.removeJobScheduler).not.toHaveBeenCalledWith("monitor-23");
+    expect(queue.removeRepeatableByKey).toHaveBeenCalledWith(
+      "monitor:check:monitor-2:::60000",
+    );
+    expect(queue.removeRepeatableByKey).not.toHaveBeenCalledWith(
+      "monitor:check:monitor-23:::60000",
+    );
   });
 
   it("throws NotFoundException when monitor does not exist", async () => {

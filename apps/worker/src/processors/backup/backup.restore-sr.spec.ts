@@ -283,4 +283,27 @@ describe("BackupProcessor restore URL search-replace & literal file safety (#19,
 
     await expect(processor.process(makeRestoreJob())).rejects.toThrow(/permission denied|exit 4/i);
   });
+
+  it("isolates cache/rewrite flush with --skip-themes --skip-plugins and skips elementor flush-css when inactive (#143)", async () => {
+    const defaultExec = executor.execute.getMockImplementation()!;
+    executor.execute.mockImplementation(async (cmd: string) => {
+      if (cmd.includes("plugin is-active elementor")) {
+        return { code: 1, stdout: "", stderr: "" };
+      }
+      return defaultExec(cmd);
+    });
+
+    await processor.process(makeRestoreJob());
+
+    const cmds = executor.execute.mock.calls.map(([cmd]: [string]) => cmd);
+    const cacheCmd = cmds.find((c: string) => c.includes("cache flush"));
+    const rewriteCmd = cmds.find((c: string) => c.includes("rewrite flush"));
+    const elementorCheck = cmds.find((c: string) => c.includes("plugin is-active elementor"));
+    const elementorFlush = cmds.find((c: string) => c.includes("elementor flush-css"));
+
+    expect(cacheCmd).toContain("--skip-themes --skip-plugins");
+    expect(rewriteCmd).toContain("--skip-themes --skip-plugins");
+    expect(elementorCheck).toContain("--skip-themes --skip-plugins");
+    expect(elementorFlush).toBeUndefined();
+  });
 });

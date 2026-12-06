@@ -194,10 +194,33 @@ export class ProjectsService {
     });
   }
 
+  private async disableAndUnregisterProjectSchedules(
+    envIds: bigint[],
+  ): Promise<void> {
+    if (envIds.length === 0) return;
+
+    const { backupSchedules, pluginUpdateSchedules, monitors } =
+      await this.repo.getSchedulesForEnvironments(envIds);
+
+    await this.repo.disableEnvironmentSchedules(envIds);
+
+    for (const monitor of monitors) {
+      await this.monitorsService.unregisterRepeatable(monitor);
+    }
+    for (const bs of backupSchedules) {
+      await this.backupSchedulesService.removeRepeatableJob(Number(bs.id));
+    }
+    for (const pus of pluginUpdateSchedules) {
+      await this.pluginUpdateSchedulesService.removeRepeatableJob(
+        Number(pus.id),
+      );
+    }
+  }
+
   async update(id: number, dto: UpdateProjectDto) {
     this.assertProjectDetailsAreNotCredentials(dto.notes, dto.links);
-    await this.findOne(id);
-    return this.repo.update(BigInt(id), {
+    const existing = await this.findOne(id);
+    const updated = await this.repo.update(BigInt(id), {
       ...(dto.name !== undefined && { name: dto.name }),
       ...(dto.client_id !== undefined && {
         client_id: BigInt(dto.client_id),
@@ -213,6 +236,13 @@ export class ProjectsService {
       ...(dto.links !== undefined && { links: projectLinksJson(dto.links) }),
       ...(dto.github_repo !== undefined && { github_repo: dto.github_repo }),
     });
+
+    if (dto.status === "archived") {
+      const envIds = (existing.environments ?? []).map((e) => e.id);
+      await this.disableAndUnregisterProjectSchedules(envIds);
+    }
+
+    return updated;
   }
 
   async remove(id: number) {
@@ -223,24 +253,7 @@ export class ProjectsService {
       await this.repo.update(BigInt(id), { status: "archived" });
 
       // 2. Disable monitors and cron schedules for all environments in this project
-      const envIds = envs.map((e) => e.id);
-      const { backupSchedules, pluginUpdateSchedules, monitors } =
-        await this.repo.getSchedulesForEnvironments(envIds);
-
-      await this.repo.disableEnvironmentSchedules(envIds);
-
-      // Unregister repeatable jobs from BullMQ
-      for (const monitor of monitors) {
-        await this.monitorsService.unregisterRepeatable(monitor);
-      }
-      for (const bs of backupSchedules) {
-        await this.backupSchedulesService.removeRepeatableJob(Number(bs.id));
-      }
-      for (const pus of pluginUpdateSchedules) {
-        await this.pluginUpdateSchedulesService.removeRepeatableJob(
-          Number(pus.id),
-        );
-      }
+      await this.disableAndUnregisterProjectSchedules(envs.map((e) => e.id));
 
       // 3. Create job execution for tracking decommissioning
       const firstEnv = envs[0];
@@ -533,26 +546,7 @@ export class ProjectsService {
     await this.repo.update(BigInt(id), { status: "archived" });
 
     // 2. Disable monitors and cron schedules for all environments in this project
-    const envIds = envs.map((e) => e.id);
-    if (envIds.length > 0) {
-      const { backupSchedules, pluginUpdateSchedules, monitors } =
-        await this.repo.getSchedulesForEnvironments(envIds);
-
-      await this.repo.disableEnvironmentSchedules(envIds);
-
-      // Unregister repeatable jobs from BullMQ
-      for (const monitor of monitors) {
-        await this.monitorsService.unregisterRepeatable(monitor);
-      }
-      for (const bs of backupSchedules) {
-        await this.backupSchedulesService.removeRepeatableJob(Number(bs.id));
-      }
-      for (const pus of pluginUpdateSchedules) {
-        await this.pluginUpdateSchedulesService.removeRepeatableJob(
-          Number(pus.id),
-        );
-      }
-    }
+    await this.disableAndUnregisterProjectSchedules(envs.map((e) => e.id));
 
     // 3. Create job execution for tracking
     const jobExecution = await this.repo.createJobExecution({

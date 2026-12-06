@@ -782,21 +782,24 @@ describe("SyncDbService", () => {
       const commands = (executor.execute as jest.Mock).mock.calls
         .map(([cmd]) => String(cmd))
         .join("\n");
+      const srCommands = (executor.execute as jest.Mock).mock.calls
+        .map(([cmd]) => String(cmd))
+        .filter((cmd) => cmd.includes("search-replace") && !cmd.includes("forge_sr_"));
       expect(commands).toContain("search-replace");
+      expect(srCommands.length).toBeGreaterThan(0);
+      for (const cmd of srCommands) {
+        expect(cmd).toContain("--skip-themes --skip-plugins");
+      }
       expect(commands).toContain(
         "--skip-tables='wp_posts,wp_ct_registrations'",
       );
     });
 
-    it("does not generate SQL fallback updates for protected core tables", async () => {
-      let pushedSql = "";
+    it("throws and refuses raw SQL REPLACE() fallback when both WP-CLI and PHP search-replace fail (#139)", async () => {
+      const pushedFiles: string[] = [];
       const executor = {
-        pushFile: jest.fn().mockImplementation(({ remotePath, content }) => {
-          if (remotePath.endsWith(".sql")) {
-            pushedSql = Buffer.isBuffer(content)
-              ? content.toString("utf8")
-              : String(content);
-          }
+        pushFile: jest.fn().mockImplementation(({ remotePath }) => {
+          pushedFiles.push(remotePath);
           return Promise.resolve(undefined);
         }),
         execute: jest.fn().mockImplementation((cmd: string) => {
@@ -830,23 +833,24 @@ describe("SyncDbService", () => {
         .mockResolvedValue(Buffer.from('<?php echo "fail";'));
 
       try {
-        await service.runUrlSearchReplace(
-          "https://staging.example.com",
-          "https://example.com",
-          executor as any,
-          creds,
-          "/var/www/html",
-          tracker,
-          makeJob(JOB_TYPES.SYNC_CLONE, { jobExecutionId: 1 }),
-          "sync",
-          ["wp_posts"],
-        );
+        await expect(
+          service.runUrlSearchReplace(
+            "https://staging.example.com",
+            "https://example.com",
+            executor as any,
+            creds,
+            "/var/www/html",
+            tracker,
+            makeJob(JOB_TYPES.SYNC_CLONE, { jobExecutionId: 1 }),
+            "sync",
+            ["wp_posts"],
+          ),
+        ).rejects.toThrow(/Serialization-aware URL search-replace failed/i);
       } finally {
         jest.spyOn(require("fs/promises"), "readFile").mockRestore();
       }
 
-      expect(pushedSql).toContain("UPDATE `wp_options`");
-      expect(pushedSql).not.toContain("UPDATE `wp_posts`");
+      expect(pushedFiles.some((p) => p.endsWith(".sql"))).toBe(false);
     });
   });
 
@@ -920,7 +924,9 @@ describe("SyncDbService", () => {
           return Promise.resolve({ code: 0, stdout: "", stderr: "" });
         }),
         pushFile: jest.fn().mockImplementation(({ remotePath }) => {
-          pushedRemotePath = remotePath;
+          if (remotePath.endsWith(".env")) {
+            pushedRemotePath = remotePath;
+          }
           return Promise.resolve(undefined);
         }),
       };
@@ -1025,9 +1031,11 @@ describe("SyncDbService", () => {
         }),
         pullFile: jest.fn().mockResolvedValue(Buffer.from(existingConfig)),
         pushFile: jest.fn().mockImplementation(({ remotePath, content }) => {
-          pushedConfig = Buffer.isBuffer(content)
-            ? content.toString("utf8")
-            : String(content);
+          if (remotePath.endsWith("wp-config.php")) {
+            pushedConfig = Buffer.isBuffer(content)
+              ? content.toString("utf8")
+              : String(content);
+          }
           return Promise.resolve(undefined);
         }),
       };
@@ -1058,6 +1066,132 @@ describe("SyncDbService", () => {
         "define('DB_PASSWORD', 'target_password_123');",
       );
       expect(pushedConfig).toContain("$table_prefix = 'wp_new_';");
+    });
+
+    it("rolls back .env to previous contents when post-write DB verification fails (#138)", async () => {
+      const originalEnv = "DB_NAME='good_db'\nDB_USER='good_u'\nDB_PASSWORD='good_p'\nDB_HOST='localhost'\n";
+      const pushedWrites: string[] = [];
+      let selectCount = 0;
+
+      const executor = {
+        execute: jest.fn().mockImplementation((cmd: string) => {
+          if (cmd.includes("test -f") && cmd.includes(".env")) {
+            return Promise.resolve({ code: 0, stdout: "exists", stderr: "" });
+          }
+          if (cmd.includes("SELECT 1")) {
+            selectCount++;
+            // Pre-check succeeds (1), post-write check fails (2)
+            return Promise.resolve(
+              selectCount === 1
+                ? { code: 0, stdout: "1", stderr: "" }
+                : { code: 1, stdout: "", stderr: "Access denied" },
+            );
+          }
+          return Promise.resolve({ code: 0, stdout: "", stderr: "" });
+        }),
+        pullFile: jest.fn().mockResolvedValue(Buffer.from(originalEnv)),
+        pushFile: jest.fn().mockImplementation(({ remotePath, content }) => {
+          if (remotePath.endsWith(".env")) {
+            pushedWrites.push(
+              Buffer.isBuffer(content) ? content.toString("utf8") : String(content),
+            );
+          }
+          return Promise.resolve(undefined);
+        }),
+      };
+
+      await expect(
+        service.ensureTargetEnvironmentConfig(
+          executor as any,
+          {
+            id: BigInt(4),
+            root_path: "/home/target/public_html",
+            url: "https://target.com",
+            type: "production",
+          },
+          {
+            corePath: "/home/target/public_html/web/wp",
+            contentPath: "/home/target/public_html/web/app",
+            isBedrock: true,
+          },
+          creds,
+          "https://target.com",
+          makeTracker(),
+        ),
+      ).rejects.toThrow(/verification failed|rolled back/i);
+
+      expect(pushedWrites.length).toBe(2);
+      expect(pushedWrites[1]).toBe(originalEnv);
+    });
+  });
+
+  describe("resolveCredentials() isolated MySQL auth verification (#138)", () => {
+    it("falls back to filesystem .env when stored wpDbCredentials fails MySQL auth", async () => {
+      prisma.wpDbCredentials.findUnique.mockResolvedValue({
+        db_host_encrypted: "localhost",
+        db_user_encrypted: "stale_user",
+        db_password_encrypted: "wrong_password",
+        db_name_encrypted: "site_db",
+      });
+
+      const validEnv = [
+        "DB_NAME='site_db'",
+        "DB_USER='valid_user'",
+        "DB_PASSWORD='valid_password'",
+        "DB_HOST='localhost'",
+      ].join("\n");
+
+      const cnfContents = new Map<string, string>();
+      const executor = {
+        pushFile: jest.fn().mockImplementation(({ remotePath, content }) => {
+          cnfContents.set(remotePath, content.toString("utf8"));
+          return Promise.resolve(undefined);
+        }),
+        pullFile: jest.fn().mockImplementation((path: string) => {
+          if (path === "/home/site/public_html/.env") {
+            return Promise.resolve(Buffer.from(validEnv));
+          }
+          return Promise.reject(new Error("ENOENT"));
+        }),
+        execute: jest.fn().mockImplementation((cmd: string) => {
+          if (cmd.includes("SELECT 1")) {
+            expect(cmd).toContain("HOME=/nonexistent");
+            const match = cmd.match(/--defaults-extra-file='([^']+)'/);
+            const content = match ? cnfContents.get(match[1]) ?? "" : "";
+            if (content.includes("user=stale_user")) {
+              return Promise.resolve({
+                code: 1,
+                stdout: "",
+                stderr: "ERROR 1045 (28000): Access denied for user 'stale_user'",
+              });
+            }
+            return Promise.resolve({ code: 0, stdout: "1\n", stderr: "" });
+          }
+          return Promise.resolve({ code: 0, stdout: "", stderr: "" });
+        }),
+      };
+
+      const tracker = makeTracker();
+      const resolved = await service.resolveCredentials(
+        executor as any,
+        "/home/site/public_html/web",
+        tracker,
+        "target",
+        BigInt(99),
+      );
+
+      expect(resolved).toEqual({
+        dbName: "site_db",
+        dbUser: "valid_user",
+        dbPassword: "valid_password",
+        dbHost: "localhost",
+      });
+      expect(tracker.track).toHaveBeenCalledWith(
+        expect.objectContaining({
+          level: "warn",
+          step: expect.stringContaining("stored credentials failed"),
+        }),
+      );
     });
   });
 });

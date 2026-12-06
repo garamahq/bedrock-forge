@@ -32,4 +32,25 @@ describe("ServersRepository", () => {
     });
     expect(encryption.encrypt).not.toHaveBeenCalled();
   });
+
+  it("clears ssh_private_key_encrypted to null when ssh_private_key is empty string on update (#141)", async () => {
+    const prisma = {
+      server: {
+        update: jest.fn().mockResolvedValue({ id: BigInt(1) }),
+      },
+    };
+    const encryption = { encrypt: jest.fn() };
+    const repository = new ServersRepository(
+      prisma as unknown as PrismaService,
+      encryption as unknown as EncryptionService,
+    );
+
+    await repository.update(BigInt(1), { ssh_private_key: "" });
+
+    expect(prisma.server.update).toHaveBeenCalledWith({
+      where: { id: BigInt(1) },
+      data: { ssh_private_key_encrypted: null },
+    });
+    expect(encryption.encrypt).not.toHaveBeenCalled();
+  });
 });

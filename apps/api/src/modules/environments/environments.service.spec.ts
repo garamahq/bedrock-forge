@@ -1,5 +1,5 @@
 import { Test } from "@nestjs/testing";
-import { NotFoundException } from "@nestjs/common";
+import { BadRequestException, NotFoundException } from "@nestjs/common";
 import { createRemoteExecutor } from "@bedrock-forge/remote-executor";
 import { EnvironmentsService } from "./environments.service";
 import { EnvironmentsRepository } from "./environments.repository";
@@ -66,6 +66,7 @@ function makeEnv(
     id: bigint;
     root_path: string;
     url: string;
+    server_id: bigint;
   }> = {},
 ) {
   return {
@@ -856,6 +857,79 @@ describe("EnvironmentsService", () => {
 
       expect(result.jobExecutionId).toBe(99);
       expect(repo.updateJobExecution).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe("upsertDbCredentials verification (#138)", () => {
+    it("verifies credentials against MySQL isolated from /root/.my.cnf and rejects invalid ones", async () => {
+      const env = makeEnv({ id: BigInt(11), server_id: BigInt(5) });
+      repo.findById.mockResolvedValue(env);
+      serversService.getServerSshConfig.mockResolvedValue({
+        host: "198.51.100.1",
+        port: 22,
+        username: "root",
+        privateKey: "key",
+      });
+
+      const execMock = jest.fn().mockImplementation((cmd: string) => {
+        if (cmd.includes("SELECT 1")) {
+          expect(cmd).toContain("HOME=/nonexistent");
+          return Promise.resolve({
+            code: 1,
+            stdout: "ERROR 1045 (28000): Access denied",
+            stderr: "",
+          });
+        }
+        return Promise.resolve({ code: 0, stdout: "", stderr: "" });
+      });
+      (createRemoteExecutor as jest.Mock).mockReturnValue({ execute: execMock });
+
+      await expect(
+        svc.upsertDbCredentials(11, {
+          dbName: "site_db",
+          dbUser: "site_u",
+          dbPassword: "wrong",
+          dbHost: "localhost",
+        }),
+      ).rejects.toThrow(BadRequestException);
+
+      expect(repo.upsertDbCredentials).not.toHaveBeenCalled();
+      expect(execMock.mock.calls.some(([c]: [string]) => c.includes("rm -rf"))).toBe(
+        true,
+      );
+    });
+
+    it("persists DB credentials when isolated MySQL verification succeeds", async () => {
+      const env = makeEnv({ id: BigInt(11), server_id: BigInt(5) });
+      repo.findById.mockResolvedValue(env);
+      serversService.getServerSshConfig.mockResolvedValue({
+        host: "198.51.100.1",
+        port: 22,
+        username: "root",
+        privateKey: "key",
+      });
+      repo.upsertDbCredentials.mockResolvedValue({
+        dbName: "site_db",
+        dbUser: "site_u",
+        dbPassword: "good",
+        dbHost: "localhost",
+      });
+
+      const execMock = jest.fn().mockResolvedValue({ code: 0, stdout: "1\n", stderr: "" });
+      (createRemoteExecutor as jest.Mock).mockReturnValue({ execute: execMock });
+
+      const saved = await svc.upsertDbCredentials(11, {
+        dbName: "site_db",
+        dbUser: "site_u",
+        dbPassword: "good",
+        dbHost: "localhost",
+      });
+
+      expect(saved.dbUser).toBe("site_u");
+      expect(repo.upsertDbCredentials).toHaveBeenCalledWith(
+        BigInt(11),
+        expect.objectContaining({ dbName: "site_db", dbUser: "site_u" }),
+      );
     });
   });
 });
