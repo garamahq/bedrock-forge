@@ -32,6 +32,11 @@ import {
 } from "./services/protected-cpt.service";
 import { SyncDbService } from "./services/sync-db.service";
 import { SyncFilesService } from "./services/sync-files.service";
+import {
+  checkSiteHealth,
+  describeHealth,
+  type SiteHealthResult,
+} from "../../utils/site-health";
 
 type Executor = Awaited<ReturnType<typeof createRemoteExecutor>>;
 
@@ -231,6 +236,18 @@ export class SyncProcessor extends WorkerHost {
     await this.syncFiles.assertSourceDirectoryExists(
       sourceExecutor,
       sourceEnv.root_path,
+      tracker,
+    );
+    await this.assertTargetPreflightGuardrails(
+      sourceExecutor,
+      sourceEnv.root_path,
+      targetExecutor,
+      targetEnv.root_path,
+      tracker,
+    );
+    const baselineHealth = await this.recordHealthProbe(
+      targetEnv.url,
+      "Pre-sync target site health check",
       tracker,
     );
 
@@ -667,6 +684,12 @@ export class SyncProcessor extends WorkerHost {
     );
 
     await tracker.updateProgress({ value: 100, step: "Clone complete" });
+    await this.verifyPostSyncHealth(
+      targetEnv.url,
+      baselineHealth,
+      tracker,
+      "Clone",
+    );
     await tracker.track({
       step: "Sync complete",
       level: "info",
@@ -756,6 +779,18 @@ export class SyncProcessor extends WorkerHost {
         tracker,
       );
     }
+    await this.assertTargetPreflightGuardrails(
+      sourceExecutor,
+      sourceEnv.root_path,
+      targetExecutor,
+      targetEnv.root_path,
+      tracker,
+    );
+    const baselineHealth = await this.recordHealthProbe(
+      targetEnv.url,
+      "Pre-sync target site health check",
+      tracker,
+    );
 
     // Safety backup of target before overwrite
     if (scope !== "files") {
@@ -986,6 +1021,12 @@ export class SyncProcessor extends WorkerHost {
     }
 
     await tracker.updateProgress({ value: 100, step: "Push complete" });
+    await this.verifyPostSyncHealth(
+      targetEnv.url,
+      baselineHealth,
+      tracker,
+      "Push",
+    );
     await tracker.track({
       step: "Sync push complete",
       level: "info",
@@ -1617,5 +1658,100 @@ export class SyncProcessor extends WorkerHost {
       targetLayout,
       protectedPostTypesBackup?.uploadPaths ?? [],
     );
+  }
+
+  /**
+   * Worker-side preflight guardrails: verify target writability and disk space
+   * before mutating anything. Degrades gracefully if `df`/`du` outputs are
+   * unavailable (e.g. lightweight command mocks in unit tests).
+   */
+  private async assertTargetPreflightGuardrails(
+    sourceExecutor: Executor,
+    sourceRoot: string,
+    targetExecutor: Executor,
+    targetRoot: string,
+    tracker: StepTracker,
+  ): Promise<void> {
+    const cleanTarget = targetRoot.replace(/\/+$/, "") || "/";
+    const cleanSource = sourceRoot.replace(/\/+$/, "") || "/";
+
+    const [tgtProbe, srcProbe] = await Promise.all([
+      targetExecutor
+        .execute(
+          `[ -w ${shellQuote(cleanTarget)} ] && echo WRITABLE=1 || echo WRITABLE=0; df -Pk ${shellQuote(cleanTarget)} 2>/dev/null | awk 'NR==2 {print "FREE_KB=" $4}'`,
+          { timeout: 15_000 },
+        )
+        .catch(() => null),
+      sourceExecutor
+        .execute(
+          `du -sk ${shellQuote(cleanSource)} 2>/dev/null | awk '{print "USED_KB=" $1}'`,
+          { timeout: 15_000 },
+        )
+        .catch(() => null),
+    ]);
+
+    const tgtOut = tgtProbe?.stdout ?? "";
+    if (tgtOut.includes("WRITABLE=0")) {
+      throw new Error(
+        `Preflight blocked: target directory ${cleanTarget} is not writable by SSH user.`,
+      );
+    }
+
+    const freeMatch = tgtOut.match(/FREE_KB=(\d+)/);
+    const usedMatch = (srcProbe?.stdout ?? "").match(/USED_KB=(\d+)/);
+    if (freeMatch) {
+      const freeKb = Number(freeMatch[1]);
+      const neededKb = usedMatch
+        ? Math.ceil(Number(usedMatch[1]) * 1.3)
+        : 256 * 1024;
+      if (freeKb > 0 && freeKb < neededKb) {
+        throw new Error(
+          `Preflight blocked: insufficient disk space on target (${Math.round(freeKb / 1024)} MB free, need ≥ ${Math.round(neededKb / 1024)} MB).`,
+        );
+      }
+      await tracker.track({
+        step: "Preflight disk & writability verified",
+        level: "info",
+        detail: `${Math.round(freeKb / 1024)} MB free on target`,
+      });
+    }
+  }
+
+  protected checkHealth(url: string): Promise<SiteHealthResult> {
+    return checkSiteHealth(url);
+  }
+
+  private async recordHealthProbe(
+    url: string | null | undefined,
+    step: string,
+    tracker: StepTracker,
+  ): Promise<SiteHealthResult | null> {
+    if (!url) return null;
+    try {
+      const res = await this.checkHealth(url);
+      await tracker.track({
+        step,
+        level: res.healthy ? "info" : "warn",
+        detail: describeHealth(res),
+      });
+      return res;
+    } catch {
+      return null;
+    }
+  }
+
+  private async verifyPostSyncHealth(
+    url: string | null | undefined,
+    baseline: SiteHealthResult | null,
+    tracker: StepTracker,
+    label: string,
+  ): Promise<void> {
+    if (!url) return;
+    const post = await this.checkHealth(url);
+    await tracker.track({
+      step: `Post-${label.toLowerCase()} target site health check`,
+      level: post.healthy ? "info" : baseline?.healthy ? "error" : "warn",
+      detail: describeHealth(post),
+    });
   }
 }

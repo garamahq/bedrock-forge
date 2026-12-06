@@ -1,7 +1,18 @@
 import { api } from "@/lib/api-client";
+import type { PreflightReport } from "@bedrock-forge/shared";
 import { SyncHistoryPage, Scope } from "./types";
 
 export const syncApi = {
+  runPreflight: async (payload: {
+    operation: "sync:clone" | "sync:push" | "plugin:update" | "git:deploy";
+    sourceEnvironmentId?: number;
+    targetEnvironmentId: number;
+    scope?: Scope;
+    skipSafetyBackup?: boolean;
+  }): Promise<PreflightReport> => {
+    return api.post<PreflightReport>("/sync/preflight", payload);
+  },
+
   cloneEnvironment: async (payload: {
     sourceEnvironmentId: number;
     targetEnvironmentId: number;

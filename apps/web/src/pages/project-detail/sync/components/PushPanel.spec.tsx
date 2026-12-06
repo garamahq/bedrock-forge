@@ -134,4 +134,59 @@ describe("PushPanel files-only confirmation (#89)", () => {
     expect(dialog).not.toHaveTextContent(/wp-content/i);
     expect(apiMocks.post).not.toHaveBeenCalled();
   });
+
+  it("renders preflight verification report and disables Start Sync when overall status is block", async () => {
+    const envs: Environment[] = [
+      {
+        id: 1,
+        type: "staging",
+        url: "https://staging.example.test",
+        google_drive_folder_id: "g1",
+        server: { name: "stg-vps" },
+      },
+      {
+        id: 2,
+        type: "production",
+        url: "https://example.test",
+        google_drive_folder_id: "g2",
+        server: { name: "prod-vps" },
+      },
+    ];
+
+    apiMocks.post.mockResolvedValueOnce({
+      operation: "sync:push",
+      sourceEnvironmentId: 1,
+      targetEnvironmentId: 2,
+      scope: "files",
+      overall: "block",
+      checkedAt: new Date().toISOString(),
+      durationMs: 120,
+      checks: [
+        {
+          id: "disk",
+          title: "Target disk space",
+          status: "block",
+          summary: "500 MB free on prod-vps (required ≥ 3.0 GB).",
+        },
+      ],
+    });
+
+    renderWithProviders(<PushPanel projectId={30} environments={envs} />);
+
+    await selectSourceTargetAndFilesScope(
+      /staging.*stg-vps/i,
+      /production.*prod-vps/i,
+    );
+
+    await userEvent.click(
+      screen.getByRole("button", { name: /Run Preflight Check/i }),
+    );
+
+    const card = await screen.findByTestId("preflight-report-card");
+    expect(card).toHaveTextContent(/Blocked/i);
+    expect(card).toHaveTextContent(/500 MB free on prod-vps/i);
+    expect(
+      screen.getByRole("button", { name: /Start Sync/i }),
+    ).toBeDisabled();
+  });
 });

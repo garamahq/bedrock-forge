@@ -5,11 +5,14 @@ import {
   AlertTriangle,
   Database,
   ShieldOff,
+  ShieldCheck,
+  Loader2,
   Files,
   Upload,
 } from "lucide-react";
 import { useWebSocketEvent } from "@/lib/websocket";
 import { toast } from "@/hooks/use-toast";
+import { useAuthStore } from "@/store/auth.store";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { Label } from "@/components/ui/label";
@@ -23,8 +26,10 @@ import {
 import { AlertDialog } from "@/components/ui/alert-dialog";
 import { Environment, JobProgress, JobResult, Scope } from "../types";
 import { syncApi } from "../api";
+import { useSyncPreflightMutation } from "../hooks";
 import { EnvCard } from "./EnvCard";
 import { JobProgressPanel } from "./JobProgressPanel";
+import { PreflightReportCard } from "./PreflightReportCard";
 
 const SCOPE_OPTIONS = [
   {
@@ -55,6 +60,9 @@ export function PushPanel({
   environments: Environment[];
 }) {
   const qc = useQueryClient();
+  const isAdmin = useAuthStore(
+    (s) => s.user?.roles?.includes("admin") ?? false,
+  );
   const [sourceId, setSourceId] = useState<string>("");
   const [targetId, setTargetId] = useState<string>("");
   const [scope, setScope] = useState<Scope>("database");
@@ -64,6 +72,16 @@ export function PushPanel({
   const [progress, setProgress] = useState<JobProgress | null>(null);
   const [jobDone, setJobDone] = useState<JobResult | null>(null);
   const [confirmOpen, setConfirmOpen] = useState(false);
+
+  const preflightMutation = useSyncPreflightMutation();
+  const preflightReport = preflightMutation.data ?? null;
+  const preflightMatchesSelection =
+    preflightReport !== null &&
+    preflightReport.sourceEnvironmentId === Number(sourceId) &&
+    preflightReport.targetEnvironmentId === Number(targetId) &&
+    preflightReport.scope === scope;
+  const isBlockedByPreflight =
+    preflightMatchesSelection && preflightReport?.overall === "block";
 
   const source = environments.find((e) => e.id.toString() === sourceId) ?? null;
   const target = environments.find((e) => e.id.toString() === targetId) ?? null;
@@ -317,13 +335,13 @@ export function PushPanel({
               <p className="text-xs text-muted-foreground mt-0.5">
                 Database operations require a backup before overwriting. Set a
                 Google Drive folder on the <strong>{target.type}</strong>{" "}
-                environment, or enable "Skip safety backup" below.
+                environment{isAdmin ? ', or enable "Skip safety backup" below' : ""}.
               </p>
             </div>
           </div>
         )}
 
-      {needsGdrive && (
+      {needsGdrive && isAdmin && (
         <div className="flex items-start gap-2.5">
           <Switch
             id="push-skip-backup"
@@ -337,7 +355,7 @@ export function PushPanel({
               className="flex items-center gap-1.5 cursor-pointer text-sm font-medium"
             >
               <ShieldOff className="h-3.5 w-3.5 text-amber-500" />
-              Skip safety backup
+              Skip safety backup (Admin only)
             </Label>
             <p className="text-xs text-muted-foreground">
               Sync database without a prior snapshot. Use when target has no
@@ -357,14 +375,50 @@ export function PushPanel({
         </div>
       )}
 
-      <Button
-        disabled={!canPush || isBusy}
-        variant="destructive"
-        onClick={() => setConfirmOpen(true)}
-      >
-        <Upload className={`h-4 w-4 mr-1.5 ${isBusy ? "animate-pulse" : ""}`} />
-        {isBusy ? "Syncing…" : "Start Sync"}
-      </Button>
+      {preflightMatchesSelection && preflightReport && (
+        <PreflightReportCard report={preflightReport} />
+      )}
+
+      <div className="flex flex-wrap items-center gap-2.5">
+        <Button
+          type="button"
+          variant="outline"
+          disabled={
+            !sourceId ||
+            !targetId ||
+            sourceId === targetId ||
+            preflightMutation.isPending ||
+            isBusy
+          }
+          onClick={() =>
+            preflightMutation.mutate({
+              operation: "sync:push",
+              sourceEnvironmentId: Number(sourceId),
+              targetEnvironmentId: Number(targetId),
+              scope,
+              skipSafetyBackup,
+            })
+          }
+        >
+          {preflightMutation.isPending ? (
+            <Loader2 className="h-4 w-4 mr-1.5 animate-spin" />
+          ) : (
+            <ShieldCheck className="h-4 w-4 mr-1.5" />
+          )}
+          {preflightMutation.isPending
+            ? "Running preflight…"
+            : "Run Preflight Check"}
+        </Button>
+
+        <Button
+          disabled={!canPush || isBusy || isBlockedByPreflight}
+          variant="destructive"
+          onClick={() => setConfirmOpen(true)}
+        >
+          <Upload className={`h-4 w-4 mr-1.5 ${isBusy ? "animate-pulse" : ""}`} />
+          {isBusy ? "Syncing…" : "Start Sync"}
+        </Button>
+      </div>
 
       <AlertDialog
         open={confirmOpen}

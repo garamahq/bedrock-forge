@@ -664,3 +664,37 @@ export const WpDbExportPayloadSchema = z.object({
   environmentId: z.number().int().positive(),
 });
 export type WpDbExportPayload = z.infer<typeof WpDbExportPayloadSchema>;
+
+// ─── Unified Preflight Checks ─────────────────────────────────────────────────
+
+export const PreflightStatusSchema = z.enum(["pass", "warn", "block"]);
+export type PreflightStatus = z.infer<typeof PreflightStatusSchema>;
+
+export const PreflightOperationSchema = z.enum([
+  "sync:clone",
+  "sync:push",
+  "plugin:update",
+  "git:deploy",
+]);
+export type PreflightOperation = z.infer<typeof PreflightOperationSchema>;
+
+export const PreflightCheckItemSchema = z.object({
+  id: z.string().min(1),
+  title: z.string().min(1),
+  status: PreflightStatusSchema,
+  summary: z.string(),
+  detail: z.string().optional(),
+});
+export type PreflightCheckItem = z.infer<typeof PreflightCheckItemSchema>;
+
+export const PreflightReportSchema = z.object({
+  operation: PreflightOperationSchema,
+  sourceEnvironmentId: z.number().int().positive().optional(),
+  targetEnvironmentId: z.number().int().positive(),
+  scope: z.enum(["database", "files", "both"]).optional(),
+  overall: PreflightStatusSchema,
+  checkedAt: z.string(),
+  durationMs: z.number().nonnegative(),
+  checks: z.array(PreflightCheckItemSchema),
+});
+export type PreflightReport = z.infer<typeof PreflightReportSchema>;

@@ -31,3 +31,17 @@ export function useCancelSyncMutation(projectId: number) {
     },
   });
 }
+
+export function useSyncPreflightMutation() {
+  return useMutation({
+    mutationFn: syncApi.runPreflight,
+    onError: (err: unknown) => {
+      toast({
+        title: "Preflight check failed",
+        description:
+          err instanceof Error ? err.message : "Could not run preflight check",
+        variant: "destructive",
+      });
+    },
+  });
+}
