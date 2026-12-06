@@ -7,16 +7,11 @@ import {
   Plus,
   Activity,
   Globe,
-  CheckCircle2,
   RefreshCw,
   AlertTriangle,
-  Zap,
   ArrowUpRight,
   HardDrive,
   ShieldCheck,
-  Check,
-  Clock,
-  Sparkles,
 } from "lucide-react";
 import {
   BarChart,
@@ -33,12 +28,13 @@ import {
 import { api } from "@/lib/api-client";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Badge } from "@/components/ui/badge";
+import { StatusBadge } from "@/components/ui/status-badge";
+import { PageHeader, ErrorState } from "@/components/crud";
 import { useWebSocketEvent } from "@/lib/websocket";
 import { toast } from "@/hooks/use-toast";
 import { showEnhancedErrorToast } from "@/lib/error-explanation";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { ErrorState } from "@/components/crud";
+import { cn } from "@/lib/utils";
 import {
   QuickBackupDialog,
   DashboardEnvironment,
@@ -47,10 +43,10 @@ import { EnvironmentsQuickGrid } from "./dashboard/components/EnvironmentsQuickG
 import { FailedJobsAssistant } from "./dashboard/components/FailedJobsAssistant";
 
 const DASHBOARD_COLORS = {
-  info: "hsl(var(--info))",
-  success: "hsl(var(--success))",
-  warning: "hsl(var(--warning))",
-  destructive: "hsl(var(--destructive))",
+  chartPrimary: "hsl(var(--chart-1))",
+  success: "hsl(var(--chart-3))",
+  warning: "hsl(var(--chart-4))",
+  destructive: "hsl(var(--chart-5))",
   muted: "hsl(var(--muted))",
   mutedForeground: "hsl(var(--muted-foreground))",
   border: "hsl(var(--border))",
@@ -186,7 +182,6 @@ export function DashboardPage() {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const [quickBackupOpen, setQuickBackupOpen] = useState(false);
-  const [activeTab, setActiveTab] = useState<"activity" | "attention">("activity");
 
   const { data: envs, isLoading: envsLoading } = useQuery<
     DashboardEnvironment[]
@@ -209,7 +204,6 @@ export function DashboardPage() {
 
   const {
     data: attentionItems,
-    isLoading: attentionLoading,
     isError: attentionError,
     refetch: refetchAttention,
   } = useQuery<AttentionItem[]>({
@@ -281,8 +275,9 @@ export function DashboardPage() {
     },
   });
 
-  const runningJobs = summary?.runningJobs || [];
-  const failedJobs24h = summary?.failedJobs24h || [];
+  const runningJobs = summary?.runningJobs ?? [];
+  const failedJobs24h = summary?.failedJobs24h ?? [];
+  const attentionList = attentionItems ?? [];
 
   const activityData = [
     { label: "Backups OK", count: summary24h?.backupsSucceeded ?? 0 },
@@ -292,28 +287,32 @@ export function DashboardPage() {
     { label: "Plugin Upd", count: summary24h?.pluginUpdates ?? 0 },
   ];
 
-  const avgUptime = summary?.monitors.avgUptime;
+  const avgUptime = summary?.monitors.avgUptime ?? null;
 
-  const healthData = healthScores
-    ? [
-        {
-          name: "Healthy",
-          value: healthScores.filter((h) => h.score >= 80).length,
-        },
-        {
-          name: "Warning",
-          value: healthScores.filter((h) => h.score >= 50 && h.score < 80).length,
-        },
-        {
-          name: "Critical",
-          value: healthScores.filter((h) => h.score < 50).length,
-        },
-      ]
-    : [];
+  const healthyCount = (healthScores ?? []).filter((h) => h.score >= 80).length;
+  const warningCount = (healthScores ?? []).filter(
+    (h) => h.score >= 50 && h.score < 80,
+  ).length;
+  const criticalCount = (healthScores ?? []).filter((h) => h.score < 50).length;
+  const hasHealthData = Boolean(healthScores && healthScores.length > 0);
+  const avgHealthScore = hasHealthData
+    ? Math.round(
+        healthScores!.reduce((sum, item) => sum + item.score, 0) /
+          healthScores!.length,
+      )
+    : null;
 
-  const hasIssues = failedJobs24h.length > 0 || (attentionItems && attentionItems.length > 0);
+  const healthData = [
+    { name: "Healthy", value: healthyCount },
+    { name: "Warning", value: warningCount },
+    { name: "Critical", value: criticalCount },
+  ];
+  const nonZeroHealthSlices = healthData.some((d) => d.value > 0);
 
-  const activeEnvironmentIds = (summary?.runningJobs || [])
+  const issueCount = failedJobs24h.length + attentionList.length;
+  const hasIssues = issueCount > 0;
+
+  const activeEnvironmentIds = runningJobs
     .map(
       (j) =>
         j.environment?.id ??
@@ -324,62 +323,80 @@ export function DashboardPage() {
     )
     .filter((id): id is number => typeof id === "number");
 
+  const monitorSubtext = summary?.monitors.total
+    ? `${summary.monitors.up}/${summary.monitors.total} monitors up`
+    : "No active monitors configured";
+
+  const uptimeValueColor =
+    avgUptime === null
+      ? "text-muted-foreground"
+      : avgUptime < 99
+        ? "text-warning"
+        : "text-success";
+
   return (
     <div className="space-y-6 max-w-7xl mx-auto pb-10">
-      {/* Top Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 border-b border-border/40 pb-5">
-        <div className="space-y-1">
-          <div className="flex items-center gap-3">
-            <h1 className="text-2xl font-bold tracking-tight text-foreground">
-              Dashboard
-            </h1>
-            {hasIssues ? (
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium border border-rose-500/30 bg-rose-500/10 text-rose-500 dark:text-rose-400">
-                <span className="h-1.5 w-1.5 rounded-full bg-rose-500 animate-pulse" />
-                Action Required
-              </span>
-            ) : (
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium border border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
-                <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
-                All Systems Operational
-              </span>
-            )}
-          </div>
-          <p className="text-xs text-muted-foreground">
-            Real-time fleet overview of servers, WordPress sites, and automated jobs.
-          </p>
-        </div>
+      {/* Header + Single Unified Operational Pulse */}
+      <PageHeader
+        title="Dashboard"
+        description="Real-time fleet overview of servers, WordPress sites, and automated jobs."
+        className="border-b border-border/50 pb-5"
+        badge={
+          isLoading ? (
+            <StatusBadge
+              status="pending"
+              showDot
+              pulse
+              label="Checking fleet…"
+            />
+          ) : (
+            <StatusBadge
+              status={hasIssues ? "failed" : "online"}
+              showDot
+              pulse={hasIssues}
+              label={
+                hasIssues
+                  ? `${issueCount} Attention Needed`
+                  : "All Systems Operational"
+              }
+            />
+          )
+        }
+      >
+        <Button
+          size="sm"
+          variant="outline"
+          className="h-9 gap-1.5 text-xs font-medium"
+          onClick={() => setQuickBackupOpen(true)}
+        >
+          <HardDrive className="h-3.5 w-3.5 text-primary" />
+          Quick Backup
+        </Button>
+        <Button
+          size="sm"
+          className="h-9 gap-1.5 text-xs font-medium shadow-xs"
+          onClick={() => navigate("/projects")}
+        >
+          <Plus className="h-3.5 w-3.5" />
+          New Project
+        </Button>
+      </PageHeader>
 
-        <div className="flex items-center gap-2.5">
-          <Button
-            size="sm"
-            variant="outline"
-            className="h-9 gap-1.5 border-border/60 hover:bg-accent text-foreground shadow-xs text-xs font-medium"
-            onClick={() => setQuickBackupOpen(true)}
-          >
-            <HardDrive className="h-3.5 w-3.5 text-primary" />
-            Quick Backup
-          </Button>
-          <Button
-            size="sm"
-            className="h-9 gap-1.5 bg-primary hover:bg-primary/90 text-primary-foreground shadow-sm text-xs font-medium"
-            onClick={() => navigate("/projects")}
-          >
-            <Plus className="h-3.5 w-3.5" />
-            New Project
-          </Button>
-        </div>
-      </div>
+      {summaryError && (
+        <ErrorState
+          title="Could not load fleet summary"
+          onRetry={() => void refetchSummary()}
+        />
+      )}
 
-      {/* Modern Balanced Stat Cards */}
+      {/* KPI Fleet Strip (4 Restrained Cards) */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
         <ModernStatCard
           label="Active Projects"
           value={summary?.projects.total}
           isLoading={isLoading}
           href="/projects"
-          icon={<FolderKanban className="h-4 w-4 text-blue-500" />}
-          iconBg="bg-blue-500/10 dark:bg-blue-500/15"
+          icon={<FolderKanban className="h-4 w-4 text-primary" />}
           subtext="Production & staging apps"
         />
         <ModernStatCard
@@ -387,55 +404,129 @@ export function DashboardPage() {
           value={summary?.servers.total}
           isLoading={isLoading}
           href="/servers"
-          icon={<Server className="h-4 w-4 text-emerald-500" />}
-          iconBg="bg-emerald-500/10 dark:bg-emerald-500/15"
-          subtext="Connected targets healthy"
-          indicator="online"
+          icon={<Server className="h-4 w-4 text-foreground" />}
+          subtext={
+            (summary?.servers.total ?? 0) > 0
+              ? "SSH targets configured"
+              : "No servers registered"
+          }
+          indicator={(summary?.servers.total ?? 0) > 0 ? "online" : undefined}
         />
         <ModernStatCard
           label="Monitor Uptime"
-          value={
-            avgUptime !== null && avgUptime !== undefined
-              ? `${avgUptime}%`
-              : "100%"
-          }
+          value={avgUptime !== null ? `${avgUptime}%` : "—"}
           isLoading={isLoading}
           href="/monitors"
-          icon={<Activity className="h-4 w-4 text-teal-500" />}
-          iconBg="bg-teal-500/10 dark:bg-teal-500/15"
-          subtext="Average across checks"
-          valueClassName={
-            avgUptime !== null && avgUptime !== undefined && avgUptime < 99
-              ? "text-amber-500"
-              : "text-emerald-500"
-          }
+          icon={<Activity className="h-4 w-4 text-foreground" />}
+          subtext={monitorSubtext}
+          valueClassName={uptimeValueColor}
         />
         <ModernStatCard
           label="Domains Expiring"
           value={summary?.domains.expiringSoon ?? 0}
           isLoading={isLoading}
           href="/domains"
-          icon={<Globe className="h-4 w-4 text-indigo-500" />}
-          iconBg="bg-indigo-500/10 dark:bg-indigo-500/15"
+          icon={<Globe className="h-4 w-4 text-foreground" />}
           subtext={
             summary?.domains.expiringSoon
               ? "Action needed in 30 days"
               : "No renewals needed in 30d"
           }
-          valueClassName={summary?.domains.expiringSoon ? "text-amber-500" : ""}
+          valueClassName={
+            (summary?.domains.expiringSoon ?? 0) > 0 ? "text-warning" : ""
+          }
         />
       </div>
 
-      {/* Calm, Dismissible Action Alert (Only shows if there are failed jobs) */}
-      {failedJobs24h.length > 0 && (
-        <FailedJobsAssistant
-          failedJobs={failedJobs24h}
-          onRetry={(job) => {
-            const endp = getRetryEndpoint(job);
-            if (endp) retryMutation.mutate(endp);
-          }}
-          isRetrying={retryMutation.isPending}
-        />
+      {/* Urgent Triage Band (Conditional: only when failures or attention items exist) */}
+      {(hasIssues || attentionError) && (
+        <section
+          data-testid="urgent-triage-band"
+          aria-label="Urgent Triage"
+          className="space-y-3"
+        >
+          {failedJobs24h.length > 0 && (
+            <FailedJobsAssistant
+              failedJobs={failedJobs24h}
+              onRetry={(job) => {
+                const endp = getRetryEndpoint(job);
+                if (endp) retryMutation.mutate(endp);
+              }}
+              isRetrying={retryMutation.isPending}
+            />
+          )}
+
+          {attentionError ? (
+            <ErrorState
+              title="Priority attention queue unavailable"
+              onRetry={() => void refetchAttention()}
+            />
+          ) : (
+            attentionList.length > 0 && (
+              <Card className="border-warning/30 bg-warning/5 shadow-xs">
+                <CardHeader className="flex flex-row items-center justify-between pb-3 border-b border-warning/15">
+                  <CardTitle className="text-sm font-semibold flex items-center gap-2">
+                    <AlertTriangle className="h-4 w-4 text-warning" />
+                    Priority Attention
+                    <StatusBadge
+                      status="warning"
+                      label={`${attentionList.length} pending`}
+                      className="text-[10px] px-1.5 py-0"
+                    />
+                  </CardTitle>
+                  <Button
+                    asChild
+                    variant="ghost"
+                    size="sm"
+                    className="h-7 text-xs"
+                  >
+                    <Link to="/problems">Work queue</Link>
+                  </Button>
+                </CardHeader>
+                <CardContent className="pt-3 grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                  {attentionList.slice(0, 4).map((item) => (
+                    <div
+                      key={item.id}
+                      className="flex items-start justify-between gap-3 p-3 rounded-lg border border-border/60 bg-card hover:border-border transition-colors text-xs"
+                    >
+                      <div className="space-y-1 min-w-0">
+                        <div className="flex items-center gap-2">
+                          <StatusBadge
+                            status={item.severity}
+                            className="text-[10px] px-1.5 py-0"
+                          />
+                          <p className="font-medium text-foreground truncate">
+                            {item.title}
+                          </p>
+                        </div>
+                        <p className="text-[11px] text-muted-foreground line-clamp-1">
+                          {item.description}
+                        </p>
+                      </div>
+                      <Button
+                        asChild
+                        variant="ghost"
+                        size="sm"
+                        className="h-7 w-7 p-0 shrink-0"
+                        aria-label={`Inspect ${item.title}`}
+                      >
+                        <Link
+                          to={
+                            item.projectId
+                              ? `/projects/${item.projectId}`
+                              : "/problems"
+                          }
+                        >
+                          <ArrowUpRight className="h-3.5 w-3.5" />
+                        </Link>
+                      </Button>
+                    </div>
+                  ))}
+                </CardContent>
+              </Card>
+            )
+          )}
+        </section>
       )}
 
       {/* Managed Environments Direct Access Fleet */}
@@ -445,13 +536,13 @@ export function DashboardPage() {
         activeEnvironmentIds={activeEnvironmentIds}
       />
 
-      {/* Operational Analytics & Activity Grid */}
+      {/* Operational Analytics & Fleet Health */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
         {/* Activity Chart (2 columns) */}
-        <Card className="lg:col-span-2 border-border/60 bg-card/60 shadow-xs">
-          <CardHeader className="flex flex-row items-center justify-between pb-3 border-b border-border/30">
+        <Card className="lg:col-span-2 border-border/70 bg-card shadow-xs">
+          <CardHeader className="flex flex-row items-center justify-between pb-3 border-b border-border/40">
             <div className="space-y-0.5">
-              <CardTitle className="text-sm font-semibold flex items-center gap-2">
+              <CardTitle className="flex items-center gap-2">
                 <Activity className="h-4 w-4 text-primary" />
                 Operational Activity (Last 24 Hours)
               </CardTitle>
@@ -459,14 +550,12 @@ export function DashboardPage() {
                 Distribution of automated and manual jobs across queues
               </p>
             </div>
-            <div className="flex items-center gap-3 text-xs text-muted-foreground">
-              <span className="flex items-center gap-1.5">
-                <span className="h-2 w-2 rounded-full bg-blue-500" />
-                Operations
-              </span>
+            <div className="flex items-center gap-2 text-xs text-muted-foreground">
+              <span className="h-2 w-2 rounded-full bg-primary" />
+              <span>Operations</span>
             </div>
           </CardHeader>
-          <CardContent className="pt-4">
+          <CardContent className="pt-4 space-y-4">
             <div className="h-[220px] w-full">
               {activityLoading ? (
                 <div className="flex h-full items-center justify-center text-xs text-muted-foreground">
@@ -520,7 +609,7 @@ export function DashboardPage() {
                     <Bar
                       dataKey="count"
                       name="Executions"
-                      fill="hsl(var(--primary))"
+                      fill={DASHBOARD_COLORS.chartPrimary}
                       radius={[4, 4, 0, 0]}
                     />
                   </BarChart>
@@ -528,29 +617,44 @@ export function DashboardPage() {
               )}
             </div>
 
-            {/* Quick summary badges */}
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-4 border-t border-border/30 text-center">
-              <div className="rounded-lg bg-muted/40 p-2">
-                <span className="block text-xs text-muted-foreground">Backups OK</span>
-                <span className="text-sm font-semibold text-emerald-500">
+            {/* Summary Metrics Strip */}
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-3 border-t border-border/40 text-center">
+              <div className="rounded-lg bg-muted/40 p-2.5">
+                <span className="block text-[11px] text-muted-foreground">
+                  Backups OK
+                </span>
+                <span className="text-sm font-semibold text-success tabular-nums">
                   {summary24h?.backupsSucceeded ?? 0}
                 </span>
               </div>
-              <div className="rounded-lg bg-muted/40 p-2">
-                <span className="block text-xs text-muted-foreground">Sync Ops</span>
-                <span className="text-sm font-semibold text-blue-500">
+              <div className="rounded-lg bg-muted/40 p-2.5">
+                <span className="block text-[11px] text-muted-foreground">
+                  Sync Ops
+                </span>
+                <span className="text-sm font-semibold text-info tabular-nums">
                   {summary24h?.syncOperations ?? 0}
                 </span>
               </div>
-              <div className="rounded-lg bg-muted/40 p-2">
-                <span className="block text-xs text-muted-foreground">Plugin Updates</span>
-                <span className="text-sm font-semibold text-purple-500">
+              <div className="rounded-lg bg-muted/40 p-2.5">
+                <span className="block text-[11px] text-muted-foreground">
+                  Plugin Updates
+                </span>
+                <span className="text-sm font-semibold text-primary tabular-nums">
                   {summary24h?.pluginUpdates ?? 0}
                 </span>
               </div>
-              <div className="rounded-lg bg-muted/40 p-2">
-                <span className="block text-xs text-muted-foreground">Down Incidents</span>
-                <span className="text-sm font-semibold text-foreground">
+              <div className="rounded-lg bg-muted/40 p-2.5">
+                <span className="block text-[11px] text-muted-foreground">
+                  Down Incidents
+                </span>
+                <span
+                  className={cn(
+                    "text-sm font-semibold tabular-nums",
+                    (summary24h?.monitorDownEvents ?? 0) > 0
+                      ? "text-destructive"
+                      : "text-foreground",
+                  )}
+                >
                   {summary24h?.monitorDownEvents ?? 0}
                 </span>
               </div>
@@ -558,16 +662,16 @@ export function DashboardPage() {
           </CardContent>
         </Card>
 
-        {/* Environment Health & Fleet Status (1 column) */}
-        <Card className="border-border/60 bg-card/60 shadow-xs flex flex-col justify-between">
-          <CardHeader className="pb-3 border-b border-border/30">
-            <CardTitle className="text-sm font-semibold flex items-center justify-between">
+        {/* Fleet Health Score (1 column, 3 tiers, truthful zero-safe fallback) */}
+        <Card className="border-border/70 bg-card shadow-xs flex flex-col justify-between">
+          <CardHeader className="pb-3 border-b border-border/40">
+            <CardTitle className="flex items-center justify-between">
               <span className="flex items-center gap-2">
-                <ShieldCheck className="h-4 w-4 text-emerald-500" />
+                <ShieldCheck className="h-4 w-4 text-success" />
                 Fleet Health Score
               </span>
-              <span className="text-xs font-normal text-muted-foreground">
-                {healthScores?.length || envs?.length || 0} sites
+              <span className="text-xs font-normal text-muted-foreground tabular-nums">
+                {healthScores?.length ?? 0} scored
               </span>
             </CardTitle>
           </CardHeader>
@@ -581,64 +685,75 @@ export function DashboardPage() {
               />
             ) : (
               <div className="space-y-4">
-                <div className="relative flex justify-center py-2">
+                <div className="relative flex justify-center py-1">
                   <div className="h-[140px] w-[140px]">
                     <ResponsiveContainer width="100%" height="100%">
                       <PieChart>
                         <Pie
                           data={
-                            healthData.length > 0
+                            nonZeroHealthSlices
                               ? healthData
-                              : [{ name: "Healthy", value: 1 }]
+                              : [{ name: "Unscored", value: 1 }]
                           }
                           cx="50%"
                           cy="50%"
                           innerRadius={46}
                           outerRadius={62}
-                          paddingAngle={4}
+                          paddingAngle={nonZeroHealthSlices ? 3 : 0}
                           dataKey="value"
                         >
-                          {healthData.length > 0 ? (
-                            healthData.map((_, index) => (
+                          {nonZeroHealthSlices ? (
+                            healthData.map((slice, index) => (
                               <Cell
-                                key={`cell-${index}`}
-                                fill={HEALTH_COLORS[index % HEALTH_COLORS.length]}
+                                key={slice.name}
+                                fill={
+                                  HEALTH_COLORS[index % HEALTH_COLORS.length]
+                                }
                               />
                             ))
                           ) : (
-                            <Cell fill="hsl(var(--success))" />
+                            <Cell fill={DASHBOARD_COLORS.muted} />
                           )}
                         </Pie>
                       </PieChart>
                     </ResponsiveContainer>
                     <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
-                      <span className="text-xl font-bold text-foreground">
-                        {healthScores?.length || envs?.length || 0}
+                      <span className="text-xl font-bold text-foreground tabular-nums">
+                        {avgHealthScore !== null ? avgHealthScore : "—"}
                       </span>
                       <span className="text-[10px] text-muted-foreground uppercase font-medium">
-                        Sites
+                        Avg Score
                       </span>
                     </div>
                   </div>
                 </div>
 
-                <div className="space-y-2 text-xs">
-                  <div className="flex items-center justify-between p-2 rounded-lg bg-muted/30">
+                <div className="space-y-1.5 text-xs">
+                  <div className="flex items-center justify-between p-2 rounded-lg bg-muted/40">
                     <span className="flex items-center gap-2">
-                      <span className="h-2 w-2 rounded-full bg-emerald-500" />
-                      <span>Fully Healthy (Score 80+)</span>
+                      <span className="h-2 w-2 rounded-full bg-success" />
+                      <span>Healthy (80+)</span>
                     </span>
-                    <span className="font-semibold text-foreground">
-                      {healthData.find((d) => d.name === "Healthy")?.value || envs?.length || 0}
+                    <span className="font-semibold text-foreground tabular-nums">
+                      {healthyCount}
                     </span>
                   </div>
-                  <div className="flex items-center justify-between p-2 rounded-lg bg-muted/30">
+                  <div className="flex items-center justify-between p-2 rounded-lg bg-muted/40">
                     <span className="flex items-center gap-2">
-                      <span className="h-2 w-2 rounded-full bg-amber-500" />
-                      <span>Needs Review</span>
+                      <span className="h-2 w-2 rounded-full bg-warning" />
+                      <span>Warning (50–79)</span>
                     </span>
-                    <span className="font-semibold text-foreground">
-                      {healthData.find((d) => d.name === "Warning")?.value || 0}
+                    <span className="font-semibold text-foreground tabular-nums">
+                      {warningCount}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between p-2 rounded-lg bg-muted/40">
+                    <span className="flex items-center gap-2">
+                      <span className="h-2 w-2 rounded-full bg-destructive" />
+                      <span>Critical (&lt;50)</span>
+                    </span>
+                    <span className="font-semibold text-foreground tabular-nums">
+                      {criticalCount}
                     </span>
                   </div>
                 </div>
@@ -648,90 +763,52 @@ export function DashboardPage() {
         </Card>
       </div>
 
-      {/* Bottom Section: Priority Attention & Recent Operations */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-        {/* Priority Attention */}
-        <Card className="border-border/60 bg-card/60 shadow-xs">
-          <CardHeader className="flex flex-row items-center justify-between pb-3 border-b border-border/30">
-            <CardTitle className="text-sm font-semibold flex items-center gap-2">
-              <AlertTriangle className="h-4 w-4 text-amber-500" />
-              Priority Attention
-            </CardTitle>
-            <Button asChild variant="ghost" size="sm" className="h-7 text-xs">
-              <Link to="/problems">Work queue</Link>
-            </Button>
-          </CardHeader>
-          <CardContent className="pt-3 space-y-2.5">
-            {attentionLoading ? (
-              <p className="text-xs text-muted-foreground text-center py-6">
-                Scanning attention queue…
-              </p>
-            ) : attentionItems && attentionItems.length > 0 ? (
-              attentionItems.slice(0, 4).map((item) => (
-                <div
-                  key={item.id}
-                  className="flex items-start justify-between gap-3 p-3 rounded-lg border border-border/40 bg-card/40 hover:bg-card transition-colors text-xs"
-                >
-                  <div className="space-y-0.5 min-w-0">
-                    <p className="font-medium text-foreground truncate">{item.title}</p>
-                    <p className="text-[11px] text-muted-foreground line-clamp-1">
-                      {item.description}
-                    </p>
-                  </div>
-                  <Link to={item.projectId ? `/projects/${item.projectId}` : "#"}>
-                    <Button variant="ghost" size="sm" className="h-7 w-7 p-0 shrink-0">
-                      <ArrowUpRight className="h-3.5 w-3.5" />
-                    </Button>
-                  </Link>
-                </div>
-              ))
-            ) : (
-              <div className="text-center py-8 text-muted-foreground">
-                <CheckCircle2 className="h-7 w-7 mx-auto mb-2 text-emerald-500/60" />
-                <p className="text-xs">No pending attention items across projects.</p>
-              </div>
-            )}
-          </CardContent>
-        </Card>
+      {/* Live Operations Stream */}
+      <Card className="border-border/70 bg-card shadow-xs">
+        <CardHeader className="flex flex-row items-center justify-between pb-3 border-b border-border/40">
+          <CardTitle className="flex items-center gap-2">
+            <RefreshCw
+              className={cn(
+                "h-4 w-4 text-primary",
+                runningJobs.length > 0 && "animate-spin",
+              )}
+            />
+            Recent Operations Stream
+          </CardTitle>
+          <Button asChild variant="ghost" size="sm" className="h-7 text-xs">
+            <Link to="/activity">Full log</Link>
+          </Button>
+        </CardHeader>
+        <CardContent className="pt-2 px-0">
+          {(summary?.recentJobs || []).length === 0 ? (
+            <div className="text-center py-8 text-muted-foreground text-xs">
+              No recent operations recorded.
+            </div>
+          ) : (
+            <div className="divide-y divide-border/40">
+              {(summary?.recentJobs || []).slice(0, 6).map((job) => {
+                const cancelUrl = getCancelEndpoint(job);
+                const isLive =
+                  job.status === "active" || job.status === "queued";
 
-        {/* Live Operations Stream */}
-        <Card className="border-border/60 bg-card/60 shadow-xs">
-          <CardHeader className="flex flex-row items-center justify-between pb-3 border-b border-border/30">
-            <CardTitle className="text-sm font-semibold flex items-center gap-2">
-              <RefreshCw className={`h-4 w-4 text-primary ${runningJobs.length > 0 ? "animate-spin" : ""}`} />
-              Recent Operations Stream
-            </CardTitle>
-            <Button asChild variant="ghost" size="sm" className="h-7 text-xs">
-              <Link to="/activity">Full log</Link>
-            </Button>
-          </CardHeader>
-          <CardContent className="pt-2 px-0">
-            {(summary?.recentJobs || []).length === 0 ? (
-              <div className="text-center py-8 text-muted-foreground text-xs">
-                No recent operations recorded.
-              </div>
-            ) : (
-              <div className="divide-y divide-border/30">
-                {(summary?.recentJobs || []).slice(0, 4).map((job) => (
+                return (
                   <div
                     key={job.id}
-                    className="flex items-center justify-between px-5 py-2.5 hover:bg-muted/30 transition-colors text-xs"
+                    className="flex items-center justify-between gap-4 px-5 py-3 hover:bg-muted/30 transition-colors text-xs"
                   >
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <span
-                        className={`h-2 w-2 rounded-full shrink-0 ${
-                          job.status === "completed"
-                            ? "bg-emerald-500"
-                            : job.status === "failed"
-                              ? "bg-rose-500"
-                              : "bg-blue-500 animate-pulse"
-                        }`}
-                      />
+                    <div className="flex items-center gap-3 min-w-0">
                       <div className="min-w-0">
-                        <p className="font-medium text-foreground truncate capitalize">
-                          {job.job_type?.replace(":", " ") || job.queue_name}
-                        </p>
-                        <p className="text-[10px] text-muted-foreground">
+                        <div className="flex items-center gap-2">
+                          <p className="font-medium text-foreground truncate capitalize">
+                            {job.job_type?.replace(":", " ") || job.queue_name}
+                          </p>
+                          {job.environment?.project?.name && (
+                            <span className="text-[11px] text-muted-foreground truncate">
+                              · {job.environment.project.name}
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-[11px] text-muted-foreground tabular-nums">
                           {new Date(job.created_at).toLocaleTimeString([], {
                             hour: "2-digit",
                             minute: "2-digit",
@@ -739,35 +816,50 @@ export function DashboardPage() {
                         </p>
                       </div>
                     </div>
-                    <div className="flex items-center gap-2">
-                      {(() => {
-                        const cancelUrl = getCancelEndpoint(job);
-                        return cancelUrl ? (
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            className="h-6 px-2 text-[10px] text-rose-600 hover:text-rose-700 hover:bg-rose-500/10"
-                            disabled={cancelMutation.isPending}
-                            onClick={() => cancelMutation.mutate(cancelUrl)}
-                          >
-                            Cancel
-                          </Button>
-                        ) : null;
-                      })()}
-                      <Badge
-                        variant="outline"
-                        className="text-[10px] font-medium uppercase px-1.5 py-0"
-                      >
-                        {job.status}
-                      </Badge>
+
+                    <div className="flex items-center gap-3 shrink-0">
+                      {job.status === "active" && (
+                        <div className="hidden sm:flex items-center gap-2">
+                          <div className="w-20 h-1.5 rounded-full bg-muted overflow-hidden">
+                            <div
+                              className="h-full bg-info transition-all duration-300"
+                              style={{
+                                width: `${Math.min(100, Math.max(0, job.progress ?? 0))}%`,
+                              }}
+                            />
+                          </div>
+                          <span className="text-[11px] text-muted-foreground tabular-nums w-8 text-right">
+                            {job.progress ?? 0}%
+                          </span>
+                        </div>
+                      )}
+
+                      {cancelUrl && (
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          className="h-6 px-2 text-[11px] text-destructive hover:text-destructive hover:bg-destructive/10"
+                          disabled={cancelMutation.isPending}
+                          onClick={() => cancelMutation.mutate(cancelUrl)}
+                        >
+                          Cancel
+                        </Button>
+                      )}
+
+                      <StatusBadge
+                        status={job.status}
+                        showDot
+                        pulse={isLive}
+                        className="text-[10px] px-2 py-0.5"
+                      />
                     </div>
                   </div>
-                ))}
-              </div>
-            )}
-          </CardContent>
-        </Card>
-      </div>
+                );
+              })}
+            </div>
+          )}
+        </CardContent>
+      </Card>
 
       <QuickBackupDialog
         open={quickBackupOpen}
@@ -785,7 +877,6 @@ function ModernStatCard({
   value,
   href,
   icon,
-  iconBg,
   subtext,
   indicator,
   valueClassName = "",
@@ -795,18 +886,15 @@ function ModernStatCard({
   value?: number | string;
   href?: string;
   icon: React.ReactNode;
-  iconBg: string;
   subtext?: string;
   indicator?: "online" | "warning";
   valueClassName?: string;
   isLoading?: boolean;
 }) {
   const content = (
-    <div className="group relative overflow-hidden rounded-xl border border-border/60 bg-card/70 p-4 transition-all duration-200 hover:border-primary/40 hover:bg-card hover:shadow-md">
+    <div className="group relative overflow-hidden rounded-xl border border-border/70 bg-card p-4 transition-all duration-150 hover:border-primary/40 hover:shadow-sm">
       <div className="flex items-center justify-between">
-        <div
-          className={`flex h-8 w-8 items-center justify-center rounded-lg ${iconBg} transition-transform group-hover:scale-105`}
-        >
+        <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-muted/70 text-foreground transition-colors group-hover:bg-primary/10 group-hover:text-primary">
           {icon}
         </div>
         <ArrowUpRight className="h-3.5 w-3.5 text-muted-foreground/40 opacity-0 group-hover:opacity-100 group-hover:text-primary transition-all duration-150 transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
@@ -814,15 +902,18 @@ function ModernStatCard({
 
       <div className="mt-3">
         <div className="flex items-baseline gap-2">
-          <p
-            className={`text-2xl font-bold tracking-tight text-foreground tabular-nums ${valueClassName}`}
+          <div
+            className={cn(
+              "text-2xl font-bold tracking-tight text-foreground tabular-nums",
+              valueClassName,
+            )}
           >
             {isLoading ? <Skeleton className="h-7 w-12" /> : (value ?? "—")}
-          </p>
+          </div>
           {indicator === "online" && (
-            <span className="flex h-2 w-2 relative">
-              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
-              <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500" />
+            <span className="flex h-2 w-2 relative" aria-hidden="true">
+              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-success opacity-75" />
+              <span className="relative inline-flex rounded-full h-2 w-2 bg-success" />
             </span>
           )}
         </div>
@@ -832,7 +923,7 @@ function ModernStatCard({
       </div>
 
       {subtext && (
-        <div className="mt-2.5 pt-2 border-t border-border/30 text-[11px] text-muted-foreground/75 truncate font-medium">
+        <div className="mt-2.5 pt-2 border-t border-border/40 text-[11px] text-muted-foreground truncate font-medium">
           {subtext}
         </div>
       )}

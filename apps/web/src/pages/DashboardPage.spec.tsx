@@ -1,0 +1,263 @@
+import type { ReactElement, ReactNode } from "react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { MemoryRouter } from "react-router-dom";
+import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { renderWithProviders } from "@/test/render-with-providers";
+import { DashboardPage } from "./DashboardPage";
+import { EnvironmentsQuickGrid } from "./dashboard/components/EnvironmentsQuickGrid";
+import {
+  QuickBackupDialog,
+  type DashboardEnvironment,
+} from "./dashboard/components/QuickBackupDialog";
+
+const apiMocks = vi.hoisted(() => ({
+  get: vi.fn(),
+  post: vi.fn(),
+}));
+
+vi.mock("@/lib/api-client", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/api-client")>();
+  return {
+    ...actual,
+    api: apiMocks,
+  };
+});
+vi.mock("@/lib/websocket", () => ({
+  useWebSocketEvent: () => undefined,
+}));
+
+vi.mock("recharts", () => ({
+  ResponsiveContainer: ({ children }: { children: ReactNode }) => (
+    <div data-testid="recharts-container">{children}</div>
+  ),
+  BarChart: ({ children }: { children: ReactNode }) => <div>{children}</div>,
+  Bar: () => null,
+  XAxis: () => null,
+  YAxis: () => null,
+  CartesianGrid: () => null,
+  Tooltip: () => null,
+  PieChart: ({ children }: { children: ReactNode }) => <div>{children}</div>,
+  Pie: ({ children }: { children: ReactNode }) => <div>{children}</div>,
+  Cell: () => null,
+}));
+
+function makeEnvironments(count: number): DashboardEnvironment[] {
+  return Array.from({ length: count }, (_, idx) => ({
+    id: idx + 1,
+    type: idx % 2 === 0 ? "production" : "staging",
+    url: `https://site-${idx + 1}.example.com`,
+    google_drive_folder_id: idx === 1 ? null : `drive-folder-${idx + 1}`,
+    project: { id: idx + 100, name: `Project ${idx + 1}` },
+    server: { name: `srv-${(idx % 3) + 1}` },
+  }));
+}
+
+describe("DashboardPage & widgets", () => {
+  beforeEach(() => {
+    apiMocks.get.mockReset();
+    apiMocks.post.mockReset();
+    localStorage.clear();
+  });
+
+  it("renders truthful null uptime (—) and zero health counts instead of fake 100% / env fallback", async () => {
+    const envs = makeEnvironments(2);
+    apiMocks.get.mockImplementation(async (path: string) => {
+      if (path === "/environments") return envs;
+      if (path === "/dashboard/summary") {
+        return {
+          projects: { total: 2 },
+          servers: { total: 1 },
+          clients: { total: 1 },
+          monitors: { total: 0, up: 0, down: 0, avgUptime: null },
+          domains: { expiringSoon: 0 },
+          recentJobs: [],
+          runningJobs: [],
+          failedJobs24h: [],
+        };
+      }
+      if (path === "/dashboard/attention") return [];
+      if (path === "/dashboard/health-scores") return [];
+      if (path === "/dashboard/summary-24h") {
+        return {
+          backupsSucceeded: 0,
+          backupsFailed: 0,
+          monitorDownEvents: 0,
+          monitorDownMinutesTotal: 0,
+          syncOperations: 0,
+          pluginUpdates: 0,
+        };
+      }
+      throw new Error(`Unexpected GET ${path}`);
+    });
+
+    renderWithProviders(<DashboardPage />);
+
+    expect(await screen.findByText("All Systems Operational")).toBeVisible();
+    expect(await screen.findByText("No active monitors configured")).toBeVisible();
+    expect(screen.queryByText("100%")).not.toBeInTheDocument();
+
+    const uptimeCard = screen.getByText("Monitor Uptime").closest("a");
+    expect(uptimeCard).toHaveTextContent("—");
+
+    const healthyRow = screen.getByText(/Healthy \(80\+\)/i).closest("div");
+    expect(healthyRow).toHaveTextContent("0");
+    expect(screen.getByText(/Critical \(<50\)/i)).toBeVisible();
+  });
+
+  it("surfaces unified urgent triage band above fleet when failed jobs or attention items exist", async () => {
+    const envs = makeEnvironments(1);
+    apiMocks.get.mockImplementation(async (path: string) => {
+      if (path === "/environments") return envs;
+      if (path === "/dashboard/summary") {
+        return {
+          projects: { total: 1 },
+          servers: { total: 1 },
+          clients: { total: 1 },
+          monitors: { total: 1, up: 1, down: 0, avgUptime: 99.9 },
+          domains: { expiringSoon: 1 },
+          recentJobs: [],
+          runningJobs: [],
+          failedJobs24h: [
+            {
+              id: 77,
+              queue_name: "backups",
+              job_type: "backup:create",
+              status: "failed",
+              progress: 0,
+              last_error: "SSH timeout",
+              payload: { environmentId: 1 },
+              created_at: new Date().toISOString(),
+              environment: { id: 1, url: "https://site-1.example.com", project: { id: 100, name: "Project 1" } },
+            },
+          ],
+        };
+      }
+      if (path === "/dashboard/attention") {
+        return [
+          {
+            id: "att-1",
+            severity: "critical",
+            type: "domain_expiry",
+            title: "SSL expires in 3 days",
+            description: "site-1.example.com certificate needs renewal",
+            projectId: 100,
+            action: "review",
+            actionPayload: {},
+          },
+        ];
+      }
+      if (path === "/dashboard/health-scores") {
+        return [
+          {
+            environmentId: 1,
+            projectId: 100,
+            projectName: "Project 1",
+            envType: "production",
+            url: "https://site-1.example.com",
+            score: 42,
+            breakdown: {
+              backupRecency: 10,
+              uptimePct: 10,
+              domainExpiry: 5,
+              pluginScanFreshness: 10,
+              jobFailureRate: 7,
+            },
+          },
+        ];
+      }
+      if (path === "/dashboard/summary-24h") {
+        return {
+          backupsSucceeded: 1,
+          backupsFailed: 1,
+          monitorDownEvents: 0,
+          monitorDownMinutesTotal: 0,
+          syncOperations: 0,
+          pluginUpdates: 0,
+        };
+      }
+      throw new Error(`Unexpected GET ${path}`);
+    });
+
+    renderWithProviders(<DashboardPage />);
+
+    const triage = await screen.findByTestId("urgent-triage-band");
+    expect(within(triage).getByText("SSH timeout")).toBeVisible();
+    expect(within(triage).getByText("SSL expires in 3 days")).toBeVisible();
+  });
+
+  it("filters EnvironmentsQuickGrid by search, type, and missing Drive, and caps initial display", async () => {
+    const user = userEvent.setup();
+    const envs = makeEnvironments(10);
+
+    renderWithProviders(
+      <EnvironmentsQuickGrid environments={envs} activeEnvironmentIds={[1]} />,
+    );
+
+    // Initially capped at 8 cards with Show all toggle
+    expect(screen.getByRole("button", { name: /show all \(10\)/i })).toBeVisible();
+    expect(screen.queryByText("Project 10")).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /show all \(10\)/i }));
+    expect(screen.getByText("Project 10")).toBeVisible();
+
+    // Filter to missing Drive attention
+    await user.click(screen.getByRole("button", { name: /needs drive/i }));
+    expect(screen.getByText("Project 2")).toBeVisible();
+    expect(screen.queryByText("Project 1")).not.toBeInTheDocument();
+
+    // Search with zero matches preserves filter bar and offers Clear filters
+    const search = screen.getByPlaceholderText(/filter environments/i);
+    await user.type(search, "nonexistent-site");
+    expect(screen.getByText(/no environments match/i)).toBeVisible();
+    await user.click(screen.getByRole("button", { name: /clear filters/i }));
+    expect(screen.getByText("Project 1")).toBeVisible();
+  });
+
+  it("syncs QuickBackupDialog selectedEnvId when initialEnvId changes across opens", async () => {
+    const envs = makeEnvironments(2);
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    const wrap = (ui: ReactElement) => (
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter>{ui}</MemoryRouter>
+      </QueryClientProvider>
+    );
+
+    const { rerender } = render(
+      wrap(
+        <QuickBackupDialog
+          open={true}
+          onOpenChange={vi.fn()}
+          environments={envs}
+          initialEnvId={1}
+        />,
+      ),
+    );
+
+    await waitFor(() => {
+      expect(screen.getByRole("combobox", { name: /target environment/i })).toHaveTextContent(
+        "Project 1",
+      );
+    });
+
+    rerender(
+      wrap(
+        <QuickBackupDialog
+          open={true}
+          onOpenChange={vi.fn()}
+          environments={envs}
+          initialEnvId={2}
+        />,
+      ),
+    );
+
+    await waitFor(() => {
+      expect(screen.getByRole("combobox", { name: /target environment/i })).toHaveTextContent(
+        "Project 2",
+      );
+    });
+  });
+});

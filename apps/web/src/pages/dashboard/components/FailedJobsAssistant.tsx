@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
+import { StatusBadge } from "@/components/ui/status-badge";
 import {
   AlertCircle,
   RotateCcw,
@@ -84,21 +84,20 @@ export function FailedJobsAssistant({
   };
 
   return (
-    <div className="relative overflow-hidden rounded-xl border border-rose-500/20 bg-rose-500/5 dark:bg-rose-950/20 p-4 transition-all duration-200">
-      <div className="flex items-center justify-between gap-4 pb-3 border-b border-rose-500/10">
+    <div className="relative overflow-hidden rounded-xl border border-destructive/25 bg-destructive/5 p-4 transition-all duration-200">
+      <div className="flex items-center justify-between gap-4 pb-3 border-b border-destructive/15">
         <div className="flex items-center gap-2.5">
-          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-rose-500/10 text-rose-500 dark:text-rose-400">
+          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-destructive/10 text-destructive">
             <AlertCircle className="h-4 w-4" />
           </div>
           <div>
             <h3 className="text-sm font-semibold text-foreground flex items-center gap-2">
               Action Required
-              <Badge
-                variant="outline"
-                className="text-[10px] px-1.5 py-0 border-rose-500/30 text-rose-600 dark:text-rose-400 bg-rose-500/10"
-              >
-                {activeJobs.length} {activeJobs.length === 1 ? "issue" : "issues"}
-              </Badge>
+              <StatusBadge
+                status="failed"
+                label={`${activeJobs.length} ${activeJobs.length === 1 ? "issue" : "issues"}`}
+                className="text-[10px] px-1.5 py-0"
+              />
             </h3>
             <p className="text-xs text-muted-foreground">
               Review and retry failed background operations
@@ -157,7 +156,7 @@ export function FailedJobsAssistant({
                         </strong>
                       </span>
                     )}
-                    <span className="text-muted-foreground/60 flex items-center gap-1 text-[11px]">
+                    <span className="text-muted-foreground/75 flex items-center gap-1 text-[11px] tabular-nums">
                       <Clock className="h-3 w-3" />
                       {new Date(job.created_at).toLocaleTimeString([], {
                         hour: "2-digit",
@@ -202,6 +201,7 @@ export function FailedJobsAssistant({
                       setExpandedLogId(isLogExpanded ? null : job.id)
                     }
                     title="View Raw Command"
+                    aria-label="View Raw Command"
                   >
                     <Terminal className="h-3.5 w-3.5" />
                   </Button>
@@ -211,6 +211,7 @@ export function FailedJobsAssistant({
                     className="h-7 w-7 p-0 text-muted-foreground hover:text-foreground"
                     onClick={() => handleDismiss(job.id)}
                     title="Dismiss"
+                    aria-label="Dismiss"
                   >
                     <X className="h-3.5 w-3.5" />
                   </Button>

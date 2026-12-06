@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   Dialog,
@@ -62,6 +62,12 @@ export function QuickBackupDialog({
     initialEnvId ?? (environments[0]?.id ?? null),
   );
   const [backupType, setBackupType] = useState<string>("full");
+
+  useEffect(() => {
+    if (open) {
+      setSelectedEnvId(initialEnvId ?? (environments[0]?.id ?? null));
+    }
+  }, [open, initialEnvId, environments]);
 
   // Keep selected env synced if initialEnvId changes
   const activeEnv =
@@ -167,12 +173,12 @@ export function QuickBackupDialog({
           {activeEnv && (
             <div className="pt-1">
               {missingFolder ? (
-                <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-amber-900 dark:text-amber-200 text-xs space-y-1.5">
-                  <div className="flex items-center gap-1.5 font-semibold">
-                    <AlertTriangle className="h-4 w-4 text-amber-500 shrink-0" />
+                <div className="rounded-lg border border-warning/30 bg-warning/10 p-3 text-foreground text-xs space-y-1.5">
+                  <div className="flex items-center gap-1.5 font-semibold text-warning">
+                    <AlertTriangle className="h-4 w-4 shrink-0" />
                     <span>Google Drive storage not configured</span>
                   </div>
-                  <p className="opacity-90 leading-relaxed">
+                  <p className="text-muted-foreground leading-relaxed">
                     This environment does not have a Google Drive folder ID
                     configured. Backups require an off-site destination.
                   </p>
@@ -180,7 +186,7 @@ export function QuickBackupDialog({
                     asChild
                     variant="link"
                     size="sm"
-                    className="h-auto p-0 text-xs text-amber-600 dark:text-amber-400 font-medium inline-flex items-center gap-1"
+                    className="h-auto p-0 text-xs text-warning font-medium inline-flex items-center gap-1"
                   >
                     <Link
                       to={`/projects/${activeEnv.project.id}?tab=environments`}
@@ -191,11 +197,11 @@ export function QuickBackupDialog({
                   </Button>
                 </div>
               ) : (
-                <div className="flex items-center gap-1.5 text-xs text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 px-2.5 py-1.5 rounded border border-emerald-500/20">
+                <div className="flex items-center gap-1.5 text-xs text-success bg-success/10 px-2.5 py-1.5 rounded-lg border border-success/25">
                   <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
                   <span>
                     Off-site destination folder verified:{" "}
-                    <code className="font-mono text-[11px] opacity-80">
+                    <code className="font-mono text-[11px] opacity-90">
                       {activeEnv.google_drive_folder_id}
                     </code>
                   </span>
