@@ -535,6 +535,14 @@ export class BackupProcessor extends WorkerHost {
         }
 
         if (result.code !== 0) {
+          if (/Missing or empty credential/i.test(result.stderr)) {
+            throw new UnrecoverableError(
+              `Backup type "${type}" requires WordPress database credentials, ` +
+                `but none were found on disk (.env, wp-config.php, config/application.php) or in Forge DB credentials. ` +
+                `Use a "files_only" backup for non-database sites, or configure database credentials before retrying. ` +
+                `(${result.stderr.trim()})`,
+            );
+          }
           throw new Error(
             `backup.php failed (exit ${result.code}): ${result.stderr}`,
           );

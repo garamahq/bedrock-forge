@@ -1145,7 +1145,10 @@ if ($type === 'full' || $type === 'db_only' || $isIncremental) {
 
     foreach (['DB_NAME', 'DB_USER', 'DB_PASSWORD', 'DB_HOST'] as $required) {
         if (empty($creds[$required])) {
-            fwrite(STDERR, "ERROR: Missing or empty credential '{$required}'. Checked .env, wp-config.php, and config/application.php under {$resolvedDocroot}\n");
+            fwrite(
+                STDERR,
+                "ERROR: Missing or empty credential '{$required}'. Checked .env, wp-config.php, and config/application.php under {$resolvedDocroot} and stored Forge DB credentials. Use backup type 'files_only' for non-database sites or configure WordPress database credentials before retrying.\n"
+            );
             exit(1);
         }
     }

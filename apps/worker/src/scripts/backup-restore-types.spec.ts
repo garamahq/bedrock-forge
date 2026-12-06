@@ -282,4 +282,20 @@ suite("backup.php restore types with real PHP and tar", () => {
       "web/app/cache/opcache.bin",
     ]);
   });
+
+  it("emits actionable guidance mentioning files_only when full/incremental backup has no WP DB credentials (#142)", () => {
+    const bareSite = join(root, "bare-site");
+    mkdirSync(bareSite);
+    writeFileSync(join(bareSite, "index.html"), "<h1>Static</h1>");
+
+    const res = spawnSync(
+      "php",
+      [script, "--docroot=" + bareSite, "--type=full", "--output=" + archive],
+      { encoding: "utf8" },
+    );
+
+    expect(res.status).toBe(1);
+    expect(res.stderr).toContain("Missing or empty credential 'DB_NAME'");
+    expect(res.stderr).toContain("files_only");
+  });
 });
