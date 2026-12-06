@@ -100,7 +100,7 @@ function NavItem({
       to={to}
       onClick={onNavigate}
       className={cn(
-        "flex items-center text-sm font-medium transition-all relative group w-full",
+        "flex items-center text-sm font-medium transition-colors relative group w-full",
         collapsed
           ? "justify-center px-0 py-2.5 rounded-lg mx-auto w-10 h-10"
           : "rounded-lg gap-3 px-3 py-2",
@@ -109,6 +109,12 @@ function NavItem({
           : "text-muted-foreground hover:bg-accent/70 hover:text-foreground",
       )}
     >
+      {isActive && !collapsed && (
+        <span
+          aria-hidden="true"
+          className="absolute left-0 top-1.5 bottom-1.5 w-0.5 rounded-r-full bg-primary"
+        />
+      )}
       <Icon
         className={cn(
           "h-4 w-4 shrink-0 transition-transform duration-150 group-hover:scale-105",
@@ -116,9 +122,6 @@ function NavItem({
         )}
       />
       {!collapsed && <span className="truncate">{label}</span>}
-      {isActive && !collapsed && (
-        <span className="ml-auto w-1.5 h-1.5 rounded-full bg-primary" />
-      )}
     </NavLink>
   );
 
@@ -298,7 +301,7 @@ export function SidebarInner({
                 {user?.name || user?.email}
               </p>
               {role && (
-                <p className="text-xs text-muted-foreground capitalize">
+                <p className="text-[11px] text-muted-foreground capitalize">
                   {role}
                 </p>
               )}
