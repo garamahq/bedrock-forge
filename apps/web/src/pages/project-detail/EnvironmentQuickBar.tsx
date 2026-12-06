@@ -147,12 +147,12 @@ export function EnvironmentQuickBar({
 
   return (
     <TooltipProvider delayDuration={200}>
-      <div className="w-full rounded-xl border border-border/60 bg-card/80 backdrop-blur-md p-3.5 sm:p-4 shadow-xs space-y-3">
+      <div className="w-full rounded-xl border border-border/75 bg-card p-3.5 sm:p-4 shadow-2xs space-y-3">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 flex-wrap">
           {/* Left: Environment Switcher + Info */}
           <div className="flex items-center gap-2 flex-wrap w-full sm:w-auto">
-            <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground/80 shrink-0 hidden md:inline">
-              Active Environment:
+            <span className="text-xs font-medium text-muted-foreground shrink-0 hidden md:inline">
+              Active environment
             </span>
             <Select
               value={String(currentEnv.id)}
@@ -259,7 +259,7 @@ export function EnvironmentQuickBar({
                   {flushCacheMutation.isPending ? (
                     <Loader2 className="h-3.5 w-3.5 animate-spin text-primary" />
                   ) : (
-                    <Zap className="h-3.5 w-3.5 text-amber-400 fill-amber-400/20" />
+                    <Zap className="h-3.5 w-3.5 text-warning" />
                   )}
                   <span>Flush<span className="hidden xs:inline"> Cache</span></span>
                 </Button>
@@ -276,7 +276,9 @@ export function EnvironmentQuickBar({
                   variant={isMaintActive ? "default" : "outline"}
                   size="sm"
                   className={`h-8 text-xs gap-1.5 px-2.5 sm:px-3 transition-all shadow-xs ${
-                    isMaintActive ? "bg-amber-600 hover:bg-amber-700 text-white border-transparent" : "border-border/60 hover:border-border hover:bg-accent/60"
+                    isMaintActive
+                      ? "bg-warning hover:bg-warning/90 text-warning-foreground border-transparent"
+                      : "border-border/60 hover:border-border hover:bg-accent/60"
                   }`}
                   onClick={() => toggleMaintMutation.mutate(!isMaintActive)}
                   disabled={toggleMaintMutation.isPending || isMaintFetching}
@@ -317,7 +319,7 @@ export function EnvironmentQuickBar({
               title="Copy root path"
             >
               {copiedPath ? (
-                <Check className="h-3.5 w-3.5 text-green-500" />
+                <Check className="h-3.5 w-3.5 text-success" />
               ) : (
                 <Copy className="h-3.5 w-3.5" />
               )}

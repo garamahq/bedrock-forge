@@ -27,7 +27,7 @@ import {
 } from "@/components/ui/select";
 import { Separator } from "@/components/ui/separator";
 import { Switch } from "@/components/ui/switch";
-import { ErrorState } from "@/components/crud";
+import { ErrorState, PageHeader } from "@/components/crud";
 import {
   ExecutionLogPanel,
   ExpandLogButton,
@@ -268,16 +268,13 @@ export function ReportsPage() {
   // ─── Render ───────────────────────────────────────────────────────────────
 
   return (
-    <div className="space-y-6 p-6 max-w-5xl mx-auto">
+    <div className="space-y-6 max-w-5xl">
       {/* Header */}
-      <div className="flex items-center gap-3">
-        <div className="p-2 rounded-xl bg-primary/10 text-primary border border-primary/20">
-          <FileBarChart className="h-6 w-6" />
-        </div>
-        <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight bg-gradient-to-r from-foreground via-foreground/90 to-foreground/75 bg-clip-text text-transparent">
-          Reports
-        </h1>
-      </div>
+      <PageHeader
+        title="Reports"
+        description="Generate operational status digests and schedule automated delivery to notification channels."
+        icon={<FileBarChart className="h-4 w-4" />}
+      />
 
       {/* ── Generate Report Card ───────────────────────────────────────── */}
       <div className="border border-border/60 rounded-xl p-5 bg-card/90 space-y-4 shadow-xs backdrop-blur-sm">

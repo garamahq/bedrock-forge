@@ -29,7 +29,7 @@ import {
   ExpandLogButton,
 } from "@/components/ui/execution-log-panel";
 import { useWebSocketEvent } from "@/lib/websocket";
-import { ErrorState } from "@/components/crud";
+import { ErrorState, PageHeader } from "@/components/crud";
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 
@@ -454,28 +454,27 @@ export function ActivityPage() {
     <div className="space-y-6">
       {/* Header */}
       <div className="flex flex-col gap-4">
-        <div className="flex flex-wrap items-center gap-2.5">
-          <div className="p-2 rounded-xl bg-primary/10 text-primary border border-primary/20">
-            <ClipboardList className="h-5 w-5" />
-          </div>
-          <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight bg-gradient-to-r from-foreground via-foreground/90 to-foreground/75 bg-clip-text text-transparent">
-            Activity Log
-          </h1>
-          {data && (
-            <span
-              className="text-xs font-semibold text-muted-foreground bg-muted/60 px-2.5 py-1 rounded-full border border-border/40"
-              aria-live="polite"
-            >
-              {data.total} {data.total === 1 ? "job" : "jobs"}
-              {searchFilter ||
-              jobIdFilter ||
-              queueFilter !== "all" ||
-              statusFilter !== "all"
-                ? " match"
-                : " total"}
-            </span>
-          )}
-        </div>
+        <PageHeader
+          title="Activity Log"
+          description="Live and historical background job executions across all queues and environments."
+          icon={<ClipboardList className="h-4 w-4" />}
+          badge={
+            data ? (
+              <span
+                className="text-xs font-semibold text-muted-foreground bg-muted/60 px-2.5 py-0.5 rounded-full border border-border/50 tabular-nums"
+                aria-live="polite"
+              >
+                {data.total} {data.total === 1 ? "job" : "jobs"}
+                {searchFilter ||
+                jobIdFilter ||
+                queueFilter !== "all" ||
+                statusFilter !== "all"
+                  ? " match"
+                  : " total"}
+              </span>
+            ) : undefined
+          }
+        />
 
         {/* Filters */}
         <div className="flex flex-col gap-2 md:flex-row md:items-center">

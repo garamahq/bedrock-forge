@@ -133,7 +133,7 @@ export function ClientDetailPage() {
 
   if (isLoading) {
     return (
-      <div className="space-y-4 p-6 max-w-3xl">
+      <div className="space-y-4 max-w-4xl">
         <Skeleton className="h-8 w-48" />
         <Skeleton className="h-4 w-64" />
         <Skeleton className="h-32 w-full" />
@@ -143,7 +143,7 @@ export function ClientDetailPage() {
 
   if (isError) {
     return (
-      <div className="p-6 max-w-3xl">
+      <div className="max-w-4xl space-y-4">
         <ErrorState
           title="Client details could not be loaded"
           description="Retry the request or return to the client list."
@@ -163,11 +163,10 @@ export function ClientDetailPage() {
 
   if (!client) {
     return (
-      <div className="p-6">
+      <div className="space-y-3">
         <p className="text-muted-foreground">Client not found.</p>
         <Button
           variant="outline"
-          className="mt-3"
           onClick={() => navigate("/clients")}
         >
           <ArrowLeft className="h-4 w-4 mr-1.5" />
@@ -178,7 +177,7 @@ export function ClientDetailPage() {
   }
 
   return (
-    <div className="space-y-6 p-6 max-w-3xl">
+    <div className="space-y-6 max-w-4xl">
       {/* Header */}
       <div className="flex items-center justify-between gap-3">
         <div className="flex items-center gap-3">

@@ -1,6 +1,7 @@
 import { useState, useEffect } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { useAuthStore } from "@/store/auth.store";
+import { PageHeader } from "@/components/crud";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   Key,
@@ -71,9 +72,11 @@ export function SettingsPage() {
   if (!isAdmin) {
     return (
       <div className="space-y-6 w-full">
-        <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight bg-gradient-to-r from-foreground via-foreground/90 to-foreground/75 bg-clip-text text-transparent">
-          Settings
-        </h1>
+        <PageHeader
+          title="Settings"
+          description="Manage your account profile, password, and two-factor authentication."
+          icon={<SettingsIcon className="h-4 w-4" />}
+        />
         <AccountTab />
       </div>
     );
@@ -81,9 +84,11 @@ export function SettingsPage() {
 
   return (
     <div className="space-y-6 w-full">
-      <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight bg-gradient-to-r from-foreground via-foreground/90 to-foreground/75 bg-clip-text text-transparent">
-        Settings
-      </h1>
+      <PageHeader
+        title="Settings"
+        description="Configure platform integrations, automation schedules, custom plugin catalogs, and system backups."
+        icon={<SettingsIcon className="h-4 w-4" />}
+      />
 
       <div className="md:hidden max-w-sm space-y-1.5">
         <Label

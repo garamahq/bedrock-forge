@@ -35,7 +35,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { AlertDialog } from "@/components/ui/alert-dialog";
-import { Pagination } from "@/components/crud";
+import { Pagination, PageHeader, ErrorState } from "@/components/crud";
 import { resolveGdriveFolderUrl } from "@/lib/backup-links";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -371,27 +371,28 @@ export function BackupsPage() {
   if (envsError) {
     return (
       <div className="space-y-4">
-        <h1 className="text-2xl font-bold">Backups</h1>
-        <div className="flex flex-col items-center justify-center gap-3 py-16 text-center">
-          <AlertCircle className="h-8 w-8 text-destructive" />
-          <p className="text-sm font-medium">Failed to load environments</p>
-          <button
-            onClick={() => refetchEnvs()}
-            className="text-xs text-primary underline underline-offset-2"
-          >
-            Retry
-          </button>
-        </div>
+        <PageHeader
+          title="Backups"
+          description="Create, download, and restore environment database and file snapshots."
+        />
+        <ErrorState
+          title="Failed to load environments"
+          description="Could not retrieve environment list for backup management."
+          onRetry={() => refetchEnvs()}
+        />
       </div>
     );
   }
 
   return (
-    <div className="space-y-4 pb-20">
-      <h1 className="text-2xl font-bold">Backups</h1>
+    <div className="space-y-5 pb-20">
+      <PageHeader
+        title="Backups"
+        description="Create, download, and restore environment database and file snapshots."
+      />
 
       {/* Project + Environment + type selector */}
-      <div className="flex flex-wrap items-end gap-3 bg-card border rounded-lg p-4 shadow-sm">
+      <div className="flex flex-wrap items-end gap-3 bg-card border border-border/75 rounded-xl p-4 shadow-2xs">
         <div className="space-y-1">
           <Label className="text-xs font-medium text-muted-foreground flex items-center gap-1.5">
             <FolderKanban className="h-3.5 w-3.5 text-muted-foreground" />

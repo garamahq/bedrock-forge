@@ -934,94 +934,67 @@ export function ProjectDetailPage() {
               </optgroup>
             </select>
           </div>
-          <TabsList aria-label="Project pages" className="hidden md:flex flex-wrap items-center gap-1.5 p-1.5 bg-muted/40 rounded-xl border border-border/50 backdrop-blur-sm">
-            <TabsTrigger
-              value="environments"
-              className="gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-all data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-sm data-[state=active]:font-semibold shrink-0"
-            >
-              <Globe className="h-3.5 w-3.5 opacity-70" />
+          <TabsList
+            aria-label="Project pages"
+            className="hidden md:flex flex-wrap items-center gap-1 p-1.5 bg-muted/45 rounded-xl border border-border/65"
+          >
+            <TabsTrigger value="environments" className="text-xs px-2.5 py-1.5 shrink-0">
+              <Globe className="h-3.5 w-3.5 opacity-75" />
               Environments
               {environments.length > 0 && (
-                <span className="ml-1 text-[11px] opacity-80 bg-muted-foreground/10 px-1.5 py-0.5 rounded-full font-semibold border border-border/30">
+                <span className="ml-0.5 text-[11px] bg-muted px-1.5 py-0 rounded-full font-semibold tabular-nums border border-border/50">
                   {environments.length}
                 </span>
               )}
             </TabsTrigger>
-            <TabsTrigger
-              value="deploy"
-              className="gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-all data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-sm data-[state=active]:font-semibold shrink-0"
-            >
-              <GitBranch className="h-3.5 w-3.5 opacity-70" />
-              Git & Deploy
+            <TabsTrigger value="deploy" className="text-xs px-2.5 py-1.5 shrink-0">
+              <GitBranch className="h-3.5 w-3.5 opacity-75" />
+              Git &amp; Deploy
             </TabsTrigger>
-            <TabsTrigger
-              value="backups"
-              className="gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-all data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-sm data-[state=active]:font-semibold shrink-0"
-            >
-              <History className="h-3.5 w-3.5 opacity-70" />
+            <TabsTrigger value="backups" className="text-xs px-2.5 py-1.5 shrink-0">
+              <History className="h-3.5 w-3.5 opacity-75" />
               Backups
             </TabsTrigger>
-            <TabsTrigger
-              value="plugins"
-              className="gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-all data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-sm data-[state=active]:font-semibold shrink-0"
-            >
-              <Puzzle className="h-3.5 w-3.5 opacity-70" />
-              Plugins
-            </TabsTrigger>
-            <TabsTrigger
-              value="sync"
-              className="gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-all data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-sm data-[state=active]:font-semibold shrink-0"
-            >
-              <RefreshCw className="h-3.5 w-3.5 opacity-70" />
+            <TabsTrigger value="sync" className="text-xs px-2.5 py-1.5 shrink-0">
+              <RefreshCw className="h-3.5 w-3.5 opacity-75" />
               Sync
             </TabsTrigger>
-            <TabsTrigger
-              value="tools"
-              className="gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-all data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-sm data-[state=active]:font-semibold shrink-0"
-            >
-              <Wrench className="h-3.5 w-3.5 opacity-70" />
-              Tools
+
+            <span aria-hidden="true" className="hidden lg:block h-4 w-px bg-border/80 mx-1" />
+
+            <TabsTrigger value="plugins" className="text-xs px-2.5 py-1.5 shrink-0">
+              <Puzzle className="h-3.5 w-3.5 opacity-75" />
+              Plugins
             </TabsTrigger>
-            <TabsTrigger
-              value="drift"
-              className="gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-all data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-sm data-[state=active]:font-semibold shrink-0"
-            >
-              <GitCompare className="h-3.5 w-3.5 opacity-70" />
-              Drift
-            </TabsTrigger>
-            <TabsTrigger
-              value="themes"
-              className="gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-all data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-sm data-[state=active]:font-semibold shrink-0"
-            >
-              <Palette className="h-3.5 w-3.5 opacity-70" />
+            <TabsTrigger value="themes" className="text-xs px-2.5 py-1.5 shrink-0">
+              <Palette className="h-3.5 w-3.5 opacity-75" />
               Themes
             </TabsTrigger>
-            <TabsTrigger
-              value="files-config"
-              className="gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-all data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-sm data-[state=active]:font-semibold shrink-0"
-            >
-              <FileCog className="h-3.5 w-3.5 opacity-70" />
-              Files & Config
-            </TabsTrigger>
-            <TabsTrigger
-              value="wp-core"
-              className="gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-all data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-sm data-[state=active]:font-semibold shrink-0"
-            >
-              <Cpu className="h-3.5 w-3.5 opacity-70" />
+            <TabsTrigger value="wp-core" className="text-xs px-2.5 py-1.5 shrink-0">
+              <Cpu className="h-3.5 w-3.5 opacity-75" />
               WP Core
             </TabsTrigger>
-            <TabsTrigger
-              value="security"
-              className="gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-all data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-sm data-[state=active]:font-semibold shrink-0"
-            >
-              <Shield className="h-3.5 w-3.5 opacity-70" />
+            <TabsTrigger value="tools" className="text-xs px-2.5 py-1.5 shrink-0">
+              <Wrench className="h-3.5 w-3.5 opacity-75" />
+              Tools
+            </TabsTrigger>
+            <TabsTrigger value="files-config" className="text-xs px-2.5 py-1.5 shrink-0">
+              <FileCog className="h-3.5 w-3.5 opacity-75" />
+              Files &amp; Config
+            </TabsTrigger>
+
+            <span aria-hidden="true" className="hidden lg:block h-4 w-px bg-border/80 mx-1" />
+
+            <TabsTrigger value="security" className="text-xs px-2.5 py-1.5 shrink-0">
+              <Shield className="h-3.5 w-3.5 opacity-75" />
               Security
             </TabsTrigger>
-            <TabsTrigger
-              value="activity"
-              className="gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-all data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-sm data-[state=active]:font-semibold shrink-0"
-            >
-              <ListChecks className="h-3.5 w-3.5 opacity-70" />
+            <TabsTrigger value="drift" className="text-xs px-2.5 py-1.5 shrink-0">
+              <GitCompare className="h-3.5 w-3.5 opacity-75" />
+              Drift
+            </TabsTrigger>
+            <TabsTrigger value="activity" className="text-xs px-2.5 py-1.5 shrink-0">
+              <ListChecks className="h-3.5 w-3.5 opacity-75" />
               History
             </TabsTrigger>
           </TabsList>

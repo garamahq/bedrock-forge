@@ -13,8 +13,7 @@ import { api } from "@/lib/api-client";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Pagination } from "@/components/crud";
-import { ErrorState } from "@/components/crud";
+import { Pagination, ErrorState, PageHeader } from "@/components/crud";
 import { Input } from "@/components/ui/input";
 import {
   Select,
@@ -273,15 +272,11 @@ export function ProblemsPage() {
 
   return (
     <div className="space-y-6 max-w-5xl">
-      <div>
-        <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight bg-gradient-to-r from-foreground via-foreground/90 to-foreground/75 bg-clip-text text-transparent">
-          Work Queue
-        </h1>
-        <p className="text-muted-foreground text-sm mt-1">
-          Open operational issues and security work, with links to their source
-          records.
-        </p>
-      </div>
+      <PageHeader
+        title="Work Queue"
+        description="Open operational issues and security findings, linked directly to their source records."
+        icon={<ShieldAlert className="h-4 w-4" />}
+      />
 
       <div className="flex flex-col sm:flex-row gap-3">
         <div className="relative flex-1">

@@ -267,10 +267,10 @@ export function PushPanel({
       {(scope === "database" || scope === "both") &&
         target?.protected_tables &&
         target.protected_tables.length > 0 && (
-          <div className="flex items-start gap-2 rounded-lg border border-blue-200 bg-blue-50 p-3 text-sm dark:border-blue-800 dark:bg-blue-950/40">
-            <Database className="h-4 w-4 mt-0.5 flex-none text-blue-500" />
+          <div className="flex items-start gap-2.5 rounded-xl border border-info/25 bg-info/8 p-3.5 text-sm">
+            <Database className="h-4 w-4 mt-0.5 flex-none text-info" />
             <div>
-              <p className="font-medium text-blue-700 dark:text-blue-400">
+              <p className="font-medium text-foreground">
                 Protected tables will be preserved
               </p>
               <p className="text-xs text-muted-foreground mt-0.5">
@@ -284,10 +284,10 @@ export function PushPanel({
       {(scope === "database" || scope === "both") &&
         target?.protected_post_types &&
         target.protected_post_types.length > 0 && (
-          <div className="flex items-start gap-2 rounded-lg border border-purple-200 bg-purple-50 p-3 text-sm dark:border-purple-800 dark:bg-purple-950/40">
-            <Database className="h-4 w-4 mt-0.5 flex-none text-purple-500" />
+          <div className="flex items-start gap-2.5 rounded-xl border border-primary/25 bg-primary/8 p-3.5 text-sm">
+            <Database className="h-4 w-4 mt-0.5 flex-none text-primary" />
             <div>
-              <p className="font-medium text-purple-700 dark:text-purple-400">
+              <p className="font-medium text-foreground">
                 Protected custom post types will be preserved
               </p>
               <p className="text-xs text-muted-foreground mt-0.5">
@@ -301,10 +301,10 @@ export function PushPanel({
       {(scope === "database" || scope === "both") &&
         target?.sql_protection_queries &&
         target.sql_protection_queries.length > 0 && (
-          <div className="flex items-start gap-2 rounded-lg border border-indigo-200 bg-indigo-50 p-3 text-sm dark:border-indigo-800 dark:bg-indigo-950/40">
-            <Database className="h-4 w-4 mt-0.5 flex-none text-indigo-500" />
+          <div className="flex items-start gap-2.5 rounded-xl border border-info/25 bg-info/8 p-3.5 text-sm">
+            <Database className="h-4 w-4 mt-0.5 flex-none text-info" />
             <div>
-              <p className="font-medium text-indigo-700 dark:text-indigo-400">
+              <p className="font-medium text-foreground">
                 SQL protection queries will run
               </p>
               <p className="text-xs text-muted-foreground mt-0.5">
@@ -326,10 +326,10 @@ export function PushPanel({
         target &&
         !target.google_drive_folder_id &&
         !skipSafetyBackup && (
-          <div className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm dark:border-amber-800 dark:bg-amber-950/40">
-            <AlertTriangle className="h-4 w-4 mt-0.5 flex-none text-amber-500" />
+          <div className="flex items-start gap-2.5 rounded-xl border border-warning/30 bg-warning/10 p-3.5 text-sm">
+            <AlertTriangle className="h-4 w-4 mt-0.5 flex-none text-warning" />
             <div>
-              <p className="font-medium text-amber-700 dark:text-amber-400">
+              <p className="font-medium text-foreground">
                 Google Drive folder required for safety backup
               </p>
               <p className="text-xs text-muted-foreground mt-0.5">
@@ -354,7 +354,7 @@ export function PushPanel({
               htmlFor="push-skip-backup"
               className="flex items-center gap-1.5 cursor-pointer text-sm font-medium"
             >
-              <ShieldOff className="h-3.5 w-3.5 text-amber-500" />
+              <ShieldOff className="h-3.5 w-3.5 text-warning" />
               Skip safety backup (Admin only)
             </Label>
             <p className="text-xs text-muted-foreground">

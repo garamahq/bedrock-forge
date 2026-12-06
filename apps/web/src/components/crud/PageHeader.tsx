@@ -6,6 +6,7 @@ interface PageHeaderProps {
   title: string;
   description?: string;
   badge?: React.ReactNode;
+  icon?: React.ReactNode;
   onCreate?: () => void;
   createLabel?: string;
   children?: React.ReactNode;
@@ -16,6 +17,7 @@ export function PageHeader({
   title,
   description,
   badge,
+  icon,
   onCreate,
   createLabel,
   children,
@@ -30,13 +32,21 @@ export function PageHeader({
     >
       <div className="space-y-1 min-w-0">
         <div className="flex items-center gap-2.5 flex-wrap">
+          {icon && (
+            <span
+              aria-hidden="true"
+              className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-primary/20 bg-primary/10 text-primary shrink-0"
+            >
+              {icon}
+            </span>
+          )}
           <h1 className="text-2xl font-bold tracking-tight text-foreground">
             {title}
           </h1>
           {badge}
         </div>
         {description && (
-          <p className="text-xs sm:text-sm text-muted-foreground">
+          <p className="text-xs sm:text-sm text-muted-foreground max-w-2xl leading-relaxed">
             {description}
           </p>
         )}

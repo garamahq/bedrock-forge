@@ -154,7 +154,7 @@ export function DataTable<T>({
   }, [data, onSelectionChange, rowKey, selectedIds]);
 
   return (
-    <div className="bg-card/90 border border-border/60 rounded-xl overflow-hidden shadow-xs backdrop-blur-sm">
+    <div className="bg-card border border-border/75 rounded-xl overflow-hidden shadow-2xs">
       {tableId && (
         <div className="flex justify-end px-4 py-2 border-b border-border/40 bg-muted/20">
           <DropdownMenu>
@@ -186,10 +186,10 @@ export function DataTable<T>({
       )}
       <div className="overflow-x-auto" aria-busy={isLoading} aria-live="polite">
         <table className="w-full text-sm">
-          <thead className="border-b border-border/50 bg-muted/40">
+          <thead className="border-b border-border/60 bg-muted/45">
             <tr>
               {onSelectionChange && (
-                <th className="w-10 px-4 py-3">
+                <th className="w-10 px-4 py-2.5">
                   <Checkbox
                     checked={
                       data.length > 0 && selectedIds?.length === data.length
@@ -201,7 +201,7 @@ export function DataTable<T>({
               {visibleColumns.map((col, i) => (
                 <th
                   key={i}
-                  className={`px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-muted-foreground ${col.headerClassName ?? ""}`}
+                  className={`px-4 py-2.5 text-left text-xs font-semibold text-muted-foreground ${col.headerClassName ?? ""}`}
                 >
                   {col.header}
                 </th>
@@ -209,7 +209,7 @@ export function DataTable<T>({
               {renderActions && (
                 <th
                   scope="col"
-                  className="w-10 text-left px-4 py-3 text-xs font-semibold uppercase tracking-wider text-muted-foreground"
+                  className="w-10 text-left px-4 py-2.5 text-xs font-semibold text-muted-foreground"
                 >
                   {actionsHeader ?? ""}
                 </th>
