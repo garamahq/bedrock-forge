@@ -1,6 +1,8 @@
-import type { Queue } from "bullmq";
+import { DelayedError, type Job, type Queue } from "bullmq";
+import type { Logger } from "@nestjs/common";
 
 const DEFAULT_ENV_LOCK_TTL_MS = 120_000;
+const DEFAULT_ENV_LOCK_DEFER_MS = 30_000;
 
 const RELEASE_LOCK_LUA =
   "if redis.call('get',KEYS[1])==ARGV[1] then return redis.call('del',KEYS[1]) else return 0 end";
@@ -73,4 +75,52 @@ export async function isEnvLockHeld(
   }
   const value = await redis.get(`forge:env-lock:${environmentId}`);
   return value !== null;
+}
+
+export interface AcquireOrDeferOptions {
+  queue?: Pick<Queue, "client">;
+  job: Pick<Job, "id" | "name" | "token" | "moveToDelayed">;
+  environmentId: number;
+  ownerToken?: string;
+  logger?: Pick<Logger, "warn">;
+  ttlMs?: number;
+  deferMs?: number;
+}
+
+/**
+ * Acquire the per-environment lock when a Redis client is available, or defer
+ * the BullMQ job (`moveToDelayed` + `DelayedError`) when another worker holds
+ * the lock. Returns `null` when locking is unavailable (e.g. unit tests with
+ * partial queue mocks) so callers can continue cleanly.
+ */
+export async function acquireEnvLockOrDefer(
+  opts: AcquireOrDeferOptions,
+): Promise<EnvLockHandle | null> {
+  const {
+    queue,
+    job,
+    environmentId,
+    ownerToken = `${job.name}:${String(job.id ?? "unknown")}`,
+    logger,
+    ttlMs = DEFAULT_ENV_LOCK_TTL_MS,
+    deferMs = DEFAULT_ENV_LOCK_DEFER_MS,
+  } = opts;
+
+  if (!queue?.client) return null;
+  const client = (await queue.client) as unknown as { set?: unknown } | null;
+  if (typeof client?.set !== "function") return null;
+
+  const handle = await acquireEnvLock(queue, environmentId, ownerToken, ttlMs);
+  if (handle) return handle;
+
+  logger?.warn(
+    `[${String(job.id)}] Deferring ${job.name} — env lock already held (env=${environmentId})`,
+  );
+  if (typeof job.moveToDelayed === "function") {
+    await job.moveToDelayed(Date.now() + deferMs, job.token);
+    throw new DelayedError();
+  }
+  throw new Error(
+    `Environment ${environmentId} is currently locked by another active operation`,
+  );
 }

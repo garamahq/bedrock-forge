@@ -27,12 +27,13 @@ if (PHP_VERSION_ID < 70100) {
     exit(1);
 }
 
-$opts       = getopt('', ['docroot:', 'action:', 'package:', 'version:', 'constraint:']);
+$opts       = getopt('', ['docroot:', 'action:', 'package:', 'version:', 'constraint:', 'snapshot:']);
 $docroot    = $opts['docroot']     ?? null;
 $action     = $opts['action']      ?? null;
 $package    = $opts['package']     ?? null;
 $version    = $opts['version']     ?? null;
 $constraint = $opts['constraint']  ?? null;
+$snapshot   = $opts['snapshot']    ?? null;
 
 // ─── Validation ───────────────────────────────────────────────────────────────
 
@@ -40,9 +41,17 @@ if (!$docroot || !is_dir($docroot)) {
     bail('Invalid or missing --docroot');
 }
 
-$validActions = ['read', 'add', 'remove', 'update', 'update-all', 'change-constraint'];
+$validActions = ['read', 'add', 'remove', 'update', 'update-all', 'change-constraint', 'snapshot', 'restore'];
 if (!$action || !in_array($action, $validActions, true)) {
     bail('Missing or invalid --action. Valid values: ' . implode(', ', $validActions));
+}
+
+// Snapshot directories are created by the worker under /tmp with a fixed prefix.
+// Restricting the pattern prevents the restore action from reading arbitrary paths.
+if (in_array($action, ['snapshot', 'restore'], true)) {
+    if (!$snapshot || !preg_match('#^/tmp/bf_composer_snapshot_[A-Za-z0-9_-]+$#', $snapshot)) {
+        bail('--snapshot must match /tmp/bf_composer_snapshot_<id>');
+    }
 }
 
 if ($package !== null) {
@@ -129,19 +138,57 @@ if ($verCode !== 0) {
     bail('composer binary not found in $PATH');
 }
 
+if ($action === 'snapshot') {
+    if (!is_dir($snapshot) && !mkdir($snapshot, 0700, true)) {
+        bail("Cannot create snapshot directory {$snapshot}");
+    }
+    if (!copy($composerJson, $snapshot . '/composer.json')) {
+        bail('Failed to snapshot composer.json');
+    }
+    $lockPath = $composerDir . '/composer.lock';
+    $hasLock = file_exists($lockPath);
+    if ($hasLock && !copy($lockPath, $snapshot . '/composer.lock')) {
+        bail('Failed to snapshot composer.lock');
+    }
+    echo json_encode(
+        ['success' => true, 'snapshot' => $snapshot, 'has_lock' => $hasLock],
+        JSON_UNESCAPED_SLASHES
+    );
+    exit(0);
+}
+
+if ($action === 'restore') {
+    if (!is_file($snapshot . '/composer.json')) {
+        bail("Snapshot {$snapshot} does not contain composer.json");
+    }
+    copy($snapshot . '/composer.json', $composerJson);
+    $lockPath = $composerDir . '/composer.lock';
+    if (is_file($snapshot . '/composer.lock')) {
+        copy($snapshot . '/composer.lock', $lockPath);
+        // Reinstall exactly the versions recorded in the snapshot lock file.
+        runComposer('install --no-interaction --prefer-dist');
+    } else {
+        if (file_exists($lockPath)) unlink($lockPath);
+        runComposer('update --no-interaction --prefer-dist');
+    }
+    exit(0);
+}
+
 if ($action === 'add') {
     $spec = $version
         ? escapeshellarg($package) . ':' . escapeshellarg($version)
         : escapeshellarg($package);
-    runComposer("require {$spec} --no-interaction --with-dependencies --minimal-changes");
+    runComposer("require {$spec} --no-interaction --with-dependencies --minimal-changes", backupComposerState($composerJson));
 
 } elseif ($action === 'remove') {
-    runComposer('remove ' . escapeshellarg($package) . ' --no-interaction --minimal-changes');
+    runComposer('remove ' . escapeshellarg($package) . ' --no-interaction --minimal-changes', backupComposerState($composerJson));
 
 } elseif ($action === 'update') {
-    runComposer('update ' . escapeshellarg($package) . ' --no-interaction --with-dependencies --minimal-changes');
+    runComposer('update ' . escapeshellarg($package) . ' --no-interaction --with-dependencies --minimal-changes', backupComposerState($composerJson));
 
 } elseif ($action === 'update-all') {
+    // Back up before widening constraints so a failed update leaves composer.json untouched.
+    $backup = backupComposerState($composerJson);
     $content = @json_decode(file_get_contents($composerJson), true) ?: [];
     $require = $content['require'] ?? [];
     $pluginPackages = [];
@@ -165,7 +212,7 @@ if ($action === 'add') {
     }
 
     if ($pluginPackages === []) bail('No Composer-managed plugins found');
-    runComposer('update ' . implode(' ', array_map('escapeshellarg', $pluginPackages)) . ' --no-interaction --with-dependencies --minimal-changes');
+    runComposer('update ' . implode(' ', array_map('escapeshellarg', $pluginPackages)) . ' --no-interaction --with-dependencies --minimal-changes', $backup);
 
 } elseif ($action === 'change-constraint') {
     // Read, modify the constraint for the package, write back, then composer update

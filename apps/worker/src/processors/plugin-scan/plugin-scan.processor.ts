@@ -1,6 +1,6 @@
 import { Processor, WorkerHost, InjectQueue } from "@nestjs/bullmq";
 import { Logger, Optional } from "@nestjs/common";
-import { Job, Queue } from "bullmq";
+import { DelayedError, Job, Queue } from "bullmq";
 import { join, dirname } from "path";
 import { PrismaService } from "../../prisma/prisma.service";
 import { SshKeyService } from "../../services/ssh-key.service";
@@ -24,6 +24,7 @@ import {
   WpCliBuilder,
 } from "../../utils/processor-utils";
 import { runPreflightSafetyBackup } from "../../utils/preflight-backup";
+import { acquireEnvLockOrDefer, type EnvLockHandle } from "../../utils/env-lock";
 
 function parsePluginScanOutput(value: unknown): PluginScanOutput {
   const output = PluginScanOutputSchema.safeParse(value);
@@ -123,6 +124,9 @@ export class PluginScanProcessor extends WorkerHost {
     @Optional()
     @InjectQueue(QUEUES.BACKUPS)
     private readonly backupsQueue?: Queue,
+    @Optional()
+    @InjectQueue(QUEUES.PLUGIN_SCANS)
+    private readonly pluginScansQueue?: Queue,
   ) {
     super();
   }
@@ -346,6 +350,7 @@ export class PluginScanProcessor extends WorkerHost {
       job,
     );
 
+    let envLock: EnvLockHandle | null = null;
     try {
       const env = await this.prisma.environment.findUniqueOrThrow({
         where: { id: BigInt(environmentId) },
@@ -390,6 +395,15 @@ export class PluginScanProcessor extends WorkerHost {
           level: "info",
         });
         await job.updateProgress(5);
+      }
+
+      if (action !== "read") {
+        envLock = await acquireEnvLockOrDefer({
+          queue: this.pluginScansQueue ?? this.backupsQueue,
+          job,
+          environmentId,
+          logger: this.logger,
+        });
       }
 
       await tracker.track({
@@ -735,11 +749,18 @@ export class PluginScanProcessor extends WorkerHost {
 
       await tracker.complete();
     } catch (err: unknown) {
+      if (err instanceof DelayedError) {
+        throw err;
+      }
       this.logger.error(
         `Plugin manage job ${job.id} failed: ${err instanceof Error ? err.message : String(err)}`,
       );
       await tracker.fail(err, `plugin ${action}`);
       throw err;
+    } finally {
+      if (envLock) {
+        await envLock.release();
+      }
     }
   }
 }

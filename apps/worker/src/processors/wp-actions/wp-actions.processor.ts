@@ -1,6 +1,6 @@
-import { Processor, WorkerHost } from "@nestjs/bullmq";
-import { Logger } from "@nestjs/common";
-import { Job } from "bullmq";
+import { Processor, WorkerHost, InjectQueue } from "@nestjs/bullmq";
+import { Logger, Optional } from "@nestjs/common";
+import { DelayedError, Job, Queue } from "bullmq";
 import { join, dirname } from "path";
 import { PrismaService } from "../../prisma/prisma.service";
 import { SshKeyService } from "../../services/ssh-key.service";
@@ -15,6 +15,16 @@ import {
   resolveWpCorePath,
   WpCliBuilder,
 } from "../../utils/processor-utils";
+import { acquireEnvLockOrDefer, type EnvLockHandle } from "../../utils/env-lock";
+
+const MUTATING_WP_ACTIONS = new Set<string>([
+  JOB_TYPES.WP_FIX_ACTION,
+  JOB_TYPES.WP_DEBUG_TOGGLE,
+  JOB_TYPES.WP_DEBUG_REVERT,
+  JOB_TYPES.WP_CLEANUP,
+  JOB_TYPES.WP_CORE_UPDATE,
+  JOB_TYPES.WP_MAINTENANCE_MODE,
+]);
 
 export function parseWpVersion(stdout: string): string {
   // Strip ANSI color escape codes
@@ -143,32 +153,60 @@ export class WpActionsProcessor extends WorkerHost {
     private readonly prisma: PrismaService,
     private readonly config: ConfigService,
     private readonly sshKey: SshKeyService,
+    @Optional()
+    @InjectQueue(QUEUES.WP_ACTIONS)
+    private readonly wpActionsQueue?: Queue,
   ) {
     super();
   }
 
   async process(job: Job): Promise<unknown> {
-    switch (job.name) {
-      case JOB_TYPES.WP_FIX_ACTION:
-        return this.processFixAction(job);
-      case JOB_TYPES.WP_DEBUG_TOGGLE:
-        return this.processDebugToggle(job);
-      case JOB_TYPES.WP_DEBUG_REVERT:
-        return this.processDebugRevert(job);
-      case JOB_TYPES.WP_LOGS_FETCH:
-        return this.processLogsFetch(job);
-      case JOB_TYPES.WP_CRON_LIST:
-        return this.processCronList(job);
-      case JOB_TYPES.WP_CLEANUP:
-        return this.processCleanup(job);
-      case JOB_TYPES.WP_CORE_CHECK:
-        return this.processCoreCheck(job);
-      case JOB_TYPES.WP_CORE_UPDATE:
-        return this.processCoreUpdate(job);
-      case JOB_TYPES.WP_MAINTENANCE_MODE:
-        return this.processMaintenanceMode(job);
-      default:
-        throw new Error(`Unknown wp-actions job type: ${job.name}`);
+    const data = job.data as { environmentId?: number } | undefined;
+    let envLock: EnvLockHandle | null = null;
+    if (
+      MUTATING_WP_ACTIONS.has(job.name) &&
+      typeof data?.environmentId === "number"
+    ) {
+      envLock = await acquireEnvLockOrDefer({
+        queue: this.wpActionsQueue,
+        job,
+        environmentId: data.environmentId,
+        logger: this.logger,
+      });
+    }
+
+    try {
+      switch (job.name) {
+        case JOB_TYPES.WP_FIX_ACTION:
+          return await this.processFixAction(job);
+        case JOB_TYPES.WP_DEBUG_TOGGLE:
+          return await this.processDebugToggle(job);
+        case JOB_TYPES.WP_DEBUG_REVERT:
+          return await this.processDebugRevert(job);
+        case JOB_TYPES.WP_LOGS_FETCH:
+          return await this.processLogsFetch(job);
+        case JOB_TYPES.WP_CRON_LIST:
+          return await this.processCronList(job);
+        case JOB_TYPES.WP_CLEANUP:
+          return await this.processCleanup(job);
+        case JOB_TYPES.WP_CORE_CHECK:
+          return await this.processCoreCheck(job);
+        case JOB_TYPES.WP_CORE_UPDATE:
+          return await this.processCoreUpdate(job);
+        case JOB_TYPES.WP_MAINTENANCE_MODE:
+          return await this.processMaintenanceMode(job);
+        default:
+          throw new Error(`Unknown wp-actions job type: ${job.name}`);
+      }
+    } catch (err) {
+      if (err instanceof DelayedError) {
+        throw err;
+      }
+      throw err;
+    } finally {
+      if (envLock) {
+        await envLock.release();
+      }
     }
   }
 

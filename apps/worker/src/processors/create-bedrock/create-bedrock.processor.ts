@@ -1,6 +1,6 @@
 import { Processor, WorkerHost, InjectQueue } from "@nestjs/bullmq";
-import { Logger } from "@nestjs/common";
-import { Job, Queue } from "bullmq";
+import { Logger, Optional } from "@nestjs/common";
+import { DelayedError, Job, Queue } from "bullmq";
 import { randomBytes, randomUUID } from "node:crypto";
 import { PrismaService } from "../../prisma/prisma.service";
 import { SshKeyService } from "../../services/ssh-key.service";
@@ -34,6 +34,7 @@ import {
   runSerializedDbSearchReplace,
 } from "../../utils/url-replace.utils";
 import { streamDatabaseDumpBetweenServers } from "../../utils/stream-transfer.utils";
+import { acquireEnvLockOrDefer, type EnvLockHandle } from "../../utils/env-lock";
 
 // concurrency=1: Bedrock provisioning runs composer, git clone, SSH commands.
 @Processor(QUEUES.PROJECTS, { concurrency: 1 })
@@ -45,6 +46,9 @@ export class CreateBedrockProcessor extends WorkerHost {
     private readonly sshKey: SshKeyService,
     private readonly encryption: EncryptionService,
     @InjectQueue(QUEUES.BACKUPS) private readonly backupsQueue: Queue,
+    @Optional()
+    @InjectQueue(QUEUES.PROJECTS)
+    private readonly projectsQueue?: Queue,
   ) {
     super();
   }
@@ -1308,6 +1312,13 @@ export class CreateBedrockProcessor extends WorkerHost {
       flushCache = true,
     } = data;
 
+    const envLock: EnvLockHandle | null = await acquireEnvLockOrDefer({
+      queue: this.projectsQueue ?? this.backupsQueue,
+      job,
+      environmentId,
+      logger: this.logger,
+    });
+
     const tracker = await StepTracker.start(
       this.prisma,
       jobExecutionId,
@@ -1570,8 +1581,15 @@ export class CreateBedrockProcessor extends WorkerHost {
       await tracker.complete({ progress: 100 });
       return { success: true, commit: deployedSha, message: commitMsg };
     } catch (err) {
+      if (err instanceof DelayedError) {
+        throw err;
+      }
       await tracker.fail(err, "Git deployment");
       throw err;
+    } finally {
+      if (envLock) {
+        await envLock.release();
+      }
     }
   }
 }

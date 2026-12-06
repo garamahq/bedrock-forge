@@ -1,6 +1,6 @@
-import { Processor, WorkerHost } from "@nestjs/bullmq";
-import { Logger } from "@nestjs/common";
-import { Job } from "bullmq";
+import { Processor, WorkerHost, InjectQueue } from "@nestjs/bullmq";
+import { Logger, Optional } from "@nestjs/common";
+import { DelayedError, Job, Queue } from "bullmq";
 import { join } from "path";
 import { PrismaService } from "../../prisma/prisma.service";
 import { SshKeyService } from "../../services/ssh-key.service";
@@ -19,6 +19,7 @@ import {
   resolveWpCorePath,
   WpCliBuilder,
 } from "../../utils/processor-utils";
+import { acquireEnvLockOrDefer, type EnvLockHandle } from "../../utils/env-lock";
 
 @Processor(QUEUES.CUSTOM_PLUGINS, { concurrency: 1 })
 export class CustomPluginProcessor extends WorkerHost {
@@ -29,6 +30,9 @@ export class CustomPluginProcessor extends WorkerHost {
     private readonly config: ConfigService,
     private readonly sshKey: SshKeyService,
     private readonly encryption: EncryptionService,
+    @Optional()
+    @InjectQueue(QUEUES.CUSTOM_PLUGINS)
+    private readonly customPluginsQueue?: Queue,
   ) {
     super();
   }
@@ -49,6 +53,13 @@ export class CustomPluginProcessor extends WorkerHost {
       type,
     } = payload;
     const action = payload.action as "add" | "remove" | "update";
+
+    const envLock: EnvLockHandle | null = await acquireEnvLockOrDefer({
+      queue: this.customPluginsQueue,
+      job,
+      environmentId,
+      logger: this.logger,
+    });
 
     const tracker = await StepTracker.start(
       this.prisma,
@@ -279,11 +290,18 @@ export class CustomPluginProcessor extends WorkerHost {
 
       this.logger.log(`[${job.id}] Custom plugin ${action} complete: ${slug}`);
     } catch (err: unknown) {
+      if (err instanceof DelayedError) {
+        throw err;
+      }
       this.logger.error(
         `Custom plugin ${action} job ${job.id} failed: ${err instanceof Error ? err.message : String(err)}`,
       );
       await tracker.fail(err, `custom plugin ${action}`);
       throw err;
+    } finally {
+      if (envLock) {
+        await envLock.release();
+      }
     }
   }
 

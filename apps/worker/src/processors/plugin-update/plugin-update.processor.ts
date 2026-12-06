@@ -15,6 +15,14 @@ import {
 import { ConfigService } from "@nestjs/config";
 import { shellQuote, pushRemoteScript } from "../../utils/processor-utils";
 import { runPreflightSafetyBackup } from "../../utils/preflight-backup";
+import { acquireEnvLock, type EnvLockHandle } from "../../utils/env-lock";
+import {
+  checkSiteHealth,
+  describeHealth,
+  type SiteHealthResult,
+} from "../../utils/site-health";
+
+const HEALTH_RETRY_DELAY_MS = 5_000;
 
 @Processor(QUEUES.PLUGIN_UPDATES, { concurrency: 1 })
 export class PluginUpdateProcessor extends WorkerHost {
@@ -92,6 +100,7 @@ export class PluginUpdateProcessor extends WorkerHost {
       job.id ?? "",
     );
 
+    let envLock: EnvLockHandle | null | undefined;
     try {
       await tracker.track({
         step: "Plugin auto-update started",
@@ -135,12 +144,14 @@ export class PluginUpdateProcessor extends WorkerHost {
       }
 
       // PRE-FLIGHT BACKUP LOGIC
+      // A composer.json/lock snapshot is always taken below, so a missing Drive
+      // folder no longer means "no rollback point" — only no full DB backup.
       if (!env.google_drive_folder_id) {
         await tracker.track({
-          step: "Skipping pre-flight backup",
+          step: "Skipping pre-flight database backup",
           level: "warn",
           detail:
-            "Google Drive not configured for this environment. Proceeding without backup.",
+            "Google Drive not configured for this environment. Rollback will rely on the composer.lock snapshot only.",
         });
       } else {
         await tracker.track({
@@ -175,6 +186,25 @@ export class PluginUpdateProcessor extends WorkerHost {
         await job.updateProgress(5);
       }
 
+      // Lock the environment for the mutating part of the job. Acquired after the
+      // safety backup because the backup processor takes the same lock.
+      envLock = await this.tryAcquireEnvLock(environmentId, String(job.id));
+      if (envLock === null) {
+        throw new Error(
+          "Environment is busy with another sync/backup/update operation — skipped to avoid conflicting changes",
+        );
+      }
+
+      const healthUrl = env.url;
+      const baseline = healthUrl ? await this.checkHealth(healthUrl) : null;
+      if (baseline) {
+        await tracker.track({
+          step: "Pre-update site health check",
+          level: baseline.healthy ? "info" : "warn",
+          detail: describeHealth(baseline),
+        });
+      }
+
       const server = env.server;
       await tracker.track({
         step: "Connecting to server",
@@ -205,6 +235,58 @@ export class PluginUpdateProcessor extends WorkerHost {
 
       await job.updateProgress(20);
 
+      const snapshotDir = `/tmp/bf_composer_snapshot_${String(job.id).replace(/[^A-Za-z0-9_-]/g, "_")}`;
+      const runManager = (args: string, timeoutMs: number) =>
+        executor.execute(
+          `php ${shellQuote(remoteScript)} ${args} --docroot=${shellQuote(env.root_path)}`,
+          { timeout: timeoutMs },
+        );
+
+      const snapshotResult = await runManager(
+        `--action=snapshot --snapshot=${shellQuote(snapshotDir)}`,
+        60_000,
+      );
+      if (snapshotResult.code !== 0) {
+        throw new Error(
+          `Could not snapshot composer state before update: ${snapshotResult.stderr?.trim() || snapshotResult.stdout.trim()}`,
+        );
+      }
+      await tracker.track({
+        step: "Composer state snapshot taken (rollback point)",
+        level: "info",
+        detail: snapshotDir,
+      });
+
+      const rollback = async (reason: string): Promise<void> => {
+        await tracker.track({
+          step: "Rolling back plugin update",
+          level: "warn",
+          detail: reason,
+        });
+        const restore = await runManager(
+          `--action=restore --snapshot=${shellQuote(snapshotDir)}`,
+          10 * 60 * 1000,
+        );
+        await tracker.track({
+          step:
+            restore.code === 0
+              ? "Rollback completed — previous plugin versions restored"
+              : "Rollback FAILED — manual intervention required",
+          level: restore.code === 0 ? "info" : "error",
+          detail:
+            restore.code === 0
+              ? snapshotDir
+              : restore.stderr?.trim() || restore.stdout.trim(),
+        });
+      };
+
+      const cleanupRemote = () =>
+        executor
+          .execute(
+            `rm -rf ${shellQuote(snapshotDir)} && rm -f ${shellQuote(remoteScript)}`,
+          )
+          .catch(() => undefined);
+
       await tracker.track({
         step: "Running composer update",
         level: "info",
@@ -226,15 +308,53 @@ export class PluginUpdateProcessor extends WorkerHost {
         result,
         Date.now() - composerStart,
       );
-      await executor.execute(`rm -f ${shellQuote(remoteScript)}`).catch(() => {});
 
-      await job.updateProgress(80);
+      await job.updateProgress(70);
 
       if (result.code !== 0) {
+        // composer-manager restores composer.json/lock itself, but vendor/ may be
+        // half-updated; reinstall from the snapshot to guarantee a consistent tree.
+        await rollback("composer update-all failed");
+        await cleanupRemote();
         throw new Error(
           `composer update-all failed: ${result.stderr?.trim() || result.stdout.trim() || "unknown error"}`,
         );
       }
+
+      if (healthUrl) {
+        const post = await this.checkHealthWithRetry(healthUrl);
+        await tracker.track({
+          step: "Post-update site health check",
+          level: post.healthy ? "info" : "error",
+          detail: describeHealth(post),
+        });
+
+        if (!post.healthy && baseline?.healthy) {
+          await rollback(`Site became unhealthy after update: ${post.reason}`);
+          const afterRollback = await this.checkHealthWithRetry(healthUrl);
+          await tracker.track({
+            step: "Post-rollback site health check",
+            level: afterRollback.healthy ? "info" : "error",
+            detail: describeHealth(afterRollback),
+          });
+          await cleanupRemote();
+          throw new Error(
+            `Plugin update broke the site (${post.reason}) and was rolled back`,
+          );
+        }
+
+        if (!post.healthy) {
+          await tracker.track({
+            step: "Site was already unhealthy before update — not rolling back",
+            level: "warn",
+            detail: baseline ? describeHealth(baseline) : "no baseline",
+          });
+        }
+      }
+
+      await cleanupRemote();
+
+      await job.updateProgress(80);
 
       // Update last_run_at on the schedule
       await this.prisma.pluginUpdateSchedule.update({
@@ -316,6 +436,41 @@ export class PluginUpdateProcessor extends WorkerHost {
         )
         .catch(() => {});
       throw err;
+    } finally {
+      if (envLock) {
+        await envLock.release();
+      }
     }
+  }
+
+  /**
+   * Returns `undefined` when locking is unavailable (no Redis client, e.g. in
+   * unit tests), `null` when another job holds the lock, or the lock handle.
+   */
+  private async tryAcquireEnvLock(
+    environmentId: number,
+    owner: string,
+  ): Promise<EnvLockHandle | null | undefined> {
+    const client = (await this.pluginUpdatesQueue.client) as unknown as
+      | { set?: unknown }
+      | undefined;
+    if (typeof client?.set !== "function") return undefined;
+    return acquireEnvLock(this.pluginUpdatesQueue, environmentId, owner);
+  }
+
+  protected checkHealth(url: string): Promise<SiteHealthResult> {
+    return checkSiteHealth(url);
+  }
+
+  protected sleep(ms: number): Promise<void> {
+    return new Promise((resolve) => setTimeout(resolve, ms));
+  }
+
+  /** Retries once after a short delay to ride out cache warm-up / opcache resets. */
+  private async checkHealthWithRetry(url: string): Promise<SiteHealthResult> {
+    const first = await this.checkHealth(url);
+    if (first.healthy) return first;
+    await this.sleep(HEALTH_RETRY_DELAY_MS);
+    return this.checkHealth(url);
   }
 }
