@@ -32,6 +32,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
+import { StatusBadge } from "@/components/ui/status-badge";
 import { AlertDialog } from "@/components/ui/alert-dialog";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import {
@@ -480,7 +481,7 @@ function ProjectCard({
     if (isHttpStatusWorking(s))
       return (
         <span
-          className="h-2 w-2 rounded-full bg-green-500 shrink-0"
+          className="h-2 w-2 rounded-full bg-success shrink-0"
           title={`Working (HTTP ${s})`}
           role="img"
           aria-label={`Working, HTTP ${s}`}
@@ -488,7 +489,7 @@ function ProjectCard({
       );
     return (
       <span
-        className="h-2 w-2 rounded-full bg-red-500 shrink-0"
+        className="h-2 w-2 rounded-full bg-destructive shrink-0"
         title={`Down (${s})`}
         role="img"
         aria-label={`Down, HTTP ${s}`}
@@ -527,21 +528,19 @@ function ProjectCard({
             </p>
           </div>
           <div className="flex items-center gap-1.5 shrink-0">
-            <Badge
-              variant={STATUS_VARIANT[project.status] ?? "secondary"}
-              className="text-xs inline-flex items-center gap-1 shadow-xs"
-            >
-              <span
-                className={`h-1.5 w-1.5 rounded-full ${
-                  project.status === "active"
-                    ? "bg-emerald-500 animate-pulse"
-                    : project.status === "archived"
-                    ? "bg-slate-400"
-                    : "bg-amber-500"
-                }`}
-              />
-              {project.status}
-            </Badge>
+            <StatusBadge
+              status={
+                project.status === "active"
+                  ? "online"
+                  : project.status === "archived"
+                    ? "archived"
+                    : "warning"
+              }
+              label={project.status}
+              showDot
+              pulse={project.status === "active"}
+              className="text-xs shadow-xs"
+            />
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <Button
@@ -566,7 +565,7 @@ function ProjectCard({
 
                 {project.status === "archived" ? (
                   <DropdownMenuItem
-                    className="text-emerald-600 dark:text-emerald-400 focus:text-emerald-600 dark:focus:text-emerald-400 font-medium"
+                    className="text-success focus:text-success font-medium"
                     onClick={(e) => {
                       e.stopPropagation();
                       onRestore();
@@ -577,7 +576,7 @@ function ProjectCard({
                   </DropdownMenuItem>
                 ) : (
                   <DropdownMenuItem
-                    className="text-amber-600 dark:text-amber-400 focus:text-amber-600 dark:focus:text-amber-400 font-medium"
+                    className="text-warning focus:text-warning font-medium"
                     onClick={(e) => {
                       e.stopPropagation();
                       onArchive();
@@ -639,7 +638,7 @@ function ProjectCard({
                   {relativeTime(lastBackup.created_at)}
                 </span>
               ) : (
-                <span className="text-[10px] text-amber-500 shrink-0">
+                <span className="text-[10px] text-warning shrink-0">
                   no backup
                 </span>
               )}

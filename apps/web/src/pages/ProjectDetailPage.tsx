@@ -33,6 +33,7 @@ import { api } from "@/lib/api-client";
 import { useBillingSettings } from "@/hooks/useBillingSettings";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { StatusBadge } from "@/components/ui/status-badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Card, CardHeader, CardContent, CardTitle } from "@/components/ui/card";
@@ -149,41 +150,37 @@ function ProjectHeader({
     switch (status) {
       case "active":
         return (
-          <Badge
-            variant="success"
-            className="font-semibold shadow-sm text-xs px-2.5 py-1 capitalize inline-flex items-center gap-1.5 border-emerald-500/20 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
-          >
-            <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />
-            Active
-          </Badge>
+          <StatusBadge
+            status="online"
+            label="Active"
+            showDot
+            pulse
+            className="px-2.5 py-1 text-xs"
+          />
         );
       case "inactive":
         return (
-          <Badge
-            variant="warning"
-            className="font-semibold shadow-sm text-xs px-2.5 py-1 capitalize inline-flex items-center gap-1.5 border-amber-500/20 bg-amber-500/10 text-amber-600 dark:text-amber-400"
-          >
-            <span className="h-1.5 w-1.5 rounded-full bg-amber-500" />
-            Inactive
-          </Badge>
+          <StatusBadge
+            status="warning"
+            label="Inactive"
+            showDot
+            className="px-2.5 py-1 text-xs"
+          />
         );
       case "archived":
         return (
-          <Badge
-            variant="secondary"
-            className="font-semibold shadow-sm text-xs px-2.5 py-1 capitalize bg-slate-200 text-slate-700 dark:bg-slate-800 dark:text-slate-300"
-          >
-            Archived
-          </Badge>
+          <StatusBadge
+            status="archived"
+            label="Archived"
+            className="px-2.5 py-1 text-xs"
+          />
         );
       default:
         return (
-          <Badge
-            variant="outline"
-            className="font-semibold text-xs px-2.5 py-1 capitalize"
-          >
-            {status}
-          </Badge>
+          <StatusBadge
+            status={status}
+            className="px-2.5 py-1 text-xs"
+          />
         );
     }
   };
@@ -203,7 +200,7 @@ function ProjectHeader({
       <div className="flex flex-wrap items-start gap-4 justify-between border-b border-border/50 pb-5">
         <div>
           <div className="flex items-center gap-3 flex-wrap">
-            <h1 className="text-2xl sm:text-3xl lg:text-4xl font-extrabold tracking-tight bg-gradient-to-r from-foreground via-foreground/90 to-foreground/70 bg-clip-text text-transparent break-words">
+            <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-foreground break-words">
               {project.name}
             </h1>
             {getStatusBadge(project.status)}
@@ -230,7 +227,7 @@ function ProjectHeader({
             <Button
               variant="default"
               size="sm"
-              className="shadow-sm bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white border-0 transition-all duration-200 hover:shadow-md"
+              className="shadow-sm"
               onClick={onRestore}
             >
               <RotateCcw className="h-3.5 w-3.5 mr-1.5" />
@@ -557,7 +554,7 @@ export function ProjectDetailPage() {
               {jobStatus === "failed" ? (
                 <XCircle className="h-5 w-5 text-destructive animate-pulse" />
               ) : jobStatus === "completed" ? (
-                <CheckCircle2 className="h-5 w-5 text-green-500 animate-bounce" />
+                <CheckCircle2 className="h-5 w-5 text-success" />
               ) : (
                 <Loader2 className="h-5 w-5 animate-spin text-primary" />
               )}
@@ -592,7 +589,7 @@ export function ProjectDetailPage() {
                   jobStatus === "failed"
                     ? "bg-destructive"
                     : jobStatus === "completed"
-                      ? "bg-green-500"
+                      ? "bg-success"
                       : "bg-primary"
                 }`}
                 style={{ width: `${jobProgress ?? 0}%` }}
@@ -639,7 +636,7 @@ export function ProjectDetailPage() {
           )}
           {project.support_package && (
             <div className="flex items-center gap-3.5 rounded-xl border bg-card/45 hover:bg-card/85 transition-all duration-200 shadow-sm p-4 backdrop-blur-sm group flex-1">
-              <div className="p-2.5 rounded-xl bg-emerald-50 text-emerald-600 dark:bg-emerald-950/30 dark:text-emerald-400 border border-emerald-100 dark:border-emerald-900 group-hover:scale-105 transition-transform duration-200">
+              <div className="p-2.5 rounded-xl bg-success/10 text-success border border-success/20 group-hover:scale-105 transition-transform duration-200">
                 <Shield className="h-5 w-5" />
               </div>
               <div className="min-w-0 flex-1">
@@ -649,14 +646,14 @@ export function ProjectDetailPage() {
                 <p className="text-sm font-semibold tracking-tight mt-0.5 truncate">
                   {project.support_package.name}
                 </p>
-                <p className="text-xs text-muted-foreground/80 mt-0.5">
+                <p className="text-xs text-muted-foreground/80 mt-0.5 tabular-nums">
                   {formatMoney(project.support_package.price_monthly)}/mo
                 </p>
               </div>
             </div>
           )}
           <div className="flex items-center gap-3.5 rounded-xl border bg-card/45 hover:bg-card/85 transition-all duration-200 shadow-sm p-4 backdrop-blur-sm group flex-1">
-            <div className="p-2.5 rounded-xl bg-purple-50 text-purple-600 dark:bg-purple-950/30 dark:text-purple-400 border border-purple-100 dark:border-purple-900 group-hover:scale-105 transition-transform duration-200">
+            <div className="p-2.5 rounded-xl bg-primary/10 text-primary border border-primary/20 group-hover:scale-105 transition-transform duration-200">
               <Globe className="h-5 w-5" />
             </div>
             <div className="min-w-0 flex-1">

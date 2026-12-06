@@ -27,6 +27,7 @@ import { toast } from "@/hooks/use-toast";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
+import { StatusBadge } from "@/components/ui/status-badge";
 import { Checkbox } from "@/components/ui/checkbox";
 import { BulkActionsBar } from "@/components/ui/bulk-actions-bar";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -923,38 +924,33 @@ export function PluginsTab({
         <Card className="border border-border/80 bg-card/60 backdrop-blur-sm shadow-sm transition-all duration-300 overflow-hidden">
           <CardHeader className="flex flex-row items-center justify-between space-y-0 py-3 px-4 bg-muted/40 border-b border-border/60">
             <div className="flex items-center gap-2">
-              <Terminal className="h-4 w-4 text-purple-600 dark:text-purple-400 animate-pulse" />
+              <Terminal className="h-4 w-4 text-primary animate-pulse" />
               <CardTitle className="text-xs font-semibold text-foreground uppercase tracking-wider">
                 Execution Progress & Log
               </CardTitle>
             </div>
             <div className="flex items-center gap-2">
               {lastJobStatus === "running" && (
-                <Badge
-                  variant="secondary"
-                  className="bg-purple-100 text-purple-800 dark:bg-purple-900/30 dark:text-purple-400 border border-purple-200 dark:border-purple-800 flex items-center gap-1 font-medium text-[10px]"
-                >
-                  <Loader2 className="h-3 w-3 animate-spin" />
-                  Running
-                </Badge>
+                <StatusBadge
+                  status="running"
+                  showDot
+                  pulse
+                  className="text-[10px]"
+                />
               )}
               {lastJobStatus === "completed" && (
-                <Badge
-                  variant="secondary"
-                  className="bg-emerald-100 text-emerald-800 dark:bg-emerald-900/30 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-800 flex items-center gap-1 font-medium text-[10px]"
-                >
-                  <CheckCircle2 className="h-3 w-3" />
-                  Success
-                </Badge>
+                <StatusBadge
+                  status="completed"
+                  label="Success"
+                  className="text-[10px]"
+                />
               )}
               {lastJobStatus === "failed" && (
-                <Badge
-                  variant="destructive"
-                  className="flex items-center gap-1 font-medium text-[10px]"
-                >
-                  <XCircle className="h-3 w-3" />
-                  Failed
-                </Badge>
+                <StatusBadge
+                  status="failed"
+                  label="Failed"
+                  className="text-[10px]"
+                />
               )}
               <Button
                 variant="ghost"
@@ -970,12 +966,12 @@ export function PluginsTab({
           </CardHeader>
           <CardContent className="p-4 max-h-[350px] overflow-y-auto font-mono text-sm">
             {lastJobStatus === "failed" && lastJobError && (
-              <div className="mb-3 p-3 rounded-lg border border-red-200 dark:border-red-900 bg-red-50/50 dark:bg-red-950/20 text-red-800 dark:text-red-300 flex items-center justify-between gap-3">
+              <div className="mb-3 p-3 rounded-lg border border-destructive/30 bg-destructive/10 text-foreground flex items-center justify-between gap-3">
                 <div className="flex items-start gap-2">
-                  <XCircle className="h-4 w-4 text-red-600 dark:text-red-400 mt-0.5 flex-shrink-0" />
+                  <XCircle className="h-4 w-4 text-destructive mt-0.5 flex-shrink-0" />
                   <div>
-                    <p className="font-semibold text-xs">Operation Failed</p>
-                    <p className="text-xs mt-0.5 font-mono break-all">
+                    <p className="font-semibold text-xs text-destructive">Operation Failed</p>
+                    <p className="text-xs mt-0.5 font-mono break-all text-destructive">
                       {lastJobError}
                     </p>
                   </div>
@@ -983,7 +979,7 @@ export function PluginsTab({
                 <Button
                   size="sm"
                   variant="outline"
-                  className="h-7 text-xs border-red-300 dark:border-red-800 hover:bg-red-100 dark:hover:bg-red-900/40 flex-shrink-0"
+                  className="h-7 text-xs border-destructive/30 hover:bg-destructive/10 text-destructive flex-shrink-0"
                   onClick={handleResetAndRefresh}
                 >
                   <RotateCcw className="h-3 w-3 mr-1" />
@@ -1025,7 +1021,7 @@ export function PluginsTab({
             composer.json
           </Button>
           {isManaging && (
-            <span className="flex items-center gap-1.5 text-xs text-blue-600 dark:text-blue-400">
+            <span className="flex items-center gap-1.5 text-xs text-info">
               <Loader2 className="h-3 w-3 animate-spin" />
               Running composer…
             </span>
@@ -1071,17 +1067,17 @@ export function PluginsTab({
               {plugins.length} plugins total
             </span>
             {updatesAvailable > 0 ? (
-              <span className="text-sm text-yellow-600 dark:text-yellow-400 font-medium">
+              <span className="text-sm text-warning font-medium">
                 {updatesAvailable} update{updatesAvailable !== 1 ? "s" : ""}{" "}
                 available
               </span>
             ) : plugins.length > 0 ? (
-              <span className="text-sm text-green-600 dark:text-green-400">
+              <span className="text-sm text-success">
                 All up to date
               </span>
             ) : null}
             {scanning && (
-              <span className="flex items-center gap-1.5 text-sm text-blue-600 dark:text-blue-400">
+              <span className="flex items-center gap-1.5 text-sm text-info">
                 <Loader2 className="h-3.5 w-3.5 animate-spin" />
                 Refreshing…
               </span>
@@ -1341,31 +1337,21 @@ export function PluginsTab({
                         </td>
                         <td className="px-4 py-3">
                           {p.status === "active" ? (
-                            <Badge
-                              variant="outline"
-                              className="bg-green-50 text-green-700 border-green-200 dark:bg-green-950/30 dark:text-green-400 dark:border-green-800 text-xs font-semibold"
-                            >
-                              Active
-                            </Badge>
+                            <StatusBadge status="online" label="Active" className="text-xs font-semibold" />
                           ) : (
-                            <Badge
-                              variant="outline"
-                              className="bg-gray-50 text-gray-500 border-gray-200 dark:bg-gray-950/30 dark:text-gray-400 dark:border-gray-800 text-xs font-medium"
-                            >
-                              Inactive
-                            </Badge>
+                            <StatusBadge status="inactive" label="Inactive" className="text-xs font-medium" />
                           )}
                         </td>
                         <td className="px-4 py-3">
                           {updateAvailable ? (
-                            <span className="flex items-center gap-1 text-yellow-600 dark:text-yellow-400 text-xs font-medium">
+                            <span className="flex items-center gap-1 text-warning text-xs font-medium">
                               <ArrowUpCircle className="h-3.5 w-3.5 shrink-0" />
                               {customLatest ??
                                 p.latest_version ??
                                 "Update available"}
                             </span>
                           ) : (
-                            <span className="flex items-center gap-1 text-green-600 dark:text-green-400 text-xs">
+                            <span className="flex items-center gap-1 text-success text-xs">
                               <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
                               Up to date
                             </span>
@@ -1390,8 +1376,8 @@ export function PluginsTab({
                               </div>
                             ) : p.managed_by_monorepo ? (
                               <Badge
-                                variant="outline"
-                                className="text-xs gap-1 w-fit bg-purple-50 text-purple-700 border-purple-200 dark:bg-purple-950/30 dark:text-purple-400 dark:border-purple-800"
+                                variant="secondary"
+                                className="text-xs gap-1 w-fit"
                               >
                                 <GitBranch className="h-2.5 w-2.5" />
                                 GitHub
@@ -1465,7 +1451,7 @@ export function PluginsTab({
                                 <Button
                                   size="sm"
                                   variant="ghost"
-                                  className="h-7 px-2 text-xs text-purple-600 hover:text-purple-700 hover:bg-purple-50 dark:hover:bg-purple-950/20"
+                                  className="h-7 px-2 text-xs text-primary hover:text-primary hover:bg-primary/10"
                                   disabled={isManaging}
                                   onClick={() =>
                                     setActionDialogState({
@@ -1513,7 +1499,7 @@ export function PluginsTab({
                                 <Button
                                   size="sm"
                                   variant="ghost"
-                                  className="h-7 px-2 text-xs text-amber-600 hover:text-amber-700 hover:bg-amber-50 dark:hover:bg-amber-950/20"
+                                  className="h-7 px-2 text-xs text-warning hover:text-warning hover:bg-warning/10"
                                   disabled={
                                     isManaging || updateCustomMutation.isPending
                                   }
@@ -1642,7 +1628,7 @@ export function PluginsTab({
                                         Latest Version:
                                       </span>
                                       <span
-                                        className={`font-mono ${p.update_available ? "text-yellow-600 dark:text-yellow-400 font-semibold" : ""}`}
+                                        className={`font-mono ${p.update_available ? "text-warning font-semibold" : ""}`}
                                       >
                                         {p.latest_version}
                                       </span>
@@ -1805,32 +1791,29 @@ export function PluginsTab({
                         </p>
                       </td>
                       <td className="px-4 py-3">
-                        <Badge
-                          variant="outline"
-                          className={
+                        <StatusBadge
+                          status={
                             row.statusTone === "success"
-                              ? "text-xs bg-green-50 text-green-700 border-green-200 dark:bg-green-950/30 dark:text-green-400 dark:border-green-800"
+                              ? "ready"
                               : row.statusTone === "warning"
-                                ? "text-xs bg-yellow-50 text-yellow-700 border-yellow-200 dark:bg-yellow-950/30 dark:text-yellow-400 dark:border-yellow-800"
-                                : row.statusTone === "muted"
-                                  ? "text-xs bg-gray-50 text-gray-500 border-gray-200 dark:bg-gray-950/30 dark:text-gray-400 dark:border-gray-800"
-                                  : "text-xs"
+                                ? "warning"
+                                : "inactive"
                           }
-                        >
-                          {row.statusLabel}
-                        </Badge>
+                          label={row.statusLabel}
+                          className="text-xs"
+                        />
                       </td>
                       <td className="px-4 py-3 text-xs font-mono text-muted-foreground">
                         {row.installedVersion ?? "—"}
                       </td>
                       <td className="px-4 py-3">
                         {row.updateAvailable ? (
-                          <span className="flex items-center gap-1 text-yellow-600 dark:text-yellow-400 text-xs font-medium">
+                          <span className="flex items-center gap-1 text-warning text-xs font-medium">
                             <ArrowUpCircle className="h-3.5 w-3.5 shrink-0" />
                             {row.latestVersion}
                           </span>
                         ) : row.installedVersion ? (
-                          <span className="flex items-center gap-1 text-green-600 dark:text-green-400 text-xs">
+                          <span className="flex items-center gap-1 text-success text-xs">
                             <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
                             Up to date
                           </span>

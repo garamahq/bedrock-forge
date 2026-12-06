@@ -239,7 +239,7 @@ export function EnvironmentQuickBar({
                 asChild
               >
                 <a href={wpAdminUrl} target="_blank" rel="noopener noreferrer">
-                  <Lock className="h-3.5 w-3.5 text-amber-500/80" />
+                  <Lock className="h-3.5 w-3.5 text-warning" />
                   <span>Admin</span>
                   <ExternalLink className="h-2.5 w-2.5 opacity-60 hidden xs:inline" />
                 </a>

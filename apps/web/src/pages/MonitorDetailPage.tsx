@@ -110,7 +110,7 @@ function StatusDot({ statusCode }: { statusCode: number | null }) {
   return (
     <span
       className={`inline-block w-2.5 h-2.5 rounded-full shrink-0 ${
-        isHttpStatusWorking(statusCode) ? "bg-green-500" : "bg-red-500"
+        isHttpStatusWorking(statusCode) ? "bg-success" : "bg-destructive"
       }`}
     />
   );
@@ -223,9 +223,9 @@ function IncidentLog({ logs }: { logs: MonitorLog[] }) {
             {log.event_type === "down" ? (
               <WifiOff className="h-4 w-4 text-destructive" />
             ) : log.event_type === "up" ? (
-              <Wifi className="h-4 w-4 text-green-500" />
+              <Wifi className="h-4 w-4 text-success" />
             ) : (
-              <Activity className="h-4 w-4 text-yellow-500" />
+              <Activity className="h-4 w-4 text-warning" />
             )}
           </div>
           <div className="flex-1 min-w-0">
@@ -235,8 +235,8 @@ function IncidentLog({ logs }: { logs: MonitorLog[] }) {
                   log.event_type === "down"
                     ? "text-destructive"
                     : log.event_type === "up"
-                      ? "text-green-600 dark:text-green-400"
-                      : "text-yellow-600 dark:text-yellow-400"
+                      ? "text-success"
+                      : "text-warning"
                 }`}
               >
                 {log.event_type === "down"
@@ -501,9 +501,9 @@ export function MonitorDetailPage() {
           </CardHeader>
           <CardContent className="px-4 pb-3">
             <p
-              className={`text-xl font-semibold ${
+              className={`text-xl font-semibold tabular-nums ${
                 isHttpStatusWorking(monitor.last_status)
-                  ? "text-green-600 dark:text-green-400"
+                  ? "text-success"
                   : monitor.last_status === null
                     ? "text-muted-foreground"
                     : "text-destructive"
@@ -531,11 +531,11 @@ export function MonitorDetailPage() {
           </CardHeader>
           <CardContent className="px-4 pb-3">
             <p
-              className={`text-xl font-semibold font-mono ${
+              className={`text-xl font-semibold font-mono tabular-nums ${
                 uptimePct >= 99
-                  ? "text-green-600 dark:text-green-400"
+                  ? "text-success"
                   : uptimePct >= 95
-                    ? "text-yellow-600 dark:text-yellow-400"
+                    ? "text-warning"
                     : "text-destructive"
               }`}
             >
@@ -588,12 +588,12 @@ export function MonitorDetailPage() {
                 {monitor.ssl_days_remaining !== null ? (
                   <>
                     <p
-                      className={`text-xl font-semibold font-mono ${
+                      className={`text-xl font-semibold font-mono tabular-nums ${
                         monitor.ssl_days_remaining <= 7
                           ? "text-destructive"
                           : monitor.ssl_days_remaining <= 30
-                            ? "text-yellow-600 dark:text-yellow-400"
-                            : "text-green-600 dark:text-green-400"
+                            ? "text-warning"
+                            : "text-success"
                       }`}
                     >
                       {monitor.ssl_days_remaining}d
@@ -625,7 +625,7 @@ export function MonitorDetailPage() {
                     monitor.dns_resolves === null
                       ? "text-muted-foreground"
                       : monitor.dns_resolves
-                        ? "text-green-600 dark:text-green-400"
+                        ? "text-success"
                         : "text-destructive"
                   }`}
                 >
@@ -654,7 +654,7 @@ export function MonitorDetailPage() {
                     monitor.keyword_found === null
                       ? "text-muted-foreground"
                       : monitor.keyword_found
-                        ? "text-green-600 dark:text-green-400"
+                        ? "text-success"
                         : "text-destructive"
                   }`}
                 >
@@ -813,7 +813,7 @@ export function MonitorDetailPage() {
                           <span
                             className={
                               r.is_up
-                                ? "text-green-600 dark:text-green-400 font-medium"
+                                ? "text-success font-medium"
                                 : "text-destructive font-medium"
                             }
                           >
@@ -839,7 +839,7 @@ export function MonitorDetailPage() {
                           {r.dns_resolves == null ? (
                             <span className="text-muted-foreground">—</span>
                           ) : r.dns_resolves ? (
-                            <Globe className="h-3 w-3 text-green-500 mx-auto" />
+                            <Globe className="h-3 w-3 text-success mx-auto" />
                           ) : (
                             <Globe className="h-3 w-3 text-destructive mx-auto" />
                           )}
@@ -850,7 +850,7 @@ export function MonitorDetailPage() {
                           {r.keyword_found == null ? (
                             <span className="text-muted-foreground">—</span>
                           ) : r.keyword_found ? (
-                            <Type className="h-3 w-3 text-green-500 mx-auto" />
+                            <Type className="h-3 w-3 text-success mx-auto" />
                           ) : (
                             <Type className="h-3 w-3 text-destructive mx-auto" />
                           )}
