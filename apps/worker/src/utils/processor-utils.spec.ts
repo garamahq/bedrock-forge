@@ -3,6 +3,8 @@ import {
   flipProtocol,
   createRemoteMyCnf,
   cleanupRemoteMyCnf,
+  buildMysqlCliCommand,
+  verifyRemoteMysqlAuth,
   isValidTableName,
   sanitizeTableList,
   pushRemoteScript,
@@ -441,5 +443,49 @@ describe("fixCyberPanelOwnership", () => {
     expect(findCmd).toContain("! -perm /111 -perm /077 -exec chmod 644");
     expect(executedCommands.some((c) => c.includes("chattr -R"))).toBe(false);
     expect(executedCommands.some((c) => c.startsWith("chown -R "))).toBe(false);
+  });
+});
+
+describe("buildMysqlCliCommand & verifyRemoteMysqlAuth (#138)", () => {
+  it("isolates mysql and mysqldump commands from /root/.my.cnf via HOME=/nonexistent", () => {
+    expect(buildMysqlCliCommand("mysql", "/tmp/test.cnf", "mydb -sN -e 'SELECT 1'")).toBe(
+      "HOME=/nonexistent mysql --defaults-extra-file='/tmp/test.cnf' mydb -sN -e 'SELECT 1'",
+    );
+    expect(
+      buildMysqlCliCommand("mysqldump", "/tmp/dump.cnf", "--single-transaction mydb"),
+    ).toBe(
+      "HOME=/nonexistent mysqldump --defaults-extra-file='/tmp/dump.cnf' --single-transaction mydb",
+    );
+  });
+
+  it("verifies MySQL authentication in isolation and cleans up temporary .my.cnf", async () => {
+    const executed: string[] = [];
+    const mockExecutor = {
+      pushFile: jest.fn().mockResolvedValue(undefined),
+      execute: jest.fn().mockImplementation((cmd: string) => {
+        executed.push(cmd);
+        if (cmd.includes("SELECT 1")) {
+          return Promise.resolve({
+            code: 1,
+            stdout: "",
+            stderr: "ERROR 1045 (28000): Access denied",
+          });
+        }
+        return Promise.resolve({ code: 0, stdout: "", stderr: "" });
+      }),
+    } as any;
+
+    const result = await verifyRemoteMysqlAuth(
+      mockExecutor,
+      { dbUser: "u", dbPassword: "bad", dbHost: "localhost", dbName: "db" },
+      "job-1",
+      "chk",
+      { requireDatabase: true },
+    );
+
+    expect(result.ok).toBe(false);
+    expect(result.error).toContain("Access denied");
+    expect(executed.some((c) => c.startsWith("HOME=/nonexistent mysql "))).toBe(true);
+    expect(executed.some((c) => c.includes("rm -f "))).toBe(true);
   });
 });

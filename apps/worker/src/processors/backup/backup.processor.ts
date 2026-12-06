@@ -32,6 +32,7 @@ import {
   pushRemoteScript,
   createRemoteMyCnf,
   cleanupRemoteMyCnf,
+  buildMysqlCliCommand,
   WpCliBuilder,
   resolveSitePhpBinary,
   resolveWpCorePath,
@@ -1686,7 +1687,11 @@ export class BackupProcessor extends WorkerHost {
         "forge_sql_restore",
       );
 
-      const importCmd = `mysql --defaults-extra-file=${shellQuote(myCnfPath)} ${shellQuote(dbName)} < ${shellQuote(remoteSqlPath)}`;
+      const importCmd = buildMysqlCliCommand(
+        "mysql",
+        myCnfPath,
+        `${shellQuote(dbName)} < ${shellQuote(remoteSqlPath)}`,
+      );
       const importRes = await executor.execute(importCmd, { timeout: 20 * 60 * 1000 });
       if (importRes.code !== 0) {
         throw new Error(`mysql import failed (exit ${importRes.code}): ${importRes.stderr}`);

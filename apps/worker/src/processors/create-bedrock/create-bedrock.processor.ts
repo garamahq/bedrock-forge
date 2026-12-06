@@ -24,6 +24,7 @@ import {
   fixCyberPanelOwnership,
   createRemoteMyCnf,
   cleanupRemoteMyCnf,
+  buildMysqlCliCommand,
   WpCliBuilder,
   detectSiteOwnerAndGroup,
 } from "../../utils/processor-utils";
@@ -185,7 +186,11 @@ export class CreateBedrockProcessor extends WorkerHost {
               );
             }
             const extCheck = await executor.execute(
-              `mysql --defaults-extra-file=${shellQuote(checkCnf)} -e ${shellQuote(`CREATE DATABASE IF NOT EXISTS \`${safeDbName}\`; SELECT 1;`)}`,
+              buildMysqlCliCommand(
+                "mysql",
+                checkCnf,
+                `-e ${shellQuote(`CREATE DATABASE IF NOT EXISTS \`${safeDbName}\`; SELECT 1;`)}`,
+              ),
             );
             if (extCheck.code !== 0) {
               throw new Error(
@@ -296,7 +301,11 @@ export class CreateBedrockProcessor extends WorkerHost {
         );
         try {
           const dumpResult = await srcExecutor.execute(
-            `mysqldump --defaults-extra-file=${shellQuote(srcMycnf)} --single-transaction --quick ${shellQuote(srcCreds.dbName)} > ${shellQuote(dumpTmp)}`,
+            buildMysqlCliCommand(
+              "mysqldump",
+              srcMycnf,
+              `--single-transaction --quick ${shellQuote(srcCreds.dbName)} > ${shellQuote(dumpTmp)}`,
+            ),
           );
           if (dumpResult.code !== 0) {
             throw new Error(
@@ -336,7 +345,11 @@ export class CreateBedrockProcessor extends WorkerHost {
             "cb_tgt",
           );
           const importResult = await executor.execute(
-            `mysql --defaults-extra-file=${shellQuote(tgtMycnf)} ${shellQuote(dbName)} < ${shellQuote(dumpTmp)}`,
+            buildMysqlCliCommand(
+              "mysql",
+              tgtMycnf,
+              `${shellQuote(dbName)} < ${shellQuote(dumpTmp)}`,
+            ),
           );
           if (importResult.code !== 0) {
             throw new Error(

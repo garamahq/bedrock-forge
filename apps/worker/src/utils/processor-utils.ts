@@ -684,6 +684,58 @@ export async function cleanupRemoteMyCnf(
 }
 
 /**
+ * Build a mysql/mysqldump CLI command isolated from the remote user's ~/.my.cnf
+ * (e.g. /root/.my.cnf on CyberPanel hosts) so invalid credentials cannot be
+ * masked by ambient root option files while still honoring /etc/my.cnf defaults.
+ */
+export function buildMysqlCliCommand(
+  binary: "mysql" | "mysqldump",
+  mycnfPath: string,
+  args: string,
+): string {
+  const trimmedArgs = args.trim();
+  return `HOME=/nonexistent ${binary} --defaults-extra-file=${shellQuote(mycnfPath)}${trimmedArgs ? ` ${trimmedArgs}` : ""}`;
+}
+
+/**
+ * Verify MySQL credentials against the remote database host in isolation from
+ * /root/.my.cnf. When `requireDatabase` is false, validates authentication only
+ * (safe before target DB creation during sync:clone).
+ */
+export async function verifyRemoteMysqlAuth(
+  executor: Pick<RemoteExecutorService, "execute" | "pushFile">,
+  creds: { dbUser: string; dbPassword?: string; dbHost: string; dbName?: string },
+  jobId: string | number,
+  prefix = "forge_auth",
+  options: { requireDatabase?: boolean } = {},
+): Promise<{ ok: boolean; error?: string }> {
+  const requireDatabase = Boolean(options.requireDatabase && creds.dbName);
+  const mycnf = await createRemoteMyCnf(
+    executor as RemoteExecutorService,
+    creds,
+    jobId,
+    prefix,
+    { includeDatabase: requireDatabase },
+  );
+  try {
+    const dbArg = requireDatabase && creds.dbName ? `${shellQuote(creds.dbName)} ` : "";
+    const result = await executor.execute(
+      buildMysqlCliCommand("mysql", mycnf, `${dbArg}-sN -e 'SELECT 1'`),
+      { timeout: 15_000 },
+    );
+    if (result.code === 0) {
+      return { ok: true };
+    }
+    return {
+      ok: false,
+      error: (result.stderr || result.stdout || `exit ${result.code}`).trim(),
+    };
+  } finally {
+    await cleanupRemoteMyCnf(executor as RemoteExecutorService, mycnf);
+  }
+}
+
+/**
  * Validate that a table name contains only safe characters to prevent shell/SQL injection.
  */
 export function isValidTableName(tableName: string): boolean {

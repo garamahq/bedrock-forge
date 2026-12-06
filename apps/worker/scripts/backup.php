@@ -818,7 +818,7 @@ if ($restore) {
             $forgeCleanupState['mycnf'] = $mycnfFile;
 
             $importCmd = sprintf(
-                'mysql --defaults-extra-file=%s %s 2>&1',
+                'HOME=/nonexistent mysql --defaults-extra-file=%s %s 2>&1',
                 escapeshellarg($mycnfFile),
                 escapeshellarg($creds['DB_NAME'])
             );
@@ -1061,7 +1061,7 @@ function estimateMysqlBytes(string $mycnfFile, string $dbPort, string $dbName): 
         str_replace("'", "''", $dbName)
     );
     $cmd = sprintf(
-        'mysql --defaults-extra-file=%s%s -N -s -e %s 2>/dev/null',
+        'HOME=/nonexistent mysql --defaults-extra-file=%s%s -N -s -e %s 2>/dev/null',
         escapeshellarg($mycnfFile),
         $dbPort,
         escapeshellarg($query)
@@ -1176,7 +1176,7 @@ if ($type === 'full' || $type === 'db_only' || $isIncremental) {
     }
 
     $cmd = sprintf(
-        'mysqldump --defaults-extra-file=%s --single-transaction --quick %s > %s 2>%s',
+        'HOME=/nonexistent mysqldump --defaults-extra-file=%s --single-transaction --quick %s > %s 2>%s',
         escapeshellarg($mycnfFile),
         escapeshellarg($creds['DB_NAME']),
         escapeshellarg($dbDumpFile),

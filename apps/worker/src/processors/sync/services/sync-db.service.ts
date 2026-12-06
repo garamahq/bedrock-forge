@@ -18,6 +18,8 @@ import {
   flipProtocol,
   createRemoteMyCnf,
   cleanupRemoteMyCnf,
+  buildMysqlCliCommand,
+  verifyRemoteMysqlAuth,
   pushRemoteScript,
   WpCliBuilder,
   sanitizeTableList,
@@ -88,9 +90,13 @@ export class SyncDbService {
     const prefix = await this.resolveOptionsPrefix(executor, creds, mycnf);
     if (!prefix) {
       const tableCount = await executor.execute(
-        `mysql --defaults-extra-file=${shellQuote(mycnf)} ${shellQuote(creds.dbName)} -sN -e ${shellQuote(
-          `SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='${escapeMysql(creds.dbName)}'`,
-        )}`,
+        buildMysqlCliCommand(
+          "mysql",
+          mycnf,
+          `${shellQuote(creds.dbName)} -sN -e ${shellQuote(
+            `SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='${escapeMysql(creds.dbName)}'`,
+          )}`,
+        ),
       );
       if (tableCount.code !== 0) {
         throw new Error(
@@ -114,7 +120,11 @@ export class SyncDbService {
 
     const query = `SELECT option_value FROM \`${prefix}options\` WHERE option_name = 'blog_public' LIMIT 1`;
     const result = await executor.execute(
-      `mysql --defaults-extra-file=${shellQuote(mycnf)} ${shellQuote(creds.dbName)} -sN -e ${shellQuote(query)}`,
+      buildMysqlCliCommand(
+        "mysql",
+        mycnf,
+        `${shellQuote(creds.dbName)} -sN -e ${shellQuote(query)}`,
+      ),
     );
     if (result.code !== 0) {
       throw new Error(
@@ -158,7 +168,11 @@ export class SyncDbService {
       `VALUES ('blog_public', '${value}', 'yes') ` +
       `ON DUPLICATE KEY UPDATE option_value = VALUES(option_value)`;
     const result = await executor.execute(
-      `mysql --defaults-extra-file=${shellQuote(mycnf)} ${shellQuote(creds.dbName)} -e ${shellQuote(query)}`,
+      buildMysqlCliCommand(
+        "mysql",
+        mycnf,
+        `${shellQuote(creds.dbName)} -e ${shellQuote(query)}`,
+      ),
     );
     if (result.code !== 0) {
       throw new Error(
@@ -195,7 +209,11 @@ export class SyncDbService {
       `WHERE table_schema = '${escapeMysql(creds.dbName)}' ` +
       `AND TABLE_NAME IN (${tableNames})`;
     const result = await executor.execute(
-      `mysql --defaults-extra-file=${shellQuote(mycnf)} ${shellQuote(creds.dbName)} -sN -e ${shellQuote(query)}`,
+      buildMysqlCliCommand(
+        "mysql",
+        mycnf,
+        `${shellQuote(creds.dbName)} -sN -e ${shellQuote(query)}`,
+      ),
     );
     if (result.code !== 0) {
       throw new Error(
@@ -227,9 +245,13 @@ export class SyncDbService {
 
     const optionsTable = `${prefix}options`;
     const installationCheck = await executor.execute(
-      `mysql --defaults-extra-file=${shellQuote(mycnf)} ${shellQuote(creds.dbName)} -sN -e ${shellQuote(
-        `SELECT COUNT(*) FROM \`${optionsTable}\` WHERE option_name LIKE 'secure_guard_%' OR (option_name = 'active_plugins' AND option_value LIKE '%wp-secure-guard/secure-guard.php%')`,
-      )}`,
+      buildMysqlCliCommand(
+        "mysql",
+        mycnf,
+        `${shellQuote(creds.dbName)} -sN -e ${shellQuote(
+          `SELECT COUNT(*) FROM \`${optionsTable}\` WHERE option_name LIKE 'secure_guard_%' OR (option_name = 'active_plugins' AND option_value LIKE '%wp-secure-guard/secure-guard.php%')`,
+        )}`,
+      ),
     );
     if (installationCheck.code !== 0) {
       throw new Error(
@@ -258,7 +280,11 @@ export class SyncDbService {
       `VALUES ('secure_guard_plugin_version', '0.0.0', 'no') ` +
       `ON DUPLICATE KEY UPDATE option_value = VALUES(option_value)`;
     const result = await executor.execute(
-      `mysql --defaults-extra-file=${shellQuote(mycnf)} ${shellQuote(creds.dbName)} -e ${shellQuote(query)}`,
+      buildMysqlCliCommand(
+        "mysql",
+        mycnf,
+        `${shellQuote(creds.dbName)} -e ${shellQuote(query)}`,
+      ),
     );
     if (result.code !== 0) {
       throw new Error(
@@ -282,9 +308,13 @@ export class SyncDbService {
     const prefix = await this.resolveOptionsPrefix(executor, creds, mycnf);
     if (!prefix) {
       const tableCount = await executor.execute(
-        `mysql --defaults-extra-file=${shellQuote(mycnf)} ${shellQuote(creds.dbName)} -sN -e ${shellQuote(
-          `SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='${escapeMysql(creds.dbName)}'`,
-        )}`,
+        buildMysqlCliCommand(
+          "mysql",
+          mycnf,
+          `${shellQuote(creds.dbName)} -sN -e ${shellQuote(
+            `SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='${escapeMysql(creds.dbName)}'`,
+          )}`,
+        ),
       );
       if (tableCount.code !== 0) {
         throw new Error(
@@ -312,7 +342,11 @@ export class SyncDbService {
       `WHERE option_name = 'active_plugins' ` +
       `OR (LEFT(option_name, 13) = 'secure_guard_' AND option_name <> 'secure_guard_lock_state')`;
     const result = await executor.execute(
-      `mysql --defaults-extra-file=${shellQuote(mycnf)} ${shellQuote(creds.dbName)} -sN -e ${shellQuote(query)}`,
+      buildMysqlCliCommand(
+        "mysql",
+        mycnf,
+        `${shellQuote(creds.dbName)} -sN -e ${shellQuote(query)}`,
+      ),
     );
     if (result.code !== 0) {
       throw new Error(
@@ -360,9 +394,13 @@ export class SyncDbService {
 
     const table = `${snapshot.prefix}options`;
     const tableCheck = await executor.execute(
-      `mysql --defaults-extra-file=${shellQuote(mycnf)} ${shellQuote(creds.dbName)} -sN -e ${shellQuote(
-        `SELECT TABLE_NAME FROM information_schema.tables WHERE table_schema='${escapeMysql(creds.dbName)}' AND TABLE_NAME='${escapeMysql(table)}' LIMIT 1`,
-      )}`,
+      buildMysqlCliCommand(
+        "mysql",
+        mycnf,
+        `${shellQuote(creds.dbName)} -sN -e ${shellQuote(
+          `SELECT TABLE_NAME FROM information_schema.tables WHERE table_schema='${escapeMysql(creds.dbName)}' AND TABLE_NAME='${escapeMysql(table)}' LIMIT 1`,
+        )}`,
+      ),
     );
     if (tableCheck.code !== 0 || tableCheck.stdout.trim() !== table) {
       throw new Error(
@@ -390,7 +428,11 @@ export class SyncDbService {
       });
 
       const result = await executor.execute(
-        `mysql --defaults-extra-file=${shellQuote(mycnf)} ${shellQuote(creds.dbName)} < ${shellQuote(sqlFile)}`,
+        buildMysqlCliCommand(
+          "mysql",
+          mycnf,
+          `${shellQuote(creds.dbName)} < ${shellQuote(sqlFile)}`,
+        ),
       );
       if (result.code !== 0) {
         throw new Error(
@@ -432,7 +474,11 @@ export class SyncDbService {
       `WHERE table_schema = '${escapeMysql(creds.dbName)}' ` +
       `AND table_name LIKE '%options' ORDER BY LENGTH(table_name) ASC LIMIT 1`;
     const result = await executor.execute(
-      `mysql --defaults-extra-file=${shellQuote(mycnf)} ${shellQuote(creds.dbName)} -sN -e ${shellQuote(query)}`,
+      buildMysqlCliCommand(
+        "mysql",
+        mycnf,
+        `${shellQuote(creds.dbName)} -sN -e ${shellQuote(query)}`,
+      ),
     );
     if (result.code !== 0) {
       throw new Error(
@@ -444,7 +490,8 @@ export class SyncDbService {
   }
 
   /**
-   * Resolve DB credentials from a remote environment.
+   * Resolve DB credentials from a remote environment and verify MySQL auth
+   * before returning them (isolated from /root/.my.cnf).
    */
   async resolveCredentials(
     executor: Executor,
@@ -465,12 +512,26 @@ export class SyncDbService {
           dbPassword: this.encryption.decrypt(stored.db_password_encrypted),
           dbName: this.encryption.decrypt(stored.db_name_encrypted),
         };
+        const authCheck = await verifyRemoteMysqlAuth(
+          executor,
+          creds,
+          `cred_${environmentId}`,
+          "forge_cred_chk",
+          { requireDatabase: false },
+        );
+        if (authCheck.ok) {
+          await tracker.track({
+            step: `${label} credentials from Bedrock Forge (stored, verified)`,
+            level: "info",
+            detail: `host=${creds.dbHost} user=${creds.dbUser} db=${creds.dbName}`,
+          });
+          return creds;
+        }
         await tracker.track({
-          step: `${label} credentials from Bedrock Forge (stored)`,
-          level: "info",
-          detail: `host=${creds.dbHost} user=${creds.dbUser} db=${creds.dbName}`,
+          step: `${label} stored credentials failed MySQL auth check — falling back to filesystem`,
+          level: "warn",
+          detail: authCheck.error ?? "Authentication failed",
         });
-        return creds;
       }
     } catch (e) {
       await tracker.track({
@@ -481,114 +542,86 @@ export class SyncDbService {
     }
 
     const parentDir = rootPath.replace(/\/[^/]+\/?$/, "");
+    const candidateFiles = [
+      {
+        path: `${rootPath}/wp-config.php`,
+        label: `${label} credentials from wp-config.php`,
+        unparsedStep: `${label} wp-config.php found but credentials could not be parsed`,
+        unreadableStep: `${label} wp-config.php not readable at root path`,
+      },
+      {
+        path: `${parentDir}/wp-config.php`,
+        label: `${label} credentials from wp-config.php (above root)`,
+        unparsedStep: `${label} wp-config.php above root found but credentials could not be parsed`,
+        unreadableStep: `${label} wp-config.php not readable above root path`,
+      },
+      {
+        path: `${rootPath}/.env`,
+        label: `${label} credentials from .env (inside root)`,
+        unparsedStep: `${label} .env inside root found but credentials could not be parsed`,
+        unreadableStep: `${label} .env not readable inside root path`,
+      },
+      {
+        path: `${parentDir}/.env`,
+        label: `${label} credentials from .env (Bedrock — above root)`,
+        unparsedStep: `${label} .env above root found but credentials could not be parsed`,
+        unreadableStep: `${label} .env not readable above root path`,
+      },
+    ];
 
-    // Attempt 1: wp-config.php inside root_path (standard WordPress)
-    const wpConfigInRoot = `${rootPath}/wp-config.php`;
-    try {
-      const buf = await executor.pullFile(wpConfigInRoot);
-      const creds = this.credParser.parse(buf.toString("utf8"));
-      if (creds) {
+    for (const candidate of candidateFiles) {
+      try {
+        const buf = await executor.pullFile(candidate.path);
+        const creds = this.credParser.parse(buf.toString("utf8"));
+        if (creds) {
+          const typedCreds = creds as Creds;
+          const authCheck = await verifyRemoteMysqlAuth(
+            executor,
+            typedCreds,
+            `cred_fs_${environmentId}`,
+            "forge_cred_fs",
+            { requireDatabase: false },
+          );
+          if (!authCheck.ok) {
+            await tracker.track({
+              step: `${label} credentials in ${candidate.path} failed MySQL auth check`,
+              level: "warn",
+              detail: authCheck.error ?? "Authentication failed",
+            });
+            throw new Error(
+              `Database credentials for ${label} (${candidate.path}) failed MySQL authentication: ${authCheck.error}`,
+            );
+          }
+          await tracker.track({
+            step: candidate.label,
+            level: "info",
+            detail: candidate.path,
+          });
+          return typedCreds;
+        }
         await tracker.track({
-          step: `${label} credentials from wp-config.php`,
-          level: "info",
-          detail: wpConfigInRoot,
+          step: candidate.unparsedStep,
+          level: "warn",
+          detail: candidate.path,
         });
-        return creds as Creds;
-      }
-      await tracker.track({
-        step: `${label} wp-config.php found but credentials could not be parsed`,
-        level: "warn",
-        detail: wpConfigInRoot,
-      });
-    } catch (e) {
-      await tracker.track({
-        step: `${label} wp-config.php not readable at root path`,
-        level: "warn",
-        detail: `${wpConfigInRoot}: ${e instanceof Error ? e.message : String(e)}`,
-      });
-    }
-
-    // Attempt 2: wp-config.php one level above root_path
-    const wpConfigAbove = `${parentDir}/wp-config.php`;
-    try {
-      const buf = await executor.pullFile(wpConfigAbove);
-      const creds = this.credParser.parse(buf.toString("utf8"));
-      if (creds) {
+      } catch (e) {
+        if (
+          e instanceof Error &&
+          e.message.includes("failed MySQL authentication")
+        ) {
+          throw e;
+        }
         await tracker.track({
-          step: `${label} credentials from wp-config.php (above root)`,
-          level: "info",
-          detail: wpConfigAbove,
+          step: candidate.unreadableStep,
+          level: "warn",
+          detail: `${candidate.path}: ${e instanceof Error ? e.message : String(e)}`,
         });
-        return creds as Creds;
       }
-      await tracker.track({
-        step: `${label} wp-config.php above root found but credentials could not be parsed`,
-        level: "warn",
-        detail: wpConfigAbove,
-      });
-    } catch (e) {
-      await tracker.track({
-        step: `${label} wp-config.php not readable above root path`,
-        level: "warn",
-        detail: `${wpConfigAbove}: ${e instanceof Error ? e.message : String(e)}`,
-      });
-    }
-
-    // Attempt 3: .env inside root_path
-    const envInRoot = `${rootPath}/.env`;
-    try {
-      const buf = await executor.pullFile(envInRoot);
-      const creds = this.credParser.parse(buf.toString("utf8"));
-      if (creds) {
-        await tracker.track({
-          step: `${label} credentials from .env (inside root)`,
-          level: "info",
-          detail: envInRoot,
-        });
-        return creds as Creds;
-      }
-      await tracker.track({
-        step: `${label} .env inside root found but credentials could not be parsed`,
-        level: "warn",
-        detail: envInRoot,
-      });
-    } catch (e) {
-      await tracker.track({
-        step: `${label} .env not readable inside root path`,
-        level: "warn",
-        detail: `${envInRoot}: ${e instanceof Error ? e.message : String(e)}`,
-      });
-    }
-
-    // Attempt 4: .env one directory above root_path
-    const parentEnv = `${parentDir}/.env`;
-    try {
-      const buf = await executor.pullFile(parentEnv);
-      const creds = this.credParser.parse(buf.toString("utf8"));
-      if (creds) {
-        await tracker.track({
-          step: `${label} credentials from .env (Bedrock — above root)`,
-          level: "info",
-          detail: parentEnv,
-        });
-        return creds as Creds;
-      }
-      await tracker.track({
-        step: `${label} .env above root found but credentials could not be parsed`,
-        level: "warn",
-        detail: parentEnv,
-      });
-    } catch (e) {
-      await tracker.track({
-        step: `${label} .env not readable above root path`,
-        level: "warn",
-        detail: `${parentEnv}: ${e instanceof Error ? e.message : String(e)}`,
-      });
     }
 
     throw new Error(
       `Could not resolve database credentials for ${label} environment at ${rootPath}. ` +
-        `Tried: ${wpConfigInRoot}, ${wpConfigAbove}, ${envInRoot}, ${parentEnv}. ` +
+        `Tried: ${candidateFiles.map((c) => c.path).join(", ")}. ` +
         `Check the execution log above for per-file error details.`,
     );
   }
@@ -617,9 +650,13 @@ export class SyncDbService {
     try {
       urlMycnf = await createRemoteMyCnf(executor, creds, `url_${Date.now()}`);
       const pfxRes = await executor.execute(
-        `mysql --defaults-extra-file=${shellQuote(urlMycnf)} ${shellQuote(creds.dbName)} -sN -e ${shellQuote(
-          `SELECT REPLACE(table_name,'options','') FROM information_schema.tables WHERE table_schema='${escapeMysql(creds.dbName)}' AND table_name LIKE '%options' LIMIT 1`,
-        )}`,
+        buildMysqlCliCommand(
+          "mysql",
+          urlMycnf,
+          `${shellQuote(creds.dbName)} -sN -e ${shellQuote(
+            `SELECT REPLACE(table_name,'options','') FROM information_schema.tables WHERE table_schema='${escapeMysql(creds.dbName)}' AND table_name LIKE '%options' LIMIT 1`,
+          )}`,
+        ),
       );
       const tblPrefix =
         pfxRes.code === 0 && pfxRes.stdout.trim()
@@ -627,7 +664,11 @@ export class SyncDbService {
           : "wp_";
       const query = `SELECT option_value FROM \`${tblPrefix}options\` WHERE option_name = 'siteurl' LIMIT 1`;
       const result = await executor.execute(
-        `mysql --defaults-extra-file=${shellQuote(urlMycnf)} ${shellQuote(creds.dbName)} -sN -e ${shellQuote(query)}`,
+        buildMysqlCliCommand(
+          "mysql",
+          urlMycnf,
+          `${shellQuote(creds.dbName)} -sN -e ${shellQuote(query)}`,
+        ),
       );
       if (result.code === 0 && result.stdout.trim()) {
         const url = result.stdout.trim().replace(/\/$/, "");
@@ -670,9 +711,13 @@ export class SyncDbService {
       .map((t) => `'${escapeMysql(t)}'`)
       .join(",");
     const result = await executor.execute(
-      `mysql --defaults-extra-file=${shellQuote(mycnf)} ${shellQuote(dbName)} -sN -e ${shellQuote(
-        `SELECT TABLE_NAME FROM information_schema.tables WHERE table_schema='${escapeMysql(dbName)}' AND TABLE_NAME IN (${quotedTables})`,
-      )}`,
+      buildMysqlCliCommand(
+        "mysql",
+        mycnf,
+        `${shellQuote(dbName)} -sN -e ${shellQuote(
+          `SELECT TABLE_NAME FROM information_schema.tables WHERE table_schema='${escapeMysql(dbName)}' AND TABLE_NAME IN (${quotedTables})`,
+        )}`,
+      ),
       { timeout: 30_000 },
     );
     if (result.code !== 0) {
@@ -728,7 +773,11 @@ export class SyncDbService {
     try {
       const prefixQuery = `SELECT REPLACE(table_name,'options','') FROM information_schema.tables WHERE table_schema='${escapeMysql(creds.dbName)}' AND table_name LIKE '%options' LIMIT 1`;
       const prefixResult = await executor.execute(
-        `mysql --defaults-extra-file=${shellQuote(tgtMycnf)} ${shellQuote(creds.dbName)} -sN -e ${shellQuote(prefixQuery)}`,
+        buildMysqlCliCommand(
+          "mysql",
+          tgtMycnf,
+          `${shellQuote(creds.dbName)} -sN -e ${shellQuote(prefixQuery)}`,
+        ),
       );
       if (prefixResult.code === 0 && prefixResult.stdout.trim()) {
         prefix = prefixResult.stdout.trim();
@@ -761,7 +810,11 @@ export class SyncDbService {
     let result;
     try {
       result = await executor.execute(
-        `mysql --defaults-extra-file=${shellQuote(tgtMycnf)} ${shellQuote(creds.dbName)} < ${shellQuote(queriesSqlFile)}`,
+        buildMysqlCliCommand(
+          "mysql",
+          tgtMycnf,
+          `${shellQuote(creds.dbName)} < ${shellQuote(queriesSqlFile)}`,
+        ),
         { timeout: 5 * 60_000 },
       );
     } finally {
@@ -835,7 +888,11 @@ export class SyncDbService {
     let dumpResult;
     try {
       dumpResult = await targetExecutor.execute(
-        `mysqldump --defaults-extra-file=${shellQuote(sbMycnf)} --single-transaction --quick ${shellQuote(targetCreds.dbName)} > ${shellQuote(remoteTemp)}`,
+        buildMysqlCliCommand(
+          "mysqldump",
+          sbMycnf,
+          `--single-transaction --quick ${shellQuote(targetCreds.dbName)} > ${shellQuote(remoteTemp)}`,
+        ),
       );
     } finally {
       await cleanupRemoteMyCnf(targetExecutor, sbMycnf);
@@ -1048,9 +1105,13 @@ export class SyncDbService {
     let p = "wp_";
     try {
       const prefixResult = await executor.execute(
-        `mysql --defaults-extra-file=${shellQuote(srMycnf)} ${shellQuote(creds.dbName)} -sN -e ${shellQuote(
-          `SELECT REPLACE(table_name,'options','') FROM information_schema.tables WHERE table_schema='${escapeMysql(creds.dbName)}' AND table_name LIKE '%options' LIMIT 1`,
-        )}`,
+        buildMysqlCliCommand(
+          "mysql",
+          srMycnf,
+          `${shellQuote(creds.dbName)} -sN -e ${shellQuote(
+            `SELECT REPLACE(table_name,'options','') FROM information_schema.tables WHERE table_schema='${escapeMysql(creds.dbName)}' AND table_name LIKE '%options' LIMIT 1`,
+          )}`,
+        ),
       );
       if (prefixResult.code === 0 && prefixResult.stdout.trim()) {
         p = prefixResult.stdout.trim();
@@ -1065,7 +1126,6 @@ export class SyncDbService {
       detail: `prefix=${p}`,
     });
 
-    let phpSuccess = true;
     const allPairs = [...pairs, ...jsonPairs, ...urlEncodedPairs];
     try {
       for (const [oldUrl, newUrl] of allPairs) {
@@ -1081,29 +1141,43 @@ export class SyncDbService {
               : ""),
           { timeout: 5 * 60_000 },
         );
-        if (phpResult.code !== 0) {
-          await tracker.track({
-            step: "PHP search-replace failed — falling back to SQL",
-            level: "warn",
-            detail: (phpResult.stderr || phpResult.stdout || "").slice(0, 300),
-          });
-          phpSuccess = false;
-          break;
-        }
+
+        let parsed: {
+          tables_scanned?: number;
+          rows_affected?: number;
+          errors?: string[];
+        } | null = null;
         try {
-          const parsed = JSON.parse(phpResult.stdout) as {
-            tables_scanned: number;
-            rows_affected: number;
-            errors: string[];
-          };
+          parsed = JSON.parse(phpResult.stdout.trim());
+        } catch {
+          parsed = null;
+        }
+
+        if (
+          phpResult.code !== 0 ||
+          (parsed?.errors && parsed.errors.length > 0)
+        ) {
+          const detail = parsed?.errors?.length
+            ? parsed.errors.join("; ")
+            : (phpResult.stderr || phpResult.stdout || `exit ${phpResult.code}`).trim();
+          await tracker.track({
+            step: "Serialization-aware URL search-replace failed",
+            level: "error",
+            detail: `${oldUrl} → ${newUrl}: ${detail.slice(0, 300)}`,
+          });
+          throw new Error(
+            `Serialization-aware URL search-replace failed for ${oldUrl} → ${newUrl} ` +
+              `(refusing destructive raw SQL REPLACE fallback): ${detail}`,
+          );
+        }
+
+        if (parsed) {
           await tracker.track({
             step: `PHP search-replace: ${oldUrl} → ${newUrl}`,
             level: "info",
-            detail: `${parsed.tables_scanned} tables scanned, ${parsed.rows_affected} rows updated${
-              parsed.errors.length ? ` (${parsed.errors.length} errors)` : ""
-            }`,
+            detail: `${parsed.tables_scanned ?? 0} tables scanned, ${parsed.rows_affected ?? 0} rows updated`,
           });
-        } catch {
+        } else {
           await tracker.track({
             step: `PHP search-replace: ${oldUrl} → ${newUrl}`,
             level: "info",
@@ -1116,96 +1190,10 @@ export class SyncDbService {
       await executor.execute(`rm -f ${shellQuote(srScript)}`).catch(() => {});
     }
 
-    if (phpSuccess) {
-      await tracker.track({
-        step: "URL search-replace complete (PHP, serialization-aware)",
-        level: "info",
-        detail: `prefix=${p}, ${allPairs.length} pair(s) — serialized data handled correctly`,
-        durationMs: Date.now() - srStart,
-      });
-      return;
-    }
-    const statements: string[] = [];
-    const addProtectedAwareStatement = (table: string, sql: string) => {
-      if (!protectedSet.has(table)) {
-        statements.push(sql);
-      }
-    };
-    for (const [oldRaw, newRaw] of allPairs) {
-      const o = escapeMysql(oldRaw);
-      const n = escapeMysql(newRaw);
-      addProtectedAwareStatement(
-        `${p}options`,
-        `UPDATE \`${p}options\` SET option_value = REPLACE(option_value, '${o}', '${n}')`,
-      );
-      addProtectedAwareStatement(
-        `${p}posts`,
-        `UPDATE \`${p}posts\` SET post_content = REPLACE(post_content, '${o}', '${n}')`,
-      );
-      addProtectedAwareStatement(
-        `${p}posts`,
-        `UPDATE \`${p}posts\` SET post_excerpt = REPLACE(post_excerpt, '${o}', '${n}')`,
-      );
-      addProtectedAwareStatement(
-        `${p}postmeta`,
-        `UPDATE \`${p}postmeta\` SET meta_value = REPLACE(CAST(meta_value AS CHAR), '${o}', '${n}')`,
-      );
-      addProtectedAwareStatement(
-        `${p}usermeta`,
-        `UPDATE \`${p}usermeta\` SET meta_value = REPLACE(meta_value, '${o}', '${n}')`,
-      );
-      addProtectedAwareStatement(
-        `${p}comments`,
-        `UPDATE \`${p}comments\` SET comment_content = REPLACE(comment_content, '${o}', '${n}')`,
-      );
-      addProtectedAwareStatement(
-        `${p}comments`,
-        `UPDATE \`${p}comments\` SET comment_author_url = REPLACE(comment_author_url, '${o}', '${n}')`,
-      );
-    }
-
-    const sqlFile = `/tmp/forge_sr_fallback_${job.id}.sql`;
-    await executor.pushFile({
-      remotePath: sqlFile,
-      content: Buffer.from(statements.join(";\n") + ";\n"),
-    });
-
-    const fallbackMycnf = await createRemoteMyCnf(
-      executor,
-      creds,
-      job.id!,
-      `forge_sr_fallback_${suffix}`,
-    );
-
-    const sqlStart = Date.now();
-    let sqlResult;
-    try {
-      sqlResult = await executor.execute(
-        `mysql --defaults-extra-file=${shellQuote(fallbackMycnf)} ${shellQuote(creds.dbName)} < ${shellQuote(sqlFile)}`,
-        { timeout: 10 * 60_000 },
-      );
-    } finally {
-      await cleanupRemoteMyCnf(executor, fallbackMycnf);
-      await executor.execute(`rm -f ${shellQuote(sqlFile)}`).catch(() => {});
-    }
-
-    await tracker.trackCommand(
-      "URL search-replace raw SQL fallback",
-      `mysql --defaults-extra-file=*** ${creds.dbName} < ${sqlFile}`,
-      sqlResult,
-      Date.now() - sqlStart,
-    );
-
-    if (sqlResult.code !== 0) {
-      throw new Error(
-        `Raw SQL URL search-replace fallback failed: ${sqlResult.stderr || sqlResult.stdout}`,
-      );
-    }
-
     await tracker.track({
-      step: "URL search-replace complete (raw SQL fallback)",
+      step: "URL search-replace complete (PHP, serialization-aware)",
       level: "info",
-      detail: `prefix=${p}, ${statements.length} UPDATE statement(s) executed`,
+      detail: `prefix=${p}, ${allPairs.length} pair(s) — serialized data handled correctly`,
       durationMs: Date.now() - srStart,
     });
   }
@@ -1228,9 +1216,13 @@ export class SyncDbService {
     );
     try {
       const pfxRes = await executor.execute(
-        `mysql --defaults-extra-file=${shellQuote(valMycnf)} ${shellQuote(creds.dbName)} -sN -e ${shellQuote(
-          `SELECT REPLACE(table_name,'options','') FROM information_schema.tables WHERE table_schema='${escapeMysql(creds.dbName)}' AND table_name LIKE '%options' LIMIT 1`,
-        )}`,
+        buildMysqlCliCommand(
+          "mysql",
+          valMycnf,
+          `${shellQuote(creds.dbName)} -sN -e ${shellQuote(
+            `SELECT REPLACE(table_name,'options','') FROM information_schema.tables WHERE table_schema='${escapeMysql(creds.dbName)}' AND table_name LIKE '%options' LIMIT 1`,
+          )}`,
+        ),
       );
       const tblPrefix =
         pfxRes.code === 0 && pfxRes.stdout.trim()
@@ -1281,7 +1273,11 @@ export class SyncDbService {
       const staleMatches: string[] = [];
       for (const probe of probes) {
         const result = await executor.execute(
-          `mysql --defaults-extra-file=${shellQuote(valMycnf)} ${shellQuote(creds.dbName)} -sN -e ${shellQuote(probe.sql)}`,
+          buildMysqlCliCommand(
+            "mysql",
+            valMycnf,
+            `${shellQuote(creds.dbName)} -sN -e ${shellQuote(probe.sql)}`,
+          ),
         );
         if (result.code !== 0) {
           throw new Error(
@@ -1456,9 +1452,13 @@ export class SyncDbService {
         `builder_flush_${Date.now()}`,
       );
       const pfxRes = await executor.execute(
-        `mysql --defaults-extra-file=${shellQuote(dbFlushMycnf)} ${shellQuote(creds.dbName)} -sN -e ${shellQuote(
-          `SELECT REPLACE(table_name,'options','') FROM information_schema.tables WHERE table_schema='${escapeMysql(creds.dbName)}' AND table_name LIKE '%options' LIMIT 1`,
-        )}`,
+        buildMysqlCliCommand(
+          "mysql",
+          dbFlushMycnf,
+          `${shellQuote(creds.dbName)} -sN -e ${shellQuote(
+            `SELECT REPLACE(table_name,'options','') FROM information_schema.tables WHERE table_schema='${escapeMysql(creds.dbName)}' AND table_name LIKE '%options' LIMIT 1`,
+          )}`,
+        ),
       );
       const p =
         pfxRes.code === 0 && pfxRes.stdout.trim()
@@ -1500,7 +1500,11 @@ export class SyncDbService {
         `option_name LIKE 'fusion_dynamic_css_%'`;
 
       await executor.execute(
-        `mysql --defaults-extra-file=${shellQuote(dbFlushMycnf)} ${shellQuote(creds.dbName)} -e ${shellQuote(`${postmetaCleanSql}; ${optionsCleanSql}`)}`,
+        buildMysqlCliCommand(
+          "mysql",
+          dbFlushMycnf,
+          `${shellQuote(creds.dbName)} -e ${shellQuote(`${postmetaCleanSql}; ${optionsCleanSql}`)}`,
+        ),
       );
 
       await tracker.track({
@@ -1626,10 +1630,79 @@ export class SyncDbService {
     }
   }
 
+  private async writeRemoteConfigWithDbRollback(
+    executor: Executor,
+    remotePath: string,
+    newContent: string,
+    previousContent: string | null,
+    targetCreds: Creds,
+    envId: bigint,
+    label: string,
+    tracker: StepTracker,
+  ): Promise<void> {
+    const preCheck = await verifyRemoteMysqlAuth(
+      executor,
+      targetCreds,
+      `cfg_pre_${envId}_${Date.now()}`,
+      "forge_cfg_pre",
+      { requireDatabase: true },
+    );
+    if (!preCheck.ok) {
+      throw new Error(
+        `Refusing to update ${label} (${remotePath}) — target DB credentials verification failed: ${preCheck.error}`,
+      );
+    }
+
+    await executor
+      .execute(`chmod u+w ${shellQuote(remotePath)} 2>/dev/null || true`)
+      .catch(() => {});
+    await executor.pushFile({
+      remotePath,
+      content: Buffer.from(newContent, "utf8"),
+    });
+    await executor
+      .execute(`chmod 640 ${shellQuote(remotePath)}`)
+      .catch(() => {});
+
+    const postCheck = await verifyRemoteMysqlAuth(
+      executor,
+      targetCreds,
+      `cfg_post_${envId}_${Date.now()}`,
+      "forge_cfg_post",
+      { requireDatabase: true },
+    );
+    if (!postCheck.ok) {
+      if (previousContent !== null) {
+        await executor
+          .execute(`chmod u+w ${shellQuote(remotePath)} 2>/dev/null || true`)
+          .catch(() => {});
+        await executor.pushFile({
+          remotePath,
+          content: Buffer.from(previousContent, "utf8"),
+        });
+        await executor
+          .execute(`chmod 640 ${shellQuote(remotePath)}`)
+          .catch(() => {});
+      } else {
+        await executor
+          .execute(`rm -f ${shellQuote(remotePath)}`)
+          .catch(() => {});
+      }
+      await tracker.track({
+        step: `Target ${label} verification failed — rolled back`,
+        level: "error",
+        detail: postCheck.error,
+      });
+      throw new Error(
+        `Target ${label} DB verification failed after write (rolled back): ${postCheck.error}`,
+      );
+    }
+  }
+
   private async ensureTargetBedrockEnv(
     executor: Executor,
     rootPath: string,
-    targetEnv: { url?: string | null; type?: string | null },
+    targetEnv: { id: bigint; url?: string | null; type?: string | null },
     targetCreds: Creds,
     targetUrl: string | null,
     tracker: StepTracker,
@@ -1669,13 +1742,16 @@ export class SyncDbService {
         `NONCE_SALT='${salt()}'`,
       ];
 
-      await executor.pushFile({
-        remotePath: envPath,
-        content: Buffer.from(lines.join("\n") + "\n", "utf8"),
-      });
-      await executor
-        .execute(`chmod 640 ${shellQuote(envPath)}`)
-        .catch(() => {});
+      await this.writeRemoteConfigWithDbRollback(
+        executor,
+        envPath,
+        lines.join("\n") + "\n",
+        null,
+        targetCreds,
+        targetEnv.id,
+        ".env",
+        tracker,
+      );
 
       await tracker.track({
         step: "Created target .env file",
@@ -1737,17 +1813,16 @@ export class SyncDbService {
         }
       }
 
-      // Unlock and write back
-      await executor
-        .execute(`chmod u+w ${shellQuote(envPath)} 2>/dev/null || true`)
-        .catch(() => {});
-      await executor.pushFile({
-        remotePath: envPath,
-        content: Buffer.from(updated.trim() + "\n", "utf8"),
-      });
-      await executor
-        .execute(`chmod 640 ${shellQuote(envPath)}`)
-        .catch(() => {});
+      await this.writeRemoteConfigWithDbRollback(
+        executor,
+        envPath,
+        updated.trim() + "\n",
+        existingContent,
+        targetCreds,
+        targetEnv.id,
+        ".env",
+        tracker,
+      );
 
       await tracker.track({
         step: "Updated target .env with target database credentials and site URL",
@@ -1760,7 +1835,7 @@ export class SyncDbService {
   private async ensureTargetStandardWpConfig(
     executor: Executor,
     rootPath: string,
-    targetEnv: { url?: string | null },
+    targetEnv: { id: bigint; url?: string | null },
     targetCreds: Creds,
     targetUrl: string | null,
     tracker: StepTracker,
@@ -1810,16 +1885,16 @@ export class SyncDbService {
         }
       }
 
-      await executor
-        .execute(`chmod u+w ${shellQuote(wpConfigPath)} 2>/dev/null || true`)
-        .catch(() => {});
-      await executor.pushFile({
-        remotePath: wpConfigPath,
-        content: Buffer.from(updated, "utf8"),
-      });
-      await executor
-        .execute(`chmod 640 ${shellQuote(wpConfigPath)}`)
-        .catch(() => {});
+      await this.writeRemoteConfigWithDbRollback(
+        executor,
+        wpConfigPath,
+        updated,
+        content,
+        targetCreds,
+        targetEnv.id,
+        "wp-config.php",
+        tracker,
+      );
 
       await tracker.track({
         step: "Updated target wp-config.php with target database credentials",
