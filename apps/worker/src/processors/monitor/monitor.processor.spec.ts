@@ -114,6 +114,8 @@ describe("MonitorProcessor", () => {
     prisma = makePrisma();
     notifQueue = makeNotifQueue();
     monitorsQueue = {
+      getJobSchedulers: jest.fn().mockResolvedValue([]),
+      removeJobScheduler: jest.fn().mockResolvedValue(true),
       getRepeatableJobs: jest.fn().mockResolvedValue([]),
       removeRepeatableByKey: jest.fn().mockResolvedValue({}),
     };
@@ -1022,6 +1024,38 @@ describe("MonitorProcessor", () => {
       expect(result.keywordTruncated).toBe(true);
       expect(mockRes.destroy).toHaveBeenCalled();
       getSpy.mockRestore();
+    });
+  });
+
+  describe("disabled/archived scheduler self-healing (#140)", () => {
+    it("removes both v5 scheduler and id-less legacy repeatables when monitor is disabled or project archived", async () => {
+      const monitor = baseMonitor({
+        id: BigInt(2),
+        enabled: false,
+        environment: {
+          id: BigInt(5),
+          url: "http://example.test",
+          project: { status: "archived" },
+        },
+      });
+      prisma.monitor.findUnique.mockResolvedValue(monitor);
+      monitorsQueue.getRepeatableJobs.mockResolvedValue([
+        { key: "monitor:check:monitor-2:::300000", name: "monitor:check" },
+        { key: "monitor:check:monitor-23:::300000", name: "monitor:check" },
+      ]);
+
+      await processor.process({
+        id: "j-disabled-2",
+        data: { monitorId: 2 },
+      } as any);
+
+      expect(monitorsQueue.removeJobScheduler).toHaveBeenCalledWith("monitor-2");
+      expect(monitorsQueue.removeRepeatableByKey).toHaveBeenCalledWith(
+        "monitor:check:monitor-2:::300000",
+      );
+      expect(monitorsQueue.removeRepeatableByKey).not.toHaveBeenCalledWith(
+        "monitor:check:monitor-23:::300000",
+      );
     });
   });
 });

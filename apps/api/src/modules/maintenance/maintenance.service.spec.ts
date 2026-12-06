@@ -173,3 +173,109 @@ describe("MaintenanceService cleanup schedules (#76, #105)", () => {
     );
   });
 });
+
+describe("MaintenanceService syncOrphanedRepeatableJobs (#140)", () => {
+  it("audits id-less repeatable and v5 scheduler entries and removes disabled, missing, or archived entries", async () => {
+    const repo = {
+      findMonitor: jest.fn(async (id: bigint) => {
+        if (id === BigInt(2)) {
+          return {
+            id: BigInt(2),
+            enabled: true,
+            environment: { project: { status: "archived" } },
+          };
+        }
+        if (id === BigInt(23)) {
+          return {
+            id: BigInt(23),
+            enabled: true,
+            environment: { project: { status: "active" } },
+          };
+        }
+        return null;
+      }),
+      findBackupSchedule: jest.fn(async (id: bigint) =>
+        id === BigInt(5) ? { id: BigInt(5), enabled: false } : null,
+      ),
+      findPluginUpdateSchedule: jest.fn(async (id: bigint) =>
+        id === BigInt(8)
+          ? {
+              id: BigInt(8),
+              enabled: true,
+              environment: { project: { status: "archived" } },
+            }
+          : null,
+      ),
+    };
+
+    const makeMockQueue = (schedulers: unknown[], repeatables: unknown[]) => ({
+      getJobSchedulers: jest.fn().mockResolvedValue(schedulers),
+      removeJobScheduler: jest.fn().mockResolvedValue(true),
+      getRepeatableJobs: jest.fn().mockResolvedValue(repeatables),
+      removeRepeatableByKey: jest.fn().mockResolvedValue(true),
+    });
+
+    const monitorsQueue = makeMockQueue(
+      [{ key: "monitor-23", id: null, name: "monitor:check" }],
+      [
+        { key: "monitor:check:monitor-2:::60000", name: "monitor:check" },
+        { key: "monitor:check:monitor-23:::60000", name: "monitor:check" },
+      ],
+    );
+    const backupsQueue = makeMockQueue(
+      [{ key: "backup-schedule-5", id: null, name: "backup:scheduled" }],
+      [],
+    );
+    const pluginUpdatesQueue = makeMockQueue(
+      [],
+      [
+        {
+          key: "plugin:scheduled-update:plugin-update-schedule-8:::0 3 * * *",
+          name: "plugin:scheduled-update",
+        },
+      ],
+    );
+
+    const module = await Test.createTestingModule({
+      providers: [
+        MaintenanceService,
+        { provide: MaintenanceRepository, useValue: repo },
+        {
+          provide: CleanupSchedulesRepository,
+          useValue: { findAllEnabled: jest.fn().mockResolvedValue([]), updateLastRun: jest.fn() },
+        },
+        { provide: WpActionsService, useValue: { enqueueCleanup: jest.fn() } },
+        { provide: getQueueToken(QUEUES.MONITORS), useValue: monitorsQueue },
+        { provide: getQueueToken(QUEUES.BACKUPS), useValue: backupsQueue },
+        {
+          provide: getQueueToken(QUEUES.PLUGIN_UPDATES),
+          useValue: pluginUpdatesQueue,
+        },
+      ],
+    }).compile();
+
+    const svc = module.get(MaintenanceService);
+    await svc.syncOrphanedRepeatableJobs();
+
+    expect(repo.findMonitor).toHaveBeenCalledWith(BigInt(2));
+    expect(repo.findMonitor).toHaveBeenCalledWith(BigInt(23));
+    expect(monitorsQueue.removeJobScheduler).toHaveBeenCalledWith("monitor-2");
+    expect(monitorsQueue.removeRepeatableByKey).toHaveBeenCalledWith(
+      "monitor:check:monitor-2:::60000",
+    );
+    expect(monitorsQueue.removeRepeatableByKey).not.toHaveBeenCalledWith(
+      "monitor:check:monitor-23:::60000",
+    );
+
+    expect(backupsQueue.removeJobScheduler).toHaveBeenCalledWith(
+      "backup-schedule-5",
+    );
+
+    expect(pluginUpdatesQueue.removeJobScheduler).toHaveBeenCalledWith(
+      "plugin-update-schedule-8",
+    );
+    expect(pluginUpdatesQueue.removeRepeatableByKey).toHaveBeenCalledWith(
+      "plugin:scheduled-update:plugin-update-schedule-8:::0 3 * * *",
+    );
+  });
+});

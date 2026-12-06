@@ -614,4 +614,41 @@ describe("ProjectsService", () => {
       expect((repo as any).markJobExecutionFailed).not.toHaveBeenCalled();
     });
   });
+
+  describe("update status archiving (#140)", () => {
+    it("disables and unregisters all environment schedules when update sets status to archived", async () => {
+      const env = makeEnvironment(BigInt(10));
+      const project = { ...makeProject(BigInt(1)), status: "active", environments: [env] };
+      const archivedProject = { ...project, status: "archived" };
+      repo.findById.mockResolvedValue(project);
+      repo.update.mockResolvedValue(archivedProject);
+      (repo as any).getSchedulesForEnvironments = jest.fn().mockResolvedValue({
+        monitors: [{ id: BigInt(3) }],
+        backupSchedules: [{ id: BigInt(4) }],
+        pluginUpdateSchedules: [{ id: BigInt(5) }],
+      });
+      (repo as any).disableEnvironmentSchedules = jest.fn().mockResolvedValue(undefined);
+
+      const res = await svc.update(1, { status: "archived" } as any);
+
+      expect(res.status).toBe("archived");
+      expect((repo as any).disableEnvironmentSchedules).toHaveBeenCalledWith([BigInt(10)]);
+      expect(monitorsService.unregisterRepeatable).toHaveBeenCalledWith({ id: BigInt(3) });
+      expect(backupSchedulesService.removeRepeatableJob).toHaveBeenCalledWith(4);
+      expect(pluginUpdateSchedulesService.removeRepeatableJob).toHaveBeenCalledWith(5);
+    });
+
+    it("does not disable schedules when update does not archive the project", async () => {
+      const env = makeEnvironment(BigInt(10));
+      const project = { ...makeProject(BigInt(1)), status: "active", environments: [env] };
+      repo.findById.mockResolvedValue(project);
+      repo.update.mockResolvedValue({ ...project, name: "Renamed" });
+      (repo as any).disableEnvironmentSchedules = jest.fn();
+
+      await svc.update(1, { name: "Renamed" } as any);
+
+      expect((repo as any).disableEnvironmentSchedules).not.toHaveBeenCalled();
+      expect(monitorsService.unregisterRepeatable).not.toHaveBeenCalled();
+    });
+  });
 });

@@ -23,6 +23,7 @@ import {
   BackupRestorePayloadSchema,
   BackupCreatePayloadSchema,
   classifyRestorableBackupFormat,
+  removeBullScheduler,
 } from "@bedrock-forge/shared";
 import { ConfigService } from "@nestjs/config";
 import { acquireEnvLock, isEnvLockHeld } from "../../utils/env-lock";
@@ -1415,15 +1416,11 @@ export class BackupProcessor extends WorkerHost {
       );
       const orphanKey = `backup-schedule-${scheduleId}`;
       try {
-        await this.backupsQueue.removeJobScheduler?.(orphanKey);
-        const repeatableJobs = await this.backupsQueue.getRepeatableJobs();
-        for (const rj of repeatableJobs) {
-          if (rj.id === orphanKey || rj.key?.includes(orphanKey)) {
-            await this.backupsQueue.removeRepeatableByKey(rj.key);
-            this.logger.log(
-              `[${job.id}] Removed orphaned repeatable job: ${rj.key}`,
-            );
-          }
+        const removed = await removeBullScheduler(this.backupsQueue, orphanKey);
+        if (removed > 0) {
+          this.logger.log(
+            `[${job.id}] Removed ${removed} orphaned scheduler/repeatable entry(ies) for ${orphanKey}`,
+          );
         }
       } catch (cleanupErr) {
         this.logger.warn(

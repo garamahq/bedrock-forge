@@ -132,4 +132,59 @@ describe("PluginUpdateProcessor pre-flight safety backup (#43)", () => {
     );
     expect(queueCloseMock).toHaveBeenCalled();
   });
+
+  it("removes id-less legacy repeatables and v5 schedulers when schedule is disabled or project archived (#140)", async () => {
+    const prisma = makePrisma({
+      pluginUpdateSchedule: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: BigInt(1),
+          enabled: true,
+          auto_update_mode: "all",
+          environment: { project: { status: "archived" } },
+        }),
+      },
+    });
+    const pluginUpdatesQueue = {
+      removeJobScheduler: jest.fn().mockResolvedValue(true),
+      getJobSchedulers: jest.fn().mockResolvedValue([]),
+      getRepeatableJobs: jest.fn().mockResolvedValue([
+        {
+          key: "plugin:scheduled-update:plugin-update-schedule-1:::0 3 * * *",
+          name: "plugin:scheduled-update",
+        },
+        {
+          key: "plugin:scheduled-update:plugin-update-schedule-10:::0 3 * * *",
+          name: "plugin:scheduled-update",
+        },
+      ]),
+      removeRepeatableByKey: jest.fn().mockResolvedValue(true),
+    };
+
+    const processor = new PluginUpdateProcessor(
+      prisma as never,
+      { get: jest.fn().mockReturnValue("redis://localhost:6379") } as never,
+      {} as never,
+      pluginUpdatesQueue as never,
+      {} as never,
+      { add: jest.fn().mockResolvedValue({}) } as never,
+    );
+
+    await processor.process({
+      id: "pu-archived",
+      name: "plugin:scheduled-update",
+      data: { scheduleId: 1, environmentId: 10 },
+      updateProgress: jest.fn().mockResolvedValue(undefined),
+    } as unknown as Job);
+
+    expect(pluginUpdatesQueue.removeJobScheduler).toHaveBeenCalledWith(
+      "plugin-update-schedule-1",
+    );
+    expect(pluginUpdatesQueue.removeRepeatableByKey).toHaveBeenCalledWith(
+      "plugin:scheduled-update:plugin-update-schedule-1:::0 3 * * *",
+    );
+    expect(pluginUpdatesQueue.removeRepeatableByKey).not.toHaveBeenCalledWith(
+      "plugin:scheduled-update:plugin-update-schedule-10:::0 3 * * *",
+    );
+    expect(prisma.jobExecution.create).not.toHaveBeenCalled();
+  });
 });
