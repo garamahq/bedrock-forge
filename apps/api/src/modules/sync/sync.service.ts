@@ -2,16 +2,28 @@ import { randomUUID } from "crypto";
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   Injectable,
   NotFoundException,
 } from "@nestjs/common";
 import { InjectQueue } from "@nestjs/bullmq";
 import { Queue } from "bullmq";
-import { QUEUES, JOB_TYPES, SYNC_JOB_OPTIONS } from "@bedrock-forge/shared";
+import {
+  QUEUES,
+  JOB_TYPES,
+  ROLES,
+  SYNC_JOB_OPTIONS,
+} from "@bedrock-forge/shared";
 import { Prisma } from "@prisma/client";
 import { SyncCloneDto, SyncPushDto } from "./dto/sync.dto";
 import { SyncRepository } from "./sync.repository";
 import { JobOrchestratorService } from "../job-executions/job-orchestrator.service";
+
+export interface SyncEnqueueResult {
+  jobExecutionId: number;
+  jobId: string | undefined;
+  bullJobId?: string;
+}
 
 @Injectable()
 export class SyncService {
@@ -89,11 +101,32 @@ export class SyncService {
     });
   }
 
-  async enqueueClone(dto: SyncCloneDto) {
+  /**
+   * Skipping the pre-sync safety backup can irreversibly destroy the target
+   * database, so only admins may request it. The request itself is recorded
+   * by the global AuditInterceptor.
+   */
+  private assertCanSkipSafetyBackup(
+    skipSafetyBackup: boolean | undefined,
+    actorRoles: readonly string[] | undefined,
+  ): void {
+    if (!skipSafetyBackup) return;
+    if (!actorRoles?.includes(ROLES.ADMIN)) {
+      throw new ForbiddenException(
+        "Only administrators can skip the safety backup before a sync.",
+      );
+    }
+  }
+
+  async enqueueClone(
+    dto: SyncCloneDto,
+    actorRoles?: readonly string[],
+  ): Promise<SyncEnqueueResult> {
     this.assertDistinctEnvironments(
       dto.sourceEnvironmentId,
       dto.targetEnvironmentId,
     );
+    this.assertCanSkipSafetyBackup(dto.skipSafetyBackup, actorRoles);
 
     if (typeof this.repo.createJobExecutionIfIdle !== "function") {
       const hasActive = await this.repo.hasActiveJob(
@@ -125,11 +158,15 @@ export class SyncService {
     return this.enqueueSyncAtomically(JOB_TYPES.SYNC_CLONE, dto);
   }
 
-  async enqueuePush(dto: SyncPushDto) {
+  async enqueuePush(
+    dto: SyncPushDto,
+    actorRoles?: readonly string[],
+  ): Promise<SyncEnqueueResult> {
     this.assertDistinctEnvironments(
       dto.sourceEnvironmentId,
       dto.targetEnvironmentId,
     );
+    this.assertCanSkipSafetyBackup(dto.skipSafetyBackup, actorRoles);
 
     return this.enqueueSyncAtomically(JOB_TYPES.SYNC_PUSH, dto);
   }

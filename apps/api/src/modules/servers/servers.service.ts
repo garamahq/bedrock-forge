@@ -21,6 +21,8 @@ import {
 } from "./dto/detect-bedrock.dto";
 import { ScannedProject, ScanProjectsMultiDto } from "./dto/scan-projects.dto";
 
+const LEGACY_NON_PEM_RECONCILED_KEY = "servers_legacy_non_pem_reconciled_v1";
+
 @Injectable()
 export class ServersService implements OnModuleInit {
   private readonly logger = new Logger(ServersService.name);
@@ -33,7 +35,12 @@ export class ServersService implements OnModuleInit {
 
   async onModuleInit(): Promise<void> {
     try {
+      const done = await this.settings.get(LEGACY_NON_PEM_RECONCILED_KEY);
+      if (done && "value" in done && done.value === "true") {
+        return;
+      }
       await this.reconcileLegacyNonPemKeys();
+      await this.settings.set(LEGACY_NON_PEM_RECONCILED_KEY, "true");
     } catch (err) {
       this.logger.error(
         `Legacy non-PEM SSH key reconciliation failed: ${err instanceof Error ? err.message : String(err)}`,

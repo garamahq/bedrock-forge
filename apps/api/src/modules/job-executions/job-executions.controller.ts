@@ -11,6 +11,10 @@ import { AuthGuard } from "@nestjs/passport";
 import { RolesGuard } from "../../common/guards/roles.guard";
 import { Roles } from "../../common/decorators/roles.decorator";
 import { ROLES } from "@bedrock-forge/shared";
+import {
+  AuthenticatedUser,
+  CurrentUser,
+} from "../../common/decorators/current-user.decorator";
 import { JobExecutionsService } from "./job-executions.service";
 import { QueryJobExecutionDto } from "./dto/query-job-execution.dto";
 import { RecoverQueueDto } from "./dto/recover-queue.dto";
@@ -64,8 +68,11 @@ export class JobExecutionsController {
 
   /** POST /job-executions/:id/retry — Retry failed or dead letter job */
   @Post(":id/retry")
-  retry(@Param("id", ParseIntPipe) id: number) {
-    return this.svc.retry(id);
+  retry(
+    @Param("id", ParseIntPipe) id: number,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.svc.retry(id, user?.roles);
   }
 
   /** Reconcile stale records only when BullMQ confirms that work has stopped. */

@@ -40,7 +40,13 @@ import {
 } from "@bedrock-forge/shared";
 import { BackupSchedulesService } from "../backups/backup-schedules.service";
 import { PluginUpdateSchedulesService } from "../plugin-update-schedules/plugin-update-schedules.service";
-import { randomBytes, randomUUID, createHmac, timingSafeEqual } from "crypto";
+import {
+  randomBytes,
+  randomUUID,
+  createHash,
+  createHmac,
+  timingSafeEqual,
+} from "crypto";
 import { readFileSync } from "fs";
 import { join } from "path";
 
@@ -59,6 +65,16 @@ export interface WpUser {
   display_name: string;
   user_registered: string;
   roles: string[];
+}
+
+/**
+ * Constant-time string comparison. Hashing both sides first gives equal-length
+ * buffers so neither the content nor the length of the secret leaks via timing.
+ */
+function safeEqualStrings(a: string, b: string): boolean {
+  const ha = createHash("sha256").update(a).digest();
+  const hb = createHash("sha256").update(b).digest();
+  return timingSafeEqual(ha, hb);
 }
 
 @Injectable()
@@ -862,7 +878,10 @@ export class EnvironmentsService {
 
     // 1. Authenticate via token or HMAC SHA256 signature
     let authenticated = false;
-    if (options.token && options.token === env.deploy_webhook_token) {
+    if (
+      options.token &&
+      safeEqualStrings(options.token, env.deploy_webhook_token)
+    ) {
       authenticated = true;
     } else if (options.signature && options.body) {
       try {

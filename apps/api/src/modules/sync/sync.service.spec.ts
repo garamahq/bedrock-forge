@@ -1,5 +1,9 @@
 import { Test } from "@nestjs/testing";
-import { BadRequestException, NotFoundException } from "@nestjs/common";
+import {
+  BadRequestException,
+  ForbiddenException,
+  NotFoundException,
+} from "@nestjs/common";
 import { getQueueToken } from "@nestjs/bullmq";
 import { SyncService } from "./sync.service";
 import { SyncRepository } from "./sync.repository";
@@ -117,26 +121,58 @@ describe("SyncService", () => {
       expect(result).toEqual({ jobExecutionId: 10, jobId: "bull-clone-1" });
     });
 
-    it("enqueues clone job when skipSafetyBackup is true even without GDrive folder", async () => {
+    it("enqueues clone job when an admin sets skipSafetyBackup even without GDrive folder", async () => {
       repo.hasActiveJob.mockResolvedValue(false);
       orchestrator.enqueue.mockResolvedValue({
         jobExecutionId: 11,
         jobId: "bull-clone-2",
       });
 
-      const result = await svc.enqueueClone({
-        sourceEnvironmentId: 1,
-        targetEnvironmentId: 2,
-        skipSafetyBackup: true,
-      });
+      const result = await svc.enqueueClone(
+        {
+          sourceEnvironmentId: 1,
+          targetEnvironmentId: 2,
+          skipSafetyBackup: true,
+        },
+        ["admin"],
+      );
 
       expect(repo.findEnvironmentById).not.toHaveBeenCalled();
       expect(orchestrator.enqueue).toHaveBeenCalled();
       expect(result).toEqual({ jobExecutionId: 11, jobId: "bull-clone-2" });
     });
+
+    it("forbids non-admins from skipping the safety backup", async () => {
+      await expect(
+        svc.enqueueClone(
+          {
+            sourceEnvironmentId: 1,
+            targetEnvironmentId: 2,
+            skipSafetyBackup: true,
+          },
+          ["manager"],
+        ),
+      ).rejects.toThrow(ForbiddenException);
+      expect(orchestrator.enqueue).not.toHaveBeenCalled();
+    });
   });
 
   describe("enqueuePush", () => {
+    it("forbids non-admins from skipping the safety backup", async () => {
+      await expect(
+        svc.enqueuePush(
+          {
+            sourceEnvironmentId: 1,
+            targetEnvironmentId: 2,
+            scope: "database",
+            skipSafetyBackup: true,
+          },
+          ["manager"],
+        ),
+      ).rejects.toThrow(ForbiddenException);
+      expect(orchestrator.enqueue).not.toHaveBeenCalled();
+    });
+
     it("throws BadRequestException when source and target environments are equal (#82)", async () => {
       await expect(
         svc.enqueuePush({

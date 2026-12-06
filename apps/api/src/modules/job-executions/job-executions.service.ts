@@ -93,7 +93,7 @@ export class JobExecutionsService {
     return this.repo.updateProgressByBullJobId(bullJobId, queueName, progress);
   }
 
-  async retry(id: number) {
+  async retry(id: number, actorRoles?: readonly string[]) {
     const jobExec = await this.repo.findById(id);
     if (!jobExec) {
       throw new NotFoundException(`Job execution ${id} not found`);
@@ -243,7 +243,9 @@ export class JobExecutionsService {
             "Sync clone execution has invalid source or target environment.",
           );
         }
-        return syncService.enqueueClone(dto);
+        return actorRoles !== undefined
+          ? syncService.enqueueClone(dto, actorRoles)
+          : syncService.enqueueClone(dto);
       }
 
       if (jobExec.job_type === JOB_TYPES.SYNC_PUSH) {
@@ -260,7 +262,9 @@ export class JobExecutionsService {
             "Sync push execution has invalid source, target, or scope.",
           );
         }
-        return syncService.enqueuePush(dto);
+        return actorRoles !== undefined
+          ? syncService.enqueuePush(dto, actorRoles)
+          : syncService.enqueuePush(dto);
       }
 
       throw new BadRequestException(
