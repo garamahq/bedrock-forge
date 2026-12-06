@@ -1,7 +1,7 @@
 import { Processor, WorkerHost } from "@nestjs/bullmq";
 import { Logger } from "@nestjs/common";
 import { Job } from "bullmq";
-import { join } from "path";
+import { join, dirname } from "path";
 import { PrismaService } from "../../prisma/prisma.service";
 import { SshKeyService } from "../../services/ssh-key.service";
 import { StepTracker } from "../../services/step-tracker";
@@ -12,6 +12,7 @@ import { randomUUID } from "crypto";
 import {
   shellQuote,
   pushRemoteScript,
+  resolveWpCorePath,
   WpCliBuilder,
 } from "../../utils/processor-utils";
 
@@ -497,13 +498,23 @@ export class WpActionsProcessor extends WorkerHost {
 
         // Check composer.lock for roots/wordpress or johnpbloch/wordpress-core
         if (!currentVersion) {
-          const compLockRes = await executor.execute(
-            `grep -A 3 -B 1 '"name": "roots/wordpress"' ${shellQuote(rootPath + "/composer.lock")} 2>/dev/null || grep -A 3 -B 1 '"name": "johnpbloch/wordpress-core"' ${shellQuote(rootPath + "/composer.lock")} 2>/dev/null || true`
-          );
-          if (compLockRes.stdout.trim()) {
-            const compMatch = compLockRes.stdout.match(/"version":\s*"([^"]+)"/);
-            if (compMatch) {
-              currentVersion = parseWpVersion(compMatch[1]);
+          const cleanRoot = rootPath.replace(/\/+$/, "");
+          const lockCandidates = [
+            `${cleanRoot}/composer.lock`,
+            `${dirname(cleanRoot)}/composer.lock`,
+          ];
+          for (const lockFile of lockCandidates) {
+            const compLockRes = await executor.execute(
+              `grep -A 3 -B 1 '"name": "roots/wordpress"' ${shellQuote(lockFile)} 2>/dev/null || grep -A 3 -B 1 '"name": "johnpbloch/wordpress-core"' ${shellQuote(lockFile)} 2>/dev/null || true`,
+            );
+            if (compLockRes.stdout.trim()) {
+              const compMatch = compLockRes.stdout.match(
+                /"version":\s*"([^"]+)"/,
+              );
+              if (compMatch) {
+                currentVersion = parseWpVersion(compMatch[1]);
+                if (currentVersion) break;
+              }
             }
           }
         }
@@ -742,13 +753,7 @@ export class WpActionsProcessor extends WorkerHost {
     >,
     rootPath: string,
   ): Promise<string> {
-    const bedrockCheck = await executor.execute(
-      `[ -d ${shellQuote(rootPath + "/web/wp")} ] && echo bedrock || echo standard`,
-      { timeout: 10_000 },
-    );
-    return bedrockCheck.stdout.trim() === "bedrock"
-      ? `${rootPath}/web/wp`
-      : rootPath;
+    return resolveWpCorePath(executor, rootPath);
   }
 
   private async connectToEnv(environmentId: number, tracker: StepTracker) {

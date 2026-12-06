@@ -380,13 +380,15 @@ export class WpActionsService {
     executor: Awaited<ReturnType<typeof createRemoteExecutor>>,
     rootPath: string,
   ): Promise<string> {
+    const cleanRoot = rootPath.replace(/\/+$/, "");
     const bedrockCheck = await executor.execute(
-      `[ -d ${shellQuote(rootPath + "/web/wp")} ] && echo bedrock || echo standard`,
+      `[ -d ${shellQuote(cleanRoot + "/web/wp")} ] && echo bedrock || ([ -d ${shellQuote(cleanRoot + "/wp")} ] && echo bedrock_docroot || echo standard)`,
       { timeout: 10_000 },
     );
-    return bedrockCheck.stdout.trim() === "bedrock"
-      ? `${rootPath}/web/wp`
-      : rootPath;
+    const layout = bedrockCheck.stdout.trim();
+    if (layout === "bedrock") return `${cleanRoot}/web/wp`;
+    if (layout === "bedrock_docroot") return `${cleanRoot}/wp`;
+    return cleanRoot;
   }
 }
 

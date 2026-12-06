@@ -20,6 +20,7 @@ import {
   shellQuote,
   createRemoteMyCnf,
   cleanupRemoteMyCnf,
+  buildMysqlCliCommand,
 } from "../../utils/processor-utils";
 import {
   LayoutDetectorService,
@@ -303,7 +304,11 @@ export class SyncProcessor extends WorkerHost {
       });
       const dumpStart = Date.now();
       const dumpResult = await sourceExecutor.execute(
-        `mysqldump --defaults-extra-file=${shellQuote(srcMycnf)} --single-transaction --quick${cloneIgnoreFlags} ${shellQuote(sourceCreds.dbName)} > ${shellQuote(dumpRemote)}`,
+        buildMysqlCliCommand(
+          "mysqldump",
+          srcMycnf,
+          `--single-transaction --quick${cloneIgnoreFlags} ${shellQuote(sourceCreds.dbName)} > ${shellQuote(dumpRemote)}`,
+        ),
         { timeout: 10 * 60_000 },
       );
       await tracker.trackCommand(
@@ -392,7 +397,11 @@ export class SyncProcessor extends WorkerHost {
           detail: `Will preserve: ${cloneTargetProtected.join(", ")}`,
         });
         const dbExistsRes = await targetExecutor.execute(
-          `mysql --defaults-extra-file=${shellQuote(tgtMycnf)} -e ${shellQuote(`SHOW DATABASES LIKE '${targetCreds.dbName}';`)}`,
+          buildMysqlCliCommand(
+            "mysql",
+            tgtMycnf,
+            `-e ${shellQuote(`SHOW DATABASES LIKE '${targetCreds.dbName}';`)}`,
+          ),
           { timeout: 30_000 },
         );
         const dbExists =
@@ -419,7 +428,11 @@ export class SyncProcessor extends WorkerHost {
             detail: targetCreds.dbName,
           });
           const createResult = await targetExecutor.execute(
-            `mysql --defaults-extra-file=${shellQuote(tgtMycnf)} -e ${shellQuote(`CREATE DATABASE \`${targetCreds.dbName}\`;`)}`,
+            buildMysqlCliCommand(
+              "mysql",
+              tgtMycnf,
+              `-e ${shellQuote(`CREATE DATABASE \`${targetCreds.dbName}\`;`)}`,
+            ),
             { timeout: 2 * 60_000 },
           );
           if (createResult.code !== 0) {
@@ -437,7 +450,11 @@ export class SyncProcessor extends WorkerHost {
           detail: targetCreds.dbName,
         });
         const dropCreateResult = await targetExecutor.execute(
-          `mysql --defaults-extra-file=${shellQuote(tgtMycnf)} -e ${shellQuote(`DROP DATABASE IF EXISTS \`${targetCreds.dbName}\`; CREATE DATABASE \`${targetCreds.dbName}\`;`)}`,
+          buildMysqlCliCommand(
+            "mysql",
+            tgtMycnf,
+            `-e ${shellQuote(`DROP DATABASE IF EXISTS \`${targetCreds.dbName}\`; CREATE DATABASE \`${targetCreds.dbName}\`;`)}`,
+          ),
           { timeout: 2 * 60_000 },
         );
         if (dropCreateResult.code !== 0) {
@@ -459,7 +476,11 @@ export class SyncProcessor extends WorkerHost {
       });
       const importStart = Date.now();
       const importResult = await targetExecutor.execute(
-        `mysql --defaults-extra-file=${shellQuote(tgtMycnf)} ${shellQuote(targetCreds.dbName)} < ${shellQuote(dumpRemote)}`,
+        buildMysqlCliCommand(
+          "mysql",
+          tgtMycnf,
+          `${shellQuote(targetCreds.dbName)} < ${shellQuote(dumpRemote)}`,
+        ),
         { timeout: 10 * 60_000 },
       );
 
@@ -1299,7 +1320,11 @@ export class SyncProcessor extends WorkerHost {
       });
       const dumpStart = Date.now();
       const dumpResult = await sourceExecutor.execute(
-        `mysqldump --defaults-extra-file=${shellQuote(srcMycnf)} --single-transaction --quick${pushIgnoreFlags} ${shellQuote(sourceCreds.dbName)} > ${shellQuote(dumpRemote)}`,
+        buildMysqlCliCommand(
+          "mysqldump",
+          srcMycnf,
+          `--single-transaction --quick${pushIgnoreFlags} ${shellQuote(sourceCreds.dbName)} > ${shellQuote(dumpRemote)}`,
+        ),
         { timeout: 10 * 60_000 },
       );
       await tracker.trackCommand(
@@ -1382,7 +1407,11 @@ export class SyncProcessor extends WorkerHost {
           detail: `Will preserve: ${pushTargetProtected.join(", ")}`,
         });
         const dbExistsRes = await targetExecutor.execute(
-          `mysql --defaults-extra-file=${shellQuote(tgtMycnf)} -e ${shellQuote(`SHOW DATABASES LIKE '${targetCreds.dbName}';`)}`,
+          buildMysqlCliCommand(
+            "mysql",
+            tgtMycnf,
+            `-e ${shellQuote(`SHOW DATABASES LIKE '${targetCreds.dbName}';`)}`,
+          ),
           { timeout: 30_000 },
         );
         const dbExists =
@@ -1409,7 +1438,11 @@ export class SyncProcessor extends WorkerHost {
             detail: targetCreds.dbName,
           });
           const createResult = await targetExecutor.execute(
-            `mysql --defaults-extra-file=${shellQuote(tgtMycnf)} -e ${shellQuote(`CREATE DATABASE \`${targetCreds.dbName}\`;`)}`,
+            buildMysqlCliCommand(
+              "mysql",
+              tgtMycnf,
+              `-e ${shellQuote(`CREATE DATABASE \`${targetCreds.dbName}\`;`)}`,
+            ),
             { timeout: 2 * 60_000 },
           );
           if (createResult.code !== 0) {
@@ -1427,7 +1460,11 @@ export class SyncProcessor extends WorkerHost {
           detail: targetCreds.dbName,
         });
         const dropCreateResult = await targetExecutor.execute(
-          `mysql --defaults-extra-file=${shellQuote(tgtMycnf)} -e ${shellQuote(`DROP DATABASE IF EXISTS \`${targetCreds.dbName}\`; CREATE DATABASE \`${targetCreds.dbName}\`;`)}`,
+          buildMysqlCliCommand(
+            "mysql",
+            tgtMycnf,
+            `-e ${shellQuote(`DROP DATABASE IF EXISTS \`${targetCreds.dbName}\`; CREATE DATABASE \`${targetCreds.dbName}\`;`)}`,
+          ),
           { timeout: 2 * 60_000 },
         );
         if (dropCreateResult.code !== 0) {
@@ -1449,7 +1486,11 @@ export class SyncProcessor extends WorkerHost {
       });
       const importStart = Date.now();
       const importResult = await targetExecutor.execute(
-        `mysql --defaults-extra-file=${shellQuote(tgtMycnf)} ${shellQuote(targetCreds.dbName)} < ${shellQuote(dumpRemote)}`,
+        buildMysqlCliCommand(
+          "mysql",
+          tgtMycnf,
+          `${shellQuote(targetCreds.dbName)} < ${shellQuote(dumpRemote)}`,
+        ),
         { timeout: 10 * 60_000 },
       );
 

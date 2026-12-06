@@ -3,11 +3,15 @@ import {
   flipProtocol,
   createRemoteMyCnf,
   cleanupRemoteMyCnf,
+  buildMysqlCliCommand,
+  verifyRemoteMysqlAuth,
   isValidTableName,
   sanitizeTableList,
   pushRemoteScript,
   detectSiteOwnerAndGroup,
   fixCyberPanelOwnership,
+  resolveWpCorePath,
+  buildWpCliPrefix,
   WpCliBuilder,
   ComposerCommandBuilder,
 } from "./processor-utils";
@@ -230,6 +234,66 @@ describe("WpCliBuilder", () => {
     expect(builder.prefix).toBe("sudo -u site_user");
     expect(builder.allowRootFlag).toBe("");
   });
+
+  it("falls back to Bedrock composer vendor/bin/wp without sudo when already running as owner", async () => {
+    const mockExecutor = {
+      execute: jest.fn().mockImplementation((cmd: string) => {
+        if (cmd.startsWith("stat -c '%U'")) {
+          return Promise.resolve({ code: 0, stdout: "siteuser\n", stderr: "" });
+        }
+        if (cmd === "id -u && id -un") {
+          return Promise.resolve({ code: 0, stdout: "1000\nsiteuser\n", stderr: "" });
+        }
+        if (cmd.includes("/home/site/public_html/vendor/bin/wp")) {
+          return Promise.resolve({ code: 0, stdout: "yes\n", stderr: "" });
+        }
+        return Promise.resolve({ code: 0, stdout: "", stderr: "" });
+      }),
+    } as any;
+
+    const info = await buildWpCliPrefix(
+      mockExecutor,
+      "/home/site/public_html/web/wp",
+    );
+    expect(info.prefix).toBe("");
+    expect(info.allowRootFlag).toBe("");
+    expect(info.wpBin).toBe("/home/site/public_html/vendor/bin/wp");
+
+    const builder = new WpCliBuilder(
+      info.prefix,
+      info.allowRootFlag,
+      "/usr/local/lsws/lsphp83/bin/lsphp",
+      info.wpBin,
+      "/home/site/public_html/web/wp",
+    );
+    expect(builder.buildCommand("core version")).toBe(
+      "env WP_CLI_PHP='/usr/local/lsws/lsphp83/bin/lsphp' '/home/site/public_html/vendor/bin/wp' core version --path='/home/site/public_html/web/wp' 2>&1",
+    );
+  });
+
+  it("resolves WordPress core path for Bedrock project root, Bedrock web docroot, and standard WP", async () => {
+    const mockExecutor = {
+      execute: jest.fn().mockImplementation((cmd: string) => {
+        if (cmd.includes("/proj/web/wp")) {
+          return Promise.resolve({ code: 0, stdout: "bedrock\n", stderr: "" });
+        }
+        if (cmd.includes("/site/web/wp'")) {
+          return Promise.resolve({
+            code: 0,
+            stdout: "bedrock_docroot\n",
+            stderr: "",
+          });
+        }
+        return Promise.resolve({ code: 0, stdout: "standard\n", stderr: "" });
+      }),
+    } as any;
+
+    expect(await resolveWpCorePath(mockExecutor, "/proj")).toBe("/proj/web/wp");
+    expect(await resolveWpCorePath(mockExecutor, "/site/web")).toBe(
+      "/site/web/wp",
+    );
+    expect(await resolveWpCorePath(mockExecutor, "/std")).toBe("/std");
+  });
 });
 
 describe("ComposerCommandBuilder", () => {
@@ -379,5 +443,49 @@ describe("fixCyberPanelOwnership", () => {
     expect(findCmd).toContain("! -perm /111 -perm /077 -exec chmod 644");
     expect(executedCommands.some((c) => c.includes("chattr -R"))).toBe(false);
     expect(executedCommands.some((c) => c.startsWith("chown -R "))).toBe(false);
+  });
+});
+
+describe("buildMysqlCliCommand & verifyRemoteMysqlAuth (#138)", () => {
+  it("isolates mysql and mysqldump commands from /root/.my.cnf via HOME=/nonexistent", () => {
+    expect(buildMysqlCliCommand("mysql", "/tmp/test.cnf", "mydb -sN -e 'SELECT 1'")).toBe(
+      "HOME=/nonexistent mysql --defaults-extra-file='/tmp/test.cnf' mydb -sN -e 'SELECT 1'",
+    );
+    expect(
+      buildMysqlCliCommand("mysqldump", "/tmp/dump.cnf", "--single-transaction mydb"),
+    ).toBe(
+      "HOME=/nonexistent mysqldump --defaults-extra-file='/tmp/dump.cnf' --single-transaction mydb",
+    );
+  });
+
+  it("verifies MySQL authentication in isolation and cleans up temporary .my.cnf", async () => {
+    const executed: string[] = [];
+    const mockExecutor = {
+      pushFile: jest.fn().mockResolvedValue(undefined),
+      execute: jest.fn().mockImplementation((cmd: string) => {
+        executed.push(cmd);
+        if (cmd.includes("SELECT 1")) {
+          return Promise.resolve({
+            code: 1,
+            stdout: "",
+            stderr: "ERROR 1045 (28000): Access denied",
+          });
+        }
+        return Promise.resolve({ code: 0, stdout: "", stderr: "" });
+      }),
+    } as any;
+
+    const result = await verifyRemoteMysqlAuth(
+      mockExecutor,
+      { dbUser: "u", dbPassword: "bad", dbHost: "localhost", dbName: "db" },
+      "job-1",
+      "chk",
+      { requireDatabase: true },
+    );
+
+    expect(result.ok).toBe(false);
+    expect(result.error).toContain("Access denied");
+    expect(executed.some((c) => c.startsWith("HOME=/nonexistent mysql "))).toBe(true);
+    expect(executed.some((c) => c.includes("rm -f "))).toBe(true);
   });
 });

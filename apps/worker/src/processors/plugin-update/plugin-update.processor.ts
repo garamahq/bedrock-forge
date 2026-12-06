@@ -10,6 +10,7 @@ import {
   QUEUES,
   JOB_TYPES,
   PluginScheduledUpdatePayload,
+  removeBullScheduler,
 } from "@bedrock-forge/shared";
 import { ConfigService } from "@nestjs/config";
 import { shellQuote, pushRemoteScript } from "../../utils/processor-utils";
@@ -40,24 +41,29 @@ export class PluginUpdateProcessor extends WorkerHost {
     const payload = job.data as PluginScheduledUpdatePayload;
     const { scheduleId, environmentId } = payload;
 
-    // Guard: if schedule no longer exists or is disabled, self-clean and skip
+    // Guard: if schedule no longer exists, is disabled, or belongs to an archived project, self-clean and skip
     const scheduleRecord = await this.prisma.pluginUpdateSchedule.findUnique({
       where: { id: BigInt(scheduleId) },
+      include: {
+        environment: { select: { project: { select: { status: true } } } },
+      },
     });
-    if (!scheduleRecord || !scheduleRecord.enabled) {
+    const isProjectArchived =
+      scheduleRecord?.environment?.project?.status === "archived";
+    if (!scheduleRecord || !scheduleRecord.enabled || isProjectArchived) {
       this.logger.warn(
-        `[${job.id}] Plugin update schedule ${scheduleId} is disabled or no longer exists in DB — removing orphaned repeatable job and skipping`,
+        `[${job.id}] Plugin update schedule ${scheduleId} is disabled, archived (${isProjectArchived}), or no longer exists in DB — removing orphaned repeatable job and skipping`,
       );
       try {
-        const repeatableJobs = await this.pluginUpdatesQueue.getRepeatableJobs();
         const orphanKey = `plugin-update-schedule-${scheduleId}`;
-        for (const rj of repeatableJobs) {
-          if (rj.id === orphanKey) {
-            await this.pluginUpdatesQueue.removeRepeatableByKey(rj.key);
-            this.logger.log(
-              `[${job.id}] Removed orphaned repeatable job: ${rj.key}`,
-            );
-          }
+        const removed = await removeBullScheduler(
+          this.pluginUpdatesQueue,
+          orphanKey,
+        );
+        if (removed > 0) {
+          this.logger.log(
+            `[${job.id}] Removed ${removed} orphaned scheduler/repeatable entry(ies) for ${orphanKey}`,
+          );
         }
       } catch (cleanupErr) {
         this.logger.warn(

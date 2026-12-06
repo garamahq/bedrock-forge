@@ -52,11 +52,18 @@ exit(0);
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
 function detectFile(string $docroot): array {
-    // Bedrock .env
-    foreach (['.env', '.env.local'] as $f) {
-        $p = $docroot . '/' . $f;
-        if (file_exists($p) && str_contains(file_get_contents($p), 'WP_ENV')) {
-            return [$p, true];
+    // Bedrock .env (check docroot and its parent when docroot is .../web)
+    $searchDirs = array_values(array_unique([$docroot, dirname($docroot)]));
+    foreach ($searchDirs as $dir) {
+        foreach (['.env', '.env.local'] as $f) {
+            $p = $dir . '/' . $f;
+            if (!file_exists($p)) {
+                continue;
+            }
+            $content = (string)@file_get_contents($p);
+            if (str_contains($content, 'WP_ENV') || str_contains($content, 'DB_NAME') || str_contains($content, 'WP_HOME')) {
+                return [$p, true];
+            }
         }
     }
     // Classic wp-config.php

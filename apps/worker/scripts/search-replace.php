@@ -367,7 +367,7 @@ if (isset($opts['mycnf'])) {
 
 function db_query(string $mycnf, string $dbName, string $sql): array|false {
     $cmd = sprintf(
-        'mysql --defaults-extra-file=%s %s -sN -e %s 2>&1',
+        'HOME=/nonexistent mysql --defaults-extra-file=%s %s -sN -e %s 2>&1',
         escapeshellarg($mycnf),
         escapeshellarg($dbName),
         escapeshellarg($sql)
@@ -382,7 +382,7 @@ function db_query(string $mycnf, string $dbName, string $sql): array|false {
 
 function db_exec_file(string $mycnf, string $dbName, string $filePath): bool {
     $cmd = sprintf(
-        'mysql --defaults-extra-file=%s %s < %s 2>&1',
+        'HOME=/nonexistent mysql --defaults-extra-file=%s %s < %s 2>&1',
         escapeshellarg($mycnf),
         escapeshellarg($dbName),
         escapeshellarg($filePath)

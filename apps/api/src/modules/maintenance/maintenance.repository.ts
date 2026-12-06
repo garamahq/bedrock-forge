@@ -69,15 +69,42 @@ export class MaintenanceRepository {
     });
   }
 
-  async findMonitor(id: bigint) {
-    return this.prisma.monitor.findUnique({ where: { id } });
+  async findMonitor(id: bigint): Promise<{
+    id: bigint;
+    enabled: boolean;
+    environment?: { project?: { status: string } | null } | null;
+  } | null> {
+    return this.prisma.monitor.findUnique({
+      where: { id },
+      include: {
+        environment: { select: { project: { select: { status: true } } } },
+      },
+    });
   }
 
-  async findBackupSchedule(id: bigint) {
-    return this.prisma.backupSchedule.findUnique({ where: { id } });
+  async findBackupSchedule(id: bigint): Promise<{
+    id: bigint;
+    enabled: boolean;
+    environment?: { project?: { status: string } | null } | null;
+  } | null> {
+    return this.prisma.backupSchedule.findUnique({
+      where: { id },
+      include: {
+        environment: { select: { project: { select: { status: true } } } },
+      },
+    });
   }
 
-  async findPluginUpdateSchedule(id: bigint) {
-    return this.prisma.pluginUpdateSchedule.findUnique({ where: { id } });
+  async findPluginUpdateSchedule(id: bigint): Promise<{
+    id: bigint;
+    enabled: boolean;
+    environment?: { project?: { status: string } | null } | null;
+  } | null> {
+    return this.prisma.pluginUpdateSchedule.findUnique({
+      where: { id },
+      include: {
+        environment: { select: { project: { select: { status: true } } } },
+      },
+    });
   }
 }

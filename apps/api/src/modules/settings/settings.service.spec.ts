@@ -1,4 +1,5 @@
 import { Test } from "@nestjs/testing";
+import { promises as dnsPromises } from "dns";
 import { SettingsService } from "./settings.service";
 import { SettingsRepository } from "./settings.repository";
 import { EncryptionService } from "../../common/encryption/encryption.service";
@@ -147,33 +148,47 @@ describe("SettingsService", () => {
     });
 
     it("calls fetch and returns success for safe public URL", async () => {
-      global.fetch = jest.fn().mockResolvedValue({
-        ok: true,
-      });
+      const lookupSpy = jest
+        .spyOn(dnsPromises, "lookup")
+        .mockResolvedValue([{ address: "93.184.216.34", family: 4 }] as never);
+      try {
+        global.fetch = jest.fn().mockResolvedValue({
+          ok: true,
+        });
 
-      const result = await service.testWebhook("slack", "https://hooks.slack.com/services/mock-webhook-id");
-      expect(result).toEqual({ success: true });
-      expect(global.fetch).toHaveBeenCalledWith(
-        expect.stringContaining("hooks.slack.com"),
-        expect.objectContaining({
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ text: "✅ Bedrock Forge — Test Notification" }),
-        }),
-      );
+        const result = await service.testWebhook("slack", "https://hooks.slack.com/services/mock-webhook-id");
+        expect(result).toEqual({ success: true });
+        expect(global.fetch).toHaveBeenCalledWith(
+          expect.stringContaining("hooks.slack.com"),
+          expect.objectContaining({
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ text: "✅ Bedrock Forge — Test Notification" }),
+          }),
+        );
+      } finally {
+        lookupSpy.mockRestore();
+      }
     });
 
     it("throws BadRequestException if fetch fails", async () => {
       const { BadRequestException } = await import("@nestjs/common");
-      global.fetch = jest.fn().mockResolvedValue({
-        ok: false,
-        status: 500,
-        text: () => Promise.resolve("Internal Server Error"),
-      });
+      const lookupSpy = jest
+        .spyOn(dnsPromises, "lookup")
+        .mockResolvedValue([{ address: "93.184.216.34", family: 4 }] as never);
+      try {
+        global.fetch = jest.fn().mockResolvedValue({
+          ok: false,
+          status: 500,
+          text: () => Promise.resolve("Internal Server Error"),
+        });
 
-      await expect(
-        service.testWebhook("slack", "https://hooks.slack.com/services/mock-webhook-id"),
-      ).rejects.toThrow("Failed to send test notification: Status 500: Internal Server Error");
+        await expect(
+          service.testWebhook("slack", "https://hooks.slack.com/services/mock-webhook-id"),
+        ).rejects.toThrow("Failed to send test notification: Status 500: Internal Server Error");
+      } finally {
+        lookupSpy.mockRestore();
+      }
     });
   });
 });

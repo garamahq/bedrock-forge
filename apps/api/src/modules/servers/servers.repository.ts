@@ -10,10 +10,15 @@ export class ServersRepository {
     private readonly enc: EncryptionService,
   ) {}
 
-  private encryptServer(data: Partial<CreateServerDto>) {
+  private encryptServer(data: Partial<CreateServerDto>): Record<string, unknown> {
     const out: Record<string, unknown> = { ...data };
-    if (data.ssh_private_key)
-      out["ssh_private_key_encrypted"] = this.enc.encrypt(data.ssh_private_key);
+    if (data.ssh_private_key === "") {
+      out["ssh_private_key_encrypted"] = null;
+    } else if (data.ssh_private_key) {
+      out["ssh_private_key_encrypted"] = this.enc.encrypt(
+        data.ssh_private_key.trim(),
+      );
+    }
     delete out["ssh_private_key"];
     if (data.ssh_user) out["ssh_user"] = data.ssh_user;
     return out;
@@ -99,6 +104,26 @@ export class ServersRepository {
 
   findByIdWithKey(id: bigint) {
     return this.prisma.server.findUnique({ where: { id } });
+  }
+
+  async findAllWithEncryptedKeys(): Promise<
+    { id: bigint; name: string; ssh_private_key_encrypted: string | null }[]
+  > {
+    return this.prisma.server.findMany({
+      where: { ssh_private_key_encrypted: { not: null } },
+      select: {
+        id: true,
+        name: true,
+        ssh_private_key_encrypted: true,
+      },
+    });
+  }
+
+  async clearEncryptedKey(id: bigint): Promise<void> {
+    await this.prisma.server.update({
+      where: { id },
+      data: { ssh_private_key_encrypted: null },
+    });
   }
 
   create(dto: CreateServerDto) {

@@ -2,7 +2,10 @@ import { Injectable, Logger } from "@nestjs/common";
 import { StepTracker } from "../../../services/step-tracker";
 import { createRemoteExecutor } from "@bedrock-forge/remote-executor";
 import { escapeMysql } from "../../../utils/cyberpanel-http";
-import { shellQuote } from "../../../utils/processor-utils";
+import {
+  buildMysqlCliCommand,
+  shellQuote,
+} from "../../../utils/processor-utils";
 import { WpLayout } from "./layout-detector.service";
 
 type Executor = Awaited<ReturnType<typeof createRemoteExecutor>>;
@@ -68,7 +71,11 @@ export class ProtectedCptService {
 			ORDER BY pm.post_id, pm.meta_key
 		`;
     const result = await executor.execute(
-      `mysql --defaults-extra-file=${shellQuote(tgtMycnf)} ${shellQuote(creds.dbName)} -B -N -e ${shellQuote(query)}`,
+      buildMysqlCliCommand(
+        "mysql",
+        tgtMycnf,
+        `${shellQuote(creds.dbName)} -B -N -e ${shellQuote(query)}`,
+      ),
     );
     if (result.code !== 0) {
       await tracker.track({
@@ -99,7 +106,11 @@ export class ProtectedCptService {
   ): Promise<string> {
     const prefixQuery = `SELECT REPLACE(table_name,'options','') FROM information_schema.tables WHERE table_schema='${escapeMysql(creds.dbName)}' AND table_name LIKE '%options' LIMIT 1`;
     const prefixResult = await executor.execute(
-      `mysql --defaults-extra-file=${shellQuote(tgtMycnf)} ${shellQuote(creds.dbName)} -sN -e ${shellQuote(prefixQuery)}`,
+      buildMysqlCliCommand(
+        "mysql",
+        tgtMycnf,
+        `${shellQuote(creds.dbName)} -sN -e ${shellQuote(prefixQuery)}`,
+      ),
     );
     return prefixResult.code === 0 && prefixResult.stdout.trim()
       ? prefixResult.stdout.trim()
@@ -210,7 +221,11 @@ export class ProtectedCptService {
     }
 
     const tableCheck = await executor.execute(
-      `mysql --defaults-extra-file=${shellQuote(tgtMycnf)} ${shellQuote(creds.dbName)} -sN -e ${shellQuote(`SHOW TABLES LIKE '${prefix}posts'`)}`,
+      buildMysqlCliCommand(
+        "mysql",
+        tgtMycnf,
+        `${shellQuote(creds.dbName)} -sN -e ${shellQuote(`SHOW TABLES LIKE '${prefix}posts'`)}`,
+      ),
     );
     if (tableCheck.code !== 0) {
       await tracker.track({
@@ -233,7 +248,11 @@ export class ProtectedCptService {
     // Check if backup tables already exist. If they do, DO NOT overwrite them because
     // they contain the original target data from a previous failed sync attempt.
     const backupTableCheck = await executor.execute(
-      `mysql --defaults-extra-file=${shellQuote(tgtMycnf)} ${shellQuote(creds.dbName)} -sN -e ${shellQuote(`SHOW TABLES LIKE '${prefix}forge_backup_posts'`)}`,
+      buildMysqlCliCommand(
+        "mysql",
+        tgtMycnf,
+        `${shellQuote(creds.dbName)} -sN -e ${shellQuote(`SHOW TABLES LIKE '${prefix}forge_backup_posts'`)}`,
+      ),
     );
     if (backupTableCheck.code === 0 && backupTableCheck.stdout.trim() !== "") {
       await tracker.track({
@@ -305,7 +324,11 @@ export class ProtectedCptService {
     });
 
     const res = await executor.execute(
-      `mysql --defaults-extra-file=${shellQuote(tgtMycnf)} ${shellQuote(creds.dbName)} < ${shellQuote(sqlFile)}`,
+      buildMysqlCliCommand(
+        "mysql",
+        tgtMycnf,
+        `${shellQuote(creds.dbName)} < ${shellQuote(sqlFile)}`,
+      ),
     );
     await executor.execute(`rm -f ${shellQuote(sqlFile)}`);
 
@@ -344,7 +367,11 @@ export class ProtectedCptService {
     if (safePostTypes.length === 0) return;
 
     const tableCheck = await executor.execute(
-      `mysql --defaults-extra-file=${shellQuote(tgtMycnf)} ${shellQuote(creds.dbName)} -sN -e ${shellQuote(`SHOW TABLES LIKE '${prefix}forge_backup_posts'`)}`,
+      buildMysqlCliCommand(
+        "mysql",
+        tgtMycnf,
+        `${shellQuote(creds.dbName)} -sN -e ${shellQuote(`SHOW TABLES LIKE '${prefix}forge_backup_posts'`)}`,
+      ),
     );
     if (tableCheck.code !== 0 || tableCheck.stdout.trim() === "") {
       return;
@@ -442,7 +469,11 @@ export class ProtectedCptService {
     });
 
     const res = await executor.execute(
-      `mysql --defaults-extra-file=${shellQuote(tgtMycnf)} ${shellQuote(creds.dbName)} < ${shellQuote(sqlFile)}`,
+      buildMysqlCliCommand(
+        "mysql",
+        tgtMycnf,
+        `${shellQuote(creds.dbName)} < ${shellQuote(sqlFile)}`,
+      ),
     );
     await executor.execute(`rm -f ${shellQuote(sqlFile)}`);
 

@@ -390,8 +390,54 @@ export class EnvironmentsService {
     return this.repo.getDbCredentials(BigInt(id));
   }
 
+  private async withRemoteMyCnf<T>(
+    executor: RemoteExecutorService,
+    creds: { dbUser: string; dbPassword: string; dbHost: string },
+    fn: (cnfPath: string) => Promise<T>,
+  ): Promise<T> {
+    const cnfContent =
+      buildMysqlClientCnfLines({
+        dbUser: creds.dbUser,
+        dbPassword: creds.dbPassword,
+        dbHost: creds.dbHost,
+      }).join("\n") + "\n";
+    const cnfB64 = Buffer.from(cnfContent).toString("base64");
+    const tmpDir = `/tmp/bf-dbt-${Date.now()}-${randomBytes(4).toString("hex")}`;
+    const cnfPath = `${tmpDir}/.my.cnf`;
+
+    try {
+      await executor.execute(`mkdir -p "${tmpDir}" && chmod 700 "${tmpDir}"`);
+      await executor.execute(
+        `echo '${cnfB64}' | base64 -d > "${cnfPath}" && chmod 600 "${cnfPath}"`,
+      );
+      return await fn(cnfPath);
+    } finally {
+      await executor.execute(`rm -rf "${tmpDir}"`).catch(() => {});
+    }
+  }
+
   async upsertDbCredentials(id: number, dto: UpsertDbCredentialsDto) {
-    await this.findOne(id);
+    const env = await this.findOne(id);
+    const sshConfig = await this.serversService.getServerSshConfig(
+      Number(env.server_id),
+    );
+    const executor = createRemoteExecutor(sshConfig);
+
+    await this.withRemoteMyCnf(executor, dto, async (cnfPath) => {
+      const check = await executor.execute(
+        `HOME=/nonexistent mysql --defaults-extra-file="${cnfPath}" "${dto.dbName}" -sN -e "SELECT 1" 2>&1`,
+      );
+      if (check.code !== 0) {
+        const detail =
+          check.stdout.trim() ||
+          check.stderr?.trim() ||
+          `exit ${check.code}`;
+        throw new BadRequestException(
+          `Database credentials verification failed for ${dto.dbUser}@${dto.dbHost}/${dto.dbName}: ${detail}`,
+        );
+      }
+    });
+
     return this.repo.upsertDbCredentials(BigInt(id), dto);
   }
 
@@ -465,25 +511,9 @@ export class EnvironmentsService {
       );
     }
 
-    // Write creds to a temp .my.cnf via base64 (safe: no shell-special chars)
-    const cnfContent =
-      buildMysqlClientCnfLines({
-        dbUser: creds.dbUser,
-        dbPassword: creds.dbPassword,
-        dbHost: creds.dbHost,
-      }).join("\n") + "\n";
-    const cnfB64 = Buffer.from(cnfContent).toString("base64");
-    const tmpDir = `/tmp/bf-dbt-${Date.now()}`;
-    const cnfPath = `${tmpDir}/.my.cnf`;
-
-    try {
-      await executor.execute(`mkdir -p "${tmpDir}" && chmod 700 "${tmpDir}"`);
-      await executor.execute(
-        `echo '${cnfB64}' | base64 -d > "${cnfPath}" && chmod 600 "${cnfPath}"`,
-      );
-
+    return this.withRemoteMyCnf(executor, creds, async (cnfPath) => {
       const result = await executor.execute(
-        `mysql --defaults-extra-file="${cnfPath}" "${creds.dbName}" -e "SHOW TABLES" 2>&1`,
+        `HOME=/nonexistent mysql --defaults-extra-file="${cnfPath}" "${creds.dbName}" -e "SHOW TABLES" 2>&1`,
       );
 
       if (result.code !== 0) {
@@ -501,9 +531,7 @@ export class EnvironmentsService {
         .sort();
 
       return tables;
-    } finally {
-      await executor.execute(`rm -rf "${tmpDir}"`).catch(() => {});
-    }
+    });
   }
 
   /**
