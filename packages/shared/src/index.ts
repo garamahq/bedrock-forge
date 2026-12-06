@@ -12,3 +12,4 @@ export * from "./backup-path";
 export * from "./db-host";
 export * from "./bullmq-scheduler";
 export * from "./ssh-key";
+export * from "./pg-pool";

@@ -171,7 +171,7 @@ import appConfig from "./config/app.config";
 export class AppModule implements NestModule {
   configure(consumer: MiddlewareConsumer) {
     // Request Correlation ID Middleware runs first on all routes
-    consumer.apply(CorrelationIdMiddleware).forRoutes("*");
+    consumer.apply(CorrelationIdMiddleware).forRoutes("/{*path}");
 
     // Health endpoint sits outside the /api prefix (excluded in main.ts via setGlobalPrefix).
     // Auth endpoints are always reachable regardless of IP allowlist so
@@ -208,6 +208,6 @@ export class AppModule implements NestModule {
         { path: "api/webhooks/deploy/:envId", method: RequestMethod.POST },
         { path: "/api/webhooks/deploy/:envId", method: RequestMethod.POST },
       )
-      .forRoutes("*");
+      .forRoutes("/{*path}");
   }
 }
