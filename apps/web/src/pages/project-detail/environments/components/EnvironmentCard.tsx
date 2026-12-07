@@ -17,8 +17,10 @@ import {
 import { JOB_TYPES, WS_EVENTS } from "@bedrock-forge/shared";
 import { useWebSocketEvent, useSubscribeEnvironment } from "@/lib/websocket";
 import { toast } from "@/hooks/use-toast";
+import { showEnhancedErrorToast } from "@/lib/error-explanation";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { StatusBadge } from "@/components/ui/status-badge";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import {
   Select,
@@ -28,7 +30,6 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Environment } from "../types";
-import { SERVER_STATUS_VARIANT } from "../utils";
 import {
   useAllTagsQuery,
   useAddTagMutation,
@@ -89,11 +90,10 @@ export function EnvironmentCard({
     };
     if (d.environmentId === env.id && d.queueName === "projects") {
       qc.invalidateQueries({ queryKey: ["environments", projectId] });
-      toast({
-        title: "Environment job failed",
-        description: d.error,
-        variant: "destructive",
-      });
+      showEnhancedErrorToast(
+        new Error(d.error ?? "Environment job failed"),
+        "Environment job failed",
+      );
     }
   });
 
@@ -122,7 +122,7 @@ export function EnvironmentCard({
   return (
     <Card className="flex flex-col border-border/60 hover:border-border transition-all duration-200 shadow-xs hover:shadow-md bg-card/90 backdrop-blur-sm">
       {isProvisioning && (
-        <div className="px-4 py-2 bg-blue-50 dark:bg-blue-950/40 border-b border-blue-200/50 dark:border-blue-800/50 flex items-center gap-2 text-sm text-blue-700 dark:text-blue-300 rounded-t-lg">
+        <div className="px-4 py-2 bg-info/10 border-b border-info/25 flex items-center gap-2 text-sm text-info rounded-t-lg">
           <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" />
           <span className="flex-1">
             {job.status === "queued"
@@ -132,7 +132,7 @@ export function EnvironmentCard({
         </div>
       )}
       {isProvisionFailed && (
-        <div className="px-4 py-2 bg-red-50 dark:bg-red-950/40 border-b border-red-200/50 dark:border-red-800/50 flex items-start gap-2 text-sm text-red-700 dark:text-red-300 rounded-t-lg">
+        <div className="px-4 py-2 bg-destructive/10 border-b border-destructive/25 flex items-start gap-2 text-sm text-destructive rounded-t-lg">
           <AlertTriangle className="h-3.5 w-3.5 shrink-0 mt-0.5" />
           <span className="flex-1 line-clamp-2">
             Environment job failed
@@ -146,31 +146,12 @@ export function EnvironmentCard({
       <CardHeader className="pb-3">
         <div className="flex items-start justify-between gap-2">
           <div className="flex items-center gap-2 flex-wrap">
-            <Badge
-              variant={
-                env.type === "production"
-                  ? "destructive"
-                  : env.type === "staging"
-                    ? "warning"
-                    : "outline"
-              }
-              className="text-xs font-mono capitalize"
-            >
-              {env.type}
-            </Badge>
-            <Badge
-              variant={SERVER_STATUS_VARIANT[env.server.status] ?? "secondary"}
-              className="text-xs inline-flex items-center gap-1"
-            >
-              <span
-                className={`h-1.5 w-1.5 rounded-full ${
-                  env.server.status === "online"
-                    ? "bg-emerald-500"
-                    : "bg-muted-foreground"
-                }`}
-              />
-              {env.server.status}
-            </Badge>
+            <StatusBadge status={env.type} className="text-xs font-mono" />
+            <StatusBadge
+              status={env.server.status}
+              showDot
+              className="text-xs"
+            />
           </div>
           <div className="flex items-center gap-1 shrink-0">
             <Button

@@ -7,17 +7,19 @@ import {
   Zap,
   Lock,
   GitBranch,
+  Tag,
   Copy,
   Check,
   Loader2,
   HardDrive,
   Power,
-  RefreshCw,
 } from "lucide-react";
 import { api } from "@/lib/api-client";
 import { toast } from "@/hooks/use-toast";
+import { showEnhancedErrorToast } from "@/lib/error-explanation";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { StatusBadge } from "@/components/ui/status-badge";
 import {
   Select,
   SelectContent,
@@ -40,6 +42,7 @@ export interface Environment {
   backup_path?: string;
   git_remote_url?: string | null;
   git_branch?: string | null;
+  git_deploy_source?: "branch" | "latest_release" | string | null;
   git_current_commit?: string | null;
   server: {
     id?: number;
@@ -93,11 +96,7 @@ export function EnvironmentQuickBar({
       });
     },
     onError: (err) => {
-      toast({
-        title: "Cache Flush Failed",
-        description: err?.message || "Failed to flush WordPress cache",
-        variant: "destructive",
-      });
+      showEnhancedErrorToast(err, "Cache Flush Failed");
     },
   });
 
@@ -119,11 +118,7 @@ export function EnvironmentQuickBar({
       });
     },
     onError: (err) => {
-      toast({
-        title: "Maintenance Toggle Failed",
-        description: err?.message || "Failed to update maintenance mode",
-        variant: "destructive",
-      });
+      showEnhancedErrorToast(err, "Maintenance Toggle Failed");
     },
   });
 
@@ -173,30 +168,31 @@ export function EnvironmentQuickBar({
               </SelectContent>
             </Select>
 
-            {/* Type badge */}
-            <Badge
-              variant={
-                currentEnv.type === "production"
-                  ? "destructive"
-                  : currentEnv.type === "staging"
-                  ? "warning"
-                  : "secondary"
-              }
-              className="text-[11px] capitalize px-2 py-0.5 shadow-xs"
-            >
-              {currentEnv.type}
-            </Badge>
+            {/* Environment type badge */}
+            <StatusBadge
+              status={currentEnv.type}
+              className="text-[11px] px-2 py-0.5 shadow-xs"
+            />
 
-            {/* Git Branch badge if configured */}
-            {currentEnv.git_branch && (
+            {/* Git Branch / Release badge if configured */}
+            {(currentEnv.git_deploy_source === "latest_release" ||
+              currentEnv.git_branch) && (
               <Badge
                 variant="outline"
                 className="text-[11px] font-mono gap-1 text-muted-foreground border-border/60 bg-muted/30"
               >
-                <GitBranch className="h-3 w-3 text-primary/70" />
-                <span className="truncate max-w-[90px] sm:max-w-[140px]">{currentEnv.git_branch}</span>
+                {currentEnv.git_deploy_source === "latest_release" ? (
+                  <Tag className="h-3 w-3 text-primary/70" />
+                ) : (
+                  <GitBranch className="h-3 w-3 text-primary/70" />
+                )}
+                <span className="truncate max-w-[110px] sm:max-w-[140px]">
+                  {currentEnv.git_deploy_source === "latest_release"
+                    ? "Latest Release"
+                    : currentEnv.git_branch}
+                </span>
                 {currentEnv.git_current_commit && (
-                  <span className="opacity-60 text-[10px]">
+                  <span className="opacity-60 text-[10px] tabular-nums">
                     @{currentEnv.git_current_commit.substring(0, 7)}
                   </span>
                 )}
@@ -205,10 +201,12 @@ export function EnvironmentQuickBar({
 
             {/* Maintenance Mode Live Status */}
             {isMaintActive && (
-              <Badge variant="warning" className="text-[11px] gap-1 animate-pulse shadow-xs">
-                <Lock className="h-3 w-3" />
-                <span className="hidden xs:inline">Maintenance </span>Mode On
-              </Badge>
+              <StatusBadge
+                status="warning"
+                label="Maintenance Mode On"
+                pulse
+                className="text-[11px] shadow-xs"
+              />
             )}
           </div>
 

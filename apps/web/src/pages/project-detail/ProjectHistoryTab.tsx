@@ -61,10 +61,10 @@ function statusTone(status: string | null): string {
     return "text-destructive border-destructive/30";
   }
   if (status === "completed" || status === "success") {
-    return "text-emerald-500 border-emerald-500/30";
+    return "text-success border-success/30";
   }
   if (status === "active" || status === "queued") {
-    return "text-amber-500 border-amber-500/30";
+    return "text-warning border-warning/30";
   }
   return "text-muted-foreground";
 }

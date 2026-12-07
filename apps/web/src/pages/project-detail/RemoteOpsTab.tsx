@@ -21,6 +21,7 @@ import { api } from "@/lib/api-client";
 import { cn } from "@/lib/utils";
 import { formatBytes } from "./backups/utils";
 import { toast } from "@/hooks/use-toast";
+import { showEnhancedErrorToast } from "@/lib/error-explanation";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -167,12 +168,7 @@ export function RemoteOpsTab({
       setConfirmEnvSave(false);
       void qc.invalidateQueries({ queryKey: ["env-file", selectedEnvId] });
     },
-    onError: (err) =>
-      toast({
-        title: "Failed to save .env",
-        description: err instanceof Error ? err.message : undefined,
-        variant: "destructive",
-      }),
+    onError: (err) => showEnhancedErrorToast(err, "Failed to save .env"),
   });
 
   const [compareRightId, setCompareRightId] = useState<number | null>(null);
@@ -252,12 +248,7 @@ export function RemoteOpsTab({
         queryKey: ["remote-file-read", selectedEnvId, openFilePath],
       });
     },
-    onError: (err) =>
-      toast({
-        title: "Failed to save file",
-        description: err instanceof Error ? err.message : undefined,
-        variant: "destructive",
-      }),
+    onError: (err) => showEnhancedErrorToast(err, "Failed to save file"),
   });
 
   const downloadFileMutation = useMutation({
@@ -286,12 +277,7 @@ export function RemoteOpsTab({
       anchor.click();
       URL.revokeObjectURL(url);
     },
-    onError: (err) =>
-      toast({
-        title: "Failed to download file",
-        description: err instanceof Error ? err.message : undefined,
-        variant: "destructive",
-      }),
+    onError: (err) => showEnhancedErrorToast(err, "Failed to download file"),
   });
 
   const archiveUploadsMutation = useMutation({
@@ -305,12 +291,7 @@ export function RemoteOpsTab({
         title: "Uploads archive created",
         description: data.archive_path,
       }),
-    onError: (err) =>
-      toast({
-        title: "Failed to archive uploads",
-        description: err instanceof Error ? err.message : undefined,
-        variant: "destructive",
-      }),
+    onError: (err) => showEnhancedErrorToast(err, "Failed to archive uploads"),
   });
 
   const notesQuery = useQuery<Note[]>({
@@ -363,11 +344,7 @@ export function RemoteOpsTab({
       void filesQuery.refetch();
     },
     onError: (err) => {
-      toast({
-        title: "Creation Failed",
-        description: err?.message || "Failed to create remote path",
-        variant: "destructive",
-      });
+      showEnhancedErrorToast(err, "Creation Failed");
     },
   });
 
@@ -438,8 +415,8 @@ export function RemoteOpsTab({
             ) : (
               <>
                 {envQuery.data?.missing_required.length ? (
-                  <div className="flex items-start gap-2 rounded-md border border-amber-300/60 bg-amber-50 p-3 text-sm text-amber-900 dark:bg-amber-950/25 dark:text-amber-200">
-                    <AlertTriangle className="h-4 w-4 mt-0.5" />
+                  <div className="flex items-start gap-2 rounded-md border border-warning/35 bg-warning/10 p-3 text-sm text-foreground">
+                    <AlertTriangle className="h-4 w-4 mt-0.5 text-warning shrink-0" />
                     <span>
                       Missing required keys:{" "}
                       {envQuery.data.missing_required.join(", ")}
@@ -611,7 +588,7 @@ export function RemoteOpsTab({
                   }}
                   title="New Directory"
                 >
-                  <FolderPlus className="h-4 w-4 text-amber-500" />
+                  <FolderPlus className="h-4 w-4 text-warning" />
                 </Button>
                 <Button
                   size="icon"
@@ -654,7 +631,7 @@ export function RemoteOpsTab({
                   >
                     <span className="flex min-w-0 items-center gap-2">
                       {item.type === "directory" ? (
-                        <Folder className="h-4 w-4 text-amber-600 shrink-0" />
+                        <Folder className="h-4 w-4 text-warning shrink-0" />
                       ) : (
                         <File className="h-4 w-4 text-muted-foreground shrink-0" />
                       )}

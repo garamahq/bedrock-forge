@@ -1,5 +1,6 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "@/hooks/use-toast";
+import { showEnhancedErrorToast } from "@/lib/error-explanation";
 import { syncApi } from "./api";
 import { SyncHistoryPage } from "./types";
 
@@ -26,8 +27,8 @@ export function useCancelSyncMutation(projectId: number) {
       qc.invalidateQueries({ queryKey: ["sync-history", projectId] });
       toast({ title: "Job stopped" });
     },
-    onError: () => {
-      toast({ title: "Could not stop job", variant: "destructive" });
+    onError: (err: unknown) => {
+      showEnhancedErrorToast(err, "Could not stop job");
     },
   });
 }
@@ -36,12 +37,16 @@ export function useSyncPreflightMutation() {
   return useMutation({
     mutationFn: syncApi.runPreflight,
     onError: (err: unknown) => {
-      toast({
-        title: "Preflight check failed",
-        description:
-          err instanceof Error ? err.message : "Could not run preflight check",
-        variant: "destructive",
-      });
+      showEnhancedErrorToast(err, "Preflight check failed");
+    },
+  });
+}
+
+export function useCompareUpdatesMutation() {
+  return useMutation({
+    mutationFn: syncApi.compareUpdates,
+    onError: (err: unknown) => {
+      showEnhancedErrorToast(err, "Version comparison failed");
     },
   });
 }

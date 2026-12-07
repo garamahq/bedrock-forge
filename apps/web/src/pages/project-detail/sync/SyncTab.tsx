@@ -1,9 +1,11 @@
-import { RefreshCw } from "lucide-react";
+import { Database, Layers, RefreshCw } from "lucide-react";
 import { Environment } from "./types";
 import { useSyncHistoryQuery, useCancelSyncMutation } from "./hooks";
 import { PushPanel } from "./components/PushPanel";
+import { UpdatesSyncPanel } from "./components/UpdatesSyncPanel";
 import { SyncHistoryRow } from "./components/SyncHistoryRow";
 import { Pagination, ErrorState } from "@/components/crud";
+import { Button } from "@/components/ui/button";
 import { useState } from "react";
 
 export function SyncTab({
@@ -14,6 +16,7 @@ export function SyncTab({
   environments: Environment[];
 }) {
   const [page, setPage] = useState(1);
+  const [syncMode, setSyncMode] = useState<"data" | "updates">("data");
   const envIds = environments.map((e) => e.id).join(",");
 
   const {
@@ -26,14 +29,45 @@ export function SyncTab({
   const cancelHistoryMutation = useCancelSyncMutation(projectId);
 
   return (
-    <div className="space-y-6 max-w-2xl">
-      <div>
-        <h3 className="font-semibold mb-1">Sync Environments</h3>
-        <p className="text-sm text-muted-foreground">
-          Choose the source, target, and whether to sync the database, files, or
-          both. A safety backup is created before the sync unless you explicitly
-          skip it.
-        </p>
+    <div
+      className={
+        syncMode === "updates" ? "space-y-6 max-w-5xl" : "space-y-6 max-w-2xl"
+      }
+    >
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h3 className="font-semibold mb-1">Sync Environments</h3>
+          <p className="text-sm text-muted-foreground">
+            {syncMode === "updates"
+              ? "Compare Bedrock WordPress Core, Plugins, and Themes across environments and promote updates via Composer."
+              : "Choose the source, target, and whether to sync the database, files, or both. A safety backup is created before the sync unless you explicitly skip it."}
+          </p>
+        </div>
+
+        {environments.length >= 2 && (
+          <div className="flex items-center gap-1.5 rounded-lg border bg-muted/40 p-1">
+            <Button
+              type="button"
+              size="sm"
+              variant={syncMode === "data" ? "default" : "ghost"}
+              className="h-7 px-2.5 text-xs"
+              onClick={() => setSyncMode("data")}
+            >
+              <Database className="h-3.5 w-3.5 mr-1.5" />
+              Data &amp; Files
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant={syncMode === "updates" ? "default" : "ghost"}
+              className="h-7 px-2.5 text-xs"
+              onClick={() => setSyncMode("updates")}
+            >
+              <Layers className="h-3.5 w-3.5 mr-1.5" />
+              Updates (Composer)
+            </Button>
+          </div>
+        )}
       </div>
 
       {environments.length < 2 ? (
@@ -44,6 +78,8 @@ export function SyncTab({
             Add environments in the Environments tab
           </p>
         </div>
+      ) : syncMode === "updates" ? (
+        <UpdatesSyncPanel projectId={projectId} environments={environments} />
       ) : (
         <PushPanel projectId={projectId} environments={environments} />
       )}
@@ -61,7 +97,7 @@ export function SyncTab({
           <div className="border rounded-lg text-center py-8 text-muted-foreground text-sm">
             Loading sync history…
           </div>
-        ) : !historyData || historyData.data.length === 0 ? (
+        ) : !historyData?.data?.length ? (
           <div className="border rounded-lg text-center py-8 text-muted-foreground text-sm">
             No sync jobs yet for this project.
           </div>

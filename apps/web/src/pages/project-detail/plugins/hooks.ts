@@ -1,5 +1,6 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "@/hooks/use-toast";
+import { showEnhancedErrorToast } from "@/lib/error-explanation";
 import { pluginsApi } from "./api";
 import {
   PluginScan,
@@ -69,7 +70,7 @@ export function useScanMutation(
       });
       options?.onSuccess?.(data);
     },
-    onError: () => toast({ title: "Scan failed", variant: "destructive" }),
+    onError: (err) => showEnhancedErrorToast(err, "Plugin scan failed"),
   });
 }
 
@@ -89,8 +90,7 @@ export function useUpdateAllMutation(
       });
       options?.onSuccess?.(data);
     },
-    onError: () =>
-      toast({ title: "Failed to queue update-all", variant: "destructive" }),
+    onError: (err) => showEnhancedErrorToast(err, "Failed to queue update-all"),
   });
 }
 
@@ -118,8 +118,7 @@ export function useRemovePluginMutation(
       });
       options?.onSuccess?.(data, slug);
     },
-    onError: () =>
-      toast({ title: "Failed to queue removal", variant: "destructive" }),
+    onError: (err) => showEnhancedErrorToast(err, "Failed to queue removal"),
   });
 }
 
@@ -147,8 +146,7 @@ export function useUpdatePluginMutation(
       });
       options?.onSuccess?.(data, slug);
     },
-    onError: () =>
-      toast({ title: "Failed to queue update", variant: "destructive" }),
+    onError: (err) => showEnhancedErrorToast(err, "Failed to queue update"),
   });
 }
 
@@ -171,8 +169,8 @@ export function useChangeConstraintMutation(
       });
       options?.onSuccess?.(data, slug);
     },
-    onError: () =>
-      toast({ title: "Failed to update constraint", variant: "destructive" }),
+    onError: (err) =>
+      showEnhancedErrorToast(err, "Failed to update constraint"),
   });
 }
 
@@ -206,8 +204,8 @@ export function useToggleStatusMutation(
       });
       options?.onSuccess?.(data, { slug, status });
     },
-    onError: () =>
-      toast({ title: "Failed to queue status change", variant: "destructive" }),
+    onError: (err) =>
+      showEnhancedErrorToast(err, "Failed to queue status change"),
   });
 }
 
@@ -235,8 +233,7 @@ export function useMigrateToComposerMutation(
       });
       options?.onSuccess?.(data, slug);
     },
-    onError: () =>
-      toast({ title: "Failed to queue migration", variant: "destructive" }),
+    onError: (err) => showEnhancedErrorToast(err, "Failed to queue migration"),
   });
 }
 
@@ -256,7 +253,7 @@ export function useUninstallCustomMutation(
       });
       options?.onSuccess?.(data);
     },
-    onError: () => toast({ title: "Uninstall failed", variant: "destructive" }),
+    onError: (err) => showEnhancedErrorToast(err, "Uninstall failed"),
   });
 }
 
@@ -276,7 +273,7 @@ export function useUpdateCustomMutation(
       });
       options?.onSuccess?.(data);
     },
-    onError: () => toast({ title: "Update failed", variant: "destructive" }),
+    onError: (err) => showEnhancedErrorToast(err, "Update failed"),
   });
 }
 
@@ -296,7 +293,7 @@ export function useInstallCustomMutation(
       });
       options?.onSuccess?.(data);
     },
-    onError: () => toast({ title: "Install failed", variant: "destructive" }),
+    onError: (err) => showEnhancedErrorToast(err, "Install failed"),
   });
 }
 
@@ -314,8 +311,7 @@ export function useCheckVersionsMutation(
       toast({ title: "Version check complete" });
       options?.onSuccess?.();
     },
-    onError: () =>
-      toast({ title: "Version check failed", variant: "destructive" }),
+    onError: (err) => showEnhancedErrorToast(err, "Version check failed"),
   });
 }
 
@@ -330,8 +326,7 @@ export function useComposerReadMutation(
     onSuccess: (data) => {
       options?.onSuccess?.(data);
     },
-    onError: () =>
-      toast({ title: "Failed to read composer.json", variant: "destructive" }),
+    onError: (err) => showEnhancedErrorToast(err, "Failed to read composer.json"),
   });
 }
 
@@ -356,7 +351,7 @@ export function useSavePluginUpdateSchedule(
       toast({ title: "Auto-update schedule saved" });
       options?.onSuccess?.(data);
     },
-    onError: () => toast({ title: "Save failed", variant: "destructive" }),
+    onError: (err) => showEnhancedErrorToast(err, "Save failed"),
   });
 }
 
@@ -374,6 +369,6 @@ export function useDeletePluginUpdateSchedule(
       toast({ title: "Schedule removed" });
       options?.onSuccess?.();
     },
-    onError: () => toast({ title: "Delete failed", variant: "destructive" }),
+    onError: (err) => showEnhancedErrorToast(err, "Delete failed"),
   });
 }

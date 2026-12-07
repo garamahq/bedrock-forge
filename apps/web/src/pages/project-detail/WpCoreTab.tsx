@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import { api } from "@/lib/api-client";
 import { toast } from "@/hooks/use-toast";
+import { showEnhancedErrorToast } from "@/lib/error-explanation";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -136,11 +137,8 @@ export function WpCoreTab({ environments }: { environments: Environment[] }) {
               });
             }
           })
-          .catch(() =>
-            toast({
-              title: "Failed to load check result",
-              variant: "destructive",
-            }),
+          .catch((err) =>
+            showEnhancedErrorToast(err, "Failed to load check result"),
           );
       }
     }
@@ -185,11 +183,8 @@ export function WpCoreTab({ environments }: { environments: Environment[] }) {
               });
             }
           })
-          .catch(() =>
-            toast({
-              title: "Failed to load update result",
-              variant: "destructive",
-            }),
+          .catch((err) =>
+            showEnhancedErrorToast(err, "Failed to load update result"),
           );
       }
     }
@@ -209,11 +204,10 @@ export function WpCoreTab({ environments }: { environments: Environment[] }) {
       setCheckExecId(null);
       checkJobIdRef.current = null;
       checkExecIdRef.current = null;
-      toast({
-        title: "Core check failed",
-        description: event.error ?? "An unexpected error occurred",
-        variant: "destructive",
-      });
+      showEnhancedErrorToast(
+        new Error(event.error ?? "An unexpected error occurred"),
+        "Core check failed",
+      );
     }
 
     if (event.jobId != null && event.jobId === updateJobIdRef.current) {
@@ -221,11 +215,10 @@ export function WpCoreTab({ environments }: { environments: Environment[] }) {
       setUpdateExecId(null);
       updateJobIdRef.current = null;
       updateExecIdRef.current = null;
-      toast({
-        title: "Core update failed",
-        description: event.error ?? "An unexpected error occurred",
-        variant: "destructive",
-      });
+      showEnhancedErrorToast(
+        new Error(event.error ?? "An unexpected error occurred"),
+        "Core update failed",
+      );
     }
   });
 
@@ -245,8 +238,7 @@ export function WpCoreTab({ environments }: { environments: Environment[] }) {
       setUpdateResult(null);
       toast({ title: "Core version check queued" });
     },
-    onError: () =>
-      toast({ title: "Failed to queue check", variant: "destructive" }),
+    onError: (err) => showEnhancedErrorToast(err, "Failed to queue check"),
   });
 
   const updateMutation = useMutation({
@@ -263,8 +255,7 @@ export function WpCoreTab({ environments }: { environments: Environment[] }) {
       updateExecIdRef.current = data?.jobExecutionId ?? null;
       toast({ title: "Core update queued" });
     },
-    onError: () =>
-      toast({ title: "Failed to queue update", variant: "destructive" }),
+    onError: (err) => showEnhancedErrorToast(err, "Failed to queue update"),
   });
 
   const isChecking = !!checkJobId || checkMutation.isPending;
@@ -305,11 +296,10 @@ export function WpCoreTab({ environments }: { environments: Environment[] }) {
       setCheckExecId(null);
       checkJobIdRef.current = null;
       checkExecIdRef.current = null;
-      toast({
-        title: "Core check failed",
-        description: checkJobLog.last_error ?? "An unexpected error occurred",
-        variant: "destructive",
-      });
+      showEnhancedErrorToast(
+        new Error(checkJobLog.last_error ?? "An unexpected error occurred"),
+        "Core check failed",
+      );
     }
   }, [checkJobLog?.status, checkJobLog?.last_error]);
 
@@ -337,11 +327,10 @@ export function WpCoreTab({ environments }: { environments: Environment[] }) {
       setUpdateExecId(null);
       updateJobIdRef.current = null;
       updateExecIdRef.current = null;
-      toast({
-        title: "Core update failed",
-        description: updateJobLog.last_error ?? "An unexpected error occurred",
-        variant: "destructive",
-      });
+      showEnhancedErrorToast(
+        new Error(updateJobLog.last_error ?? "An unexpected error occurred"),
+        "Core update failed",
+      );
     }
   }, [updateJobLog?.status, updateJobLog?.last_error]);
 
@@ -418,8 +407,8 @@ export function WpCoreTab({ environments }: { environments: Environment[] }) {
         <Card
           className={
             hasUpdate
-              ? "border-amber-500/40 bg-amber-50/30 dark:bg-amber-950/10"
-              : "border-green-500/30 bg-green-50/30 dark:bg-green-950/10"
+              ? "border-warning/40 bg-warning/5"
+              : "border-success/35 bg-success/5"
           }
         >
           <CardHeader className="pb-2">
@@ -442,14 +431,14 @@ export function WpCoreTab({ environments }: { environments: Environment[] }) {
             </div>
 
             {hasUpdate ? (
-              <div className="flex items-center gap-2 text-amber-600 dark:text-amber-400">
+              <div className="flex items-center gap-2 text-warning">
                 <AlertTriangle className="h-4 w-4 shrink-0" />
                 <span className="text-sm font-medium">
                   Update available: {latestVersion}
                 </span>
               </div>
             ) : (
-              <div className="flex items-center gap-2 text-green-600 dark:text-green-400">
+              <div className="flex items-center gap-2 text-success">
                 <CheckCircle2 className="h-4 w-4 shrink-0" />
                 <span className="text-sm font-medium">Core is up to date</span>
               </div>
@@ -464,14 +453,14 @@ export function WpCoreTab({ environments }: { environments: Environment[] }) {
           <CardHeader className="pb-2">
             <CardTitle className="text-sm flex items-center gap-2">
               <CheckCircle2
-                className={`h-4 w-4 ${updateResult.updated ? "text-green-600" : "text-muted-foreground"}`}
+                className={`h-4 w-4 ${updateResult.updated ? "text-success" : "text-muted-foreground"}`}
               />
               Update Result
             </CardTitle>
           </CardHeader>
           <CardContent className="space-y-2">
             {updateResult.updated ? (
-              <p className="text-sm text-green-700 dark:text-green-400">
+              <p className="text-sm text-success">
                 WordPress updated to <strong>{updateResult.new_version}</strong>
               </p>
             ) : (

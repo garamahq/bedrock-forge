@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import { api } from "@/lib/api-client";
 import { toast } from "@/hooks/use-toast";
+import { showEnhancedErrorToast } from "@/lib/error-explanation";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
@@ -263,11 +264,10 @@ export function ThemesTab({
       scanningEnvIdRef.current = null;
       scanJobIdRef.current = null;
       qc.invalidateQueries({ queryKey: ["theme-scans", envId] });
-      toast({
-        title: "Theme scan failed",
-        description: event.error ?? "An unexpected error occurred",
-        variant: "destructive",
-      });
+      showEnhancedErrorToast(
+        new Error(event.error ?? "An unexpected error occurred"),
+        "Theme scan failed",
+      );
     }
 
     const isManageJob =
@@ -275,11 +275,10 @@ export function ThemesTab({
     if (isManageJob) {
       setManagingJobId(null);
       managingJobIdRef.current = null;
-      toast({
-        title: "Theme operation failed",
-        description: event.error ?? "An unexpected error occurred",
-        variant: "destructive",
-      });
+      showEnhancedErrorToast(
+        new Error(event.error ?? "An unexpected error occurred"),
+        "Theme operation failed",
+      );
     }
   });
 
@@ -343,7 +342,7 @@ export function ThemesTab({
           "Results will appear automatically when the scan completes.",
       });
     },
-    onError: () => toast({ title: "Scan failed", variant: "destructive" }),
+    onError: (err) => showEnhancedErrorToast(err, "Theme scan failed"),
   });
 
   const updateAllMutation = useMutation({
@@ -361,8 +360,8 @@ export function ThemesTab({
         description: "All themes will be updated via WP-CLI.",
       });
     },
-    onError: () =>
-      toast({ title: "Failed to queue update-all", variant: "destructive" }),
+    onError: (err) =>
+      showEnhancedErrorToast(err, "Failed to queue update-all"),
   });
 
   function enqueueManage(
@@ -400,9 +399,7 @@ export function ThemesTab({
           description: `${slug} — operation queued.`,
         });
       })
-      .catch(() =>
-        toast({ title: "Operation failed", variant: "destructive" }),
-      );
+      .catch((err) => showEnhancedErrorToast(err, "Theme operation failed"));
   }
 
   const isBusy = scanning || !!managingJobId;
@@ -433,7 +430,7 @@ export function ThemesTab({
 
         <div className="flex items-center gap-2 ml-auto">
           {updatableCount > 0 && (
-            <span className="text-xs text-amber-600 font-medium">
+            <span className="text-xs text-warning font-medium tabular-nums">
               {updatableCount} update{updatableCount > 1 ? "s" : ""} available
             </span>
           )}
@@ -583,8 +580,8 @@ export function ThemesTab({
                       </Badge>
                       {activeTheme.update === "available" && (
                         <Badge
-                          variant="outline"
-                          className="text-xs border-amber-500 text-amber-600"
+                          variant="warning"
+                          className="text-xs"
                         >
                           <AlertTriangle className="h-2.5 w-2.5 mr-1" />
                           Update available: {activeTheme.update_version}
@@ -650,8 +647,8 @@ export function ThemesTab({
 
                       {theme.update === "available" && (
                         <Badge
-                          variant="outline"
-                          className="text-xs border-amber-500 text-amber-600 shrink-0"
+                          variant="warning"
+                          className="text-xs shrink-0"
                         >
                           <AlertTriangle className="h-2.5 w-2.5 mr-1" />
                           {theme.update_version}

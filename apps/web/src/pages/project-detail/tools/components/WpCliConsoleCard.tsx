@@ -139,7 +139,7 @@ export function WpCliConsoleCard({
           {/* Preset Selector */}
           <div className="flex items-center gap-2">
             <span className="text-xs text-muted-foreground shrink-0 flex items-center gap-1">
-              <Sparkles className="h-3 w-3 text-amber-500" /> Presets:
+              <Sparkles className="h-3 w-3 text-warning" /> Presets:
             </span>
             <Select onValueChange={handlePresetSelect}>
               <SelectTrigger className="h-8 w-44 sm:w-56 text-xs bg-background">
@@ -211,16 +211,16 @@ export function WpCliConsoleCard({
         )}
 
         {/* Terminal Output Window */}
-        <div className="rounded-lg border border-slate-800 bg-slate-950 text-slate-100 overflow-hidden shadow-inner">
+        <div className="rounded-lg border border-border/70 bg-muted/35 text-foreground overflow-hidden">
           {/* Terminal Title Bar */}
-          <div className="flex items-center justify-between px-3 py-2 border-b border-slate-800 bg-slate-900/60 text-xs">
+          <div className="flex items-center justify-between px-3 py-2 border-b border-border/60 bg-muted/60 text-xs">
             <div className="flex items-center gap-2">
-              <div className="flex gap-1.5">
-                <span className="w-2.5 h-2.5 rounded-full bg-red-500/80 inline-block" />
-                <span className="w-2.5 h-2.5 rounded-full bg-amber-500/80 inline-block" />
-                <span className="w-2.5 h-2.5 rounded-full bg-green-500/80 inline-block" />
+              <div className="flex gap-1.5" aria-hidden="true">
+                <span className="w-2.5 h-2.5 rounded-full bg-destructive/75 inline-block" />
+                <span className="w-2.5 h-2.5 rounded-full bg-warning/75 inline-block" />
+                <span className="w-2.5 h-2.5 rounded-full bg-success/75 inline-block" />
               </div>
-              <span className="text-slate-400 font-mono text-[11px]">
+              <span className="text-muted-foreground font-mono text-[11px]">
                 {output ? output.command : "console output"}
               </span>
             </div>
@@ -233,7 +233,7 @@ export function WpCliConsoleCard({
                 >
                   exit {output.exitCode}
                 </Badge>
-                <span className="text-[11px] text-slate-400 font-mono flex items-center gap-1">
+                <span className="text-[11px] text-muted-foreground font-mono tabular-nums flex items-center gap-1">
                   <Clock className="h-3 w-3" />
                   {output.durationMs < 1000
                     ? `${output.durationMs}ms`
@@ -242,11 +242,11 @@ export function WpCliConsoleCard({
                 <button
                   type="button"
                   onClick={handleCopy}
-                  className="text-slate-400 hover:text-slate-200 transition-colors p-1"
+                  className="text-muted-foreground hover:text-foreground transition-colors p-1"
                   title="Copy output"
                 >
                   {copied ? (
-                    <Check className="h-3.5 w-3.5 text-green-400" />
+                    <Check className="h-3.5 w-3.5 text-success" />
                   ) : (
                     <Copy className="h-3.5 w-3.5" />
                   )}
@@ -254,7 +254,7 @@ export function WpCliConsoleCard({
                 <button
                   type="button"
                   onClick={() => setOutput(null)}
-                  className="text-slate-400 hover:text-slate-200 transition-colors p-1"
+                  className="text-muted-foreground hover:text-foreground transition-colors p-1"
                   title="Clear output"
                 >
                   <Trash2 className="h-3.5 w-3.5" />
@@ -266,28 +266,28 @@ export function WpCliConsoleCard({
           {/* Console Body */}
           <div className="p-4 font-mono text-xs max-h-80 overflow-y-auto whitespace-pre-wrap leading-relaxed select-text">
             {cliMutation.isPending ? (
-              <div className="flex items-center gap-2 text-slate-400 py-4">
+              <div className="flex items-center gap-2 text-muted-foreground py-4">
                 <Loader2 className="h-4 w-4 animate-spin text-primary" />
                 <span>Executing WP-CLI command on remote server...</span>
               </div>
             ) : output ? (
               <div className="space-y-2">
                 {output.stdout && (
-                  <div className="text-slate-200">{output.stdout}</div>
+                  <div className="text-foreground">{output.stdout}</div>
                 )}
                 {output.stderr && (
-                  <div className="text-red-400 bg-red-950/30 p-2 rounded border border-red-900/50">
+                  <div className="text-destructive bg-destructive/10 p-2 rounded border border-destructive/25">
                     {output.stderr}
                   </div>
                 )}
                 {!output.stdout && !output.stderr && (
-                  <div className="text-slate-500 italic">
+                  <div className="text-muted-foreground italic">
                     (Command executed with no output returned)
                   </div>
                 )}
               </div>
             ) : (
-              <div className="text-slate-500 italic py-2">
+              <div className="text-muted-foreground italic py-2">
                 Ready. Select a preset or type a WP-CLI command above and click "Run".
               </div>
             )}

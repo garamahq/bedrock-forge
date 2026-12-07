@@ -6,32 +6,42 @@ const STATUS_META: Record<
   {
     icon: typeof CheckCircle2;
     badge: string;
+    rowBg: string;
     iconColor: string;
     label: string;
+    rowLabel: string;
   }
 > = {
   pass: {
     icon: CheckCircle2,
     badge: "border-success/30 bg-success/10 text-success",
+    rowBg: "",
     iconColor: "text-success",
     label: "Ready",
+    rowLabel: "Ready",
   },
   warn: {
     icon: AlertTriangle,
-    badge: "border-warning/30 bg-warning/10 text-warning",
+    badge: "border-warning/35 bg-warning/10 text-warning",
+    rowBg: "rounded-lg border border-warning/30 bg-warning/5 px-3 py-2",
     iconColor: "text-warning",
     label: "Warnings",
+    rowLabel: "Warning",
   },
   block: {
     icon: XCircle,
     badge: "border-destructive/40 bg-destructive/10 text-destructive",
+    rowBg: "rounded-lg border border-destructive/35 bg-destructive/5 px-3 py-2",
     iconColor: "text-destructive",
     label: "Blocked",
+    rowLabel: "Blocked",
   },
 };
 
 export function PreflightReportCard({ report }: { report: PreflightReport }) {
   const overallMeta = STATUS_META[report.overall];
+  const blockers = report.checks.filter((c) => c.status === "block");
+  const warnings = report.checks.filter((c) => c.status === "warn");
 
   return (
     <div
@@ -42,7 +52,7 @@ export function PreflightReportCard({ report }: { report: PreflightReport }) {
         <div className="flex items-center gap-2 text-sm font-semibold">
           <ShieldCheck className="h-4 w-4 text-primary" />
           Preflight Verification
-          <span className="text-xs font-normal text-muted-foreground">
+          <span className="text-xs font-normal text-muted-foreground tabular-nums">
             ({report.durationMs}ms)
           </span>
         </div>
@@ -53,15 +63,51 @@ export function PreflightReportCard({ report }: { report: PreflightReport }) {
         </span>
       </div>
 
-      <ul className="divide-y divide-border/50 text-sm">
+      {(blockers.length > 0 || warnings.length > 0) && (
+        <div className="space-y-1.5 text-xs">
+          {blockers.length > 0 && (
+            <div className="rounded-lg border border-destructive/35 bg-destructive/10 px-3 py-2 text-destructive font-medium">
+              {blockers.length} blocker{blockers.length === 1 ? "" : "s"}:{" "}
+              {blockers.map((b) => b.title).join(" · ")}
+            </div>
+          )}
+          {warnings.length > 0 && (
+            <div className="rounded-lg border border-warning/35 bg-warning/10 px-3 py-2 text-foreground">
+              <span className="font-semibold text-warning">
+                {warnings.length} warning{warnings.length === 1 ? "" : "s"}:{" "}
+              </span>
+              <span>{warnings.map((w) => w.title).join(" · ")}</span>
+            </div>
+          )}
+        </div>
+      )}
+
+      <ul className="space-y-1.5 text-sm">
         {report.checks.map((item) => {
           const meta = STATUS_META[item.status];
           const Icon = meta.icon;
+          const isAlertRow = item.status !== "pass";
           return (
-            <li key={item.id} className="py-2 first:pt-0 last:pb-0 flex gap-2.5">
+            <li
+              key={item.id}
+              className={
+                isAlertRow
+                  ? `flex gap-2.5 ${meta.rowBg}`
+                  : "py-2 border-b border-border/40 last:border-b-0 flex gap-2.5"
+              }
+            >
               <Icon className={`h-4 w-4 mt-0.5 shrink-0 ${meta.iconColor}`} />
               <div className="min-w-0 flex-1">
-                <p className="font-medium leading-snug">{item.title}</p>
+                <div className="flex items-center justify-between gap-2">
+                  <p className="font-medium leading-snug">{item.title}</p>
+                  {isAlertRow && (
+                    <span
+                      className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-medium shrink-0 ${meta.badge}`}
+                    >
+                      {meta.rowLabel}
+                    </span>
+                  )}
+                </div>
                 <p className="text-xs text-muted-foreground mt-0.5">
                   {item.summary}
                 </p>

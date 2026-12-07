@@ -3,6 +3,7 @@ import { useMutation } from "@tanstack/react-query";
 import { cn } from "@/lib/utils";
 import { X, Database, CheckCircle2, CircleDashed, Loader2 } from "lucide-react";
 import { toast } from "@/hooks/use-toast";
+import { showEnhancedErrorToast } from "@/lib/error-explanation";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
@@ -39,11 +40,8 @@ export function ProtectedTablesPicker({
       return environmentsApi.getDbTables(projectId, envId);
     },
     onSuccess: (data) => setAllTables(data),
-    onError: () =>
-      toast({
-        title: "Failed to load tables from server",
-        variant: "destructive",
-      }),
+    onError: (err: unknown) =>
+      showEnhancedErrorToast(err, "Failed to load tables from server"),
   });
 
   const openDialog = () => {

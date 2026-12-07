@@ -22,6 +22,7 @@ import {
 } from "lucide-react";
 import { api } from "@/lib/api-client";
 import { toast } from "@/hooks/use-toast";
+import { showEnhancedErrorToast } from "@/lib/error-explanation";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Switch } from "@/components/ui/switch";
@@ -242,13 +243,8 @@ export function SecurityTab({
       void refetchOverview();
       void refetchFindings();
     },
-    onError: () => {
-      toast({
-        title: "Scan failed",
-        description:
-          "Could not queue the security scan. Please check server logs.",
-        variant: "destructive",
-      });
+    onError: (err) => {
+      showEnhancedErrorToast(err, "Security scan failed");
     },
   });
 
@@ -267,12 +263,8 @@ export function SecurityTab({
         description: "Starting environment hardening execution...",
       });
     },
-    onError: () => {
-      toast({
-        title: "Hardening failed",
-        description: "Could not apply hardening actions.",
-        variant: "destructive",
-      });
+    onError: (err) => {
+      showEnhancedErrorToast(err, "Hardening failed");
     },
   });
 
@@ -324,12 +316,8 @@ export function SecurityTab({
         queryKey: ["security-schedule-env", selectedEnvId],
       });
     },
-    onError: () => {
-      toast({
-        title: "Failed to save schedule",
-        description: "Please check schedule inputs and try again.",
-        variant: "destructive",
-      });
+    onError: (err) => {
+      showEnhancedErrorToast(err, "Failed to save schedule");
     },
   });
 
@@ -357,8 +345,8 @@ export function SecurityTab({
         queryKey: ["security-schedule-env", selectedEnvId],
       });
     },
-    onError: () => {
-      toast({ title: "Failed to remove schedule", variant: "destructive" });
+    onError: (err) => {
+      showEnhancedErrorToast(err, "Failed to remove schedule");
     },
   });
 
@@ -386,11 +374,7 @@ export function SecurityTab({
       qc.invalidateQueries({ queryKey: ["security-scans"] });
     },
     onError: (err) => {
-      toast({
-        title: "Installation Failed",
-        description: err.message,
-        variant: "destructive",
-      });
+      showEnhancedErrorToast(err, "Installation Failed");
     },
   });
 
@@ -412,11 +396,7 @@ export function SecurityTab({
       });
     },
     onError: (err) => {
-      toast({
-        title: "Watchdog Deployment Failed",
-        description: err.message,
-        variant: "destructive",
-      });
+      showEnhancedErrorToast(err, "Watchdog Deployment Failed");
     },
   });
 
@@ -1009,7 +989,7 @@ export function SecurityTab({
                   </div>
                 )}
 
-                <div className="flex-1 bg-black text-green-400 font-mono text-xs p-3 rounded-lg overflow-y-auto max-h-[320px] space-y-2.5 border">
+                <div className="flex-1 bg-muted/40 text-foreground font-mono text-xs p-3 rounded-lg overflow-y-auto max-h-[320px] space-y-2.5 border border-border/60">
                   {hardenJobLog?.execution_log &&
                   hardenJobLog.execution_log.length > 0 ? (
                     hardenJobLog.execution_log.map((log, index) => {
@@ -1022,22 +1002,22 @@ export function SecurityTab({
                       return (
                         <div
                           key={index}
-                          className="border-b border-zinc-800/80 pb-2 last:border-b-0"
+                          className="border-b border-border/50 pb-2 last:border-b-0"
                         >
-                          <div className="flex justify-between items-center text-[10px] text-zinc-500 mb-0.5">
+                          <div className="flex justify-between items-center text-[10px] text-muted-foreground mb-0.5">
                             <span>{(log.step ?? "step").replace(/_/g, " ")}</span>
                             <span className={statusColor}>
                               {(log.hardenStatus ?? "info").toUpperCase()}
                             </span>
                           </div>
-                          <p className="text-[11px] text-zinc-300 break-words leading-relaxed">
+                          <p className="text-[11px] text-foreground/90 break-words leading-relaxed">
                             {log.detail}
                           </p>
                         </div>
                       );
                     })
                   ) : (
-                    <div className="text-center text-zinc-500 py-12">
+                    <div className="text-center text-muted-foreground py-12">
                       <Loader2 className="h-4 w-4 animate-spin mx-auto mb-2" />
                       Establishing SSH tunnel and resolving site layout...
                     </div>

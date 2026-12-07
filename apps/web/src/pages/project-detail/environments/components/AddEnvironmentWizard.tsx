@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { CheckCircle2, CircleDashed, Loader2, ScanLine } from "lucide-react";
 import { toast } from "@/hooks/use-toast";
+import { showEnhancedErrorToast } from "@/lib/error-explanation";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -53,7 +54,7 @@ export function AddEnvironmentWizard({
       setSites(Array.isArray(data) ? data : []);
       setStep(2);
     },
-    onError: () => toast({ title: "Scan failed", variant: "destructive" }),
+    onError: (err: unknown) => showEnhancedErrorToast(err, "Scan failed"),
   });
 
   function reset() {
@@ -105,14 +106,7 @@ export function AddEnvironmentWizard({
       onSuccess();
       handleClose(false);
     } catch (error) {
-      toast({
-        title: "Environment creation failed",
-        description:
-          error instanceof Error
-            ? error.message
-            : "Please check the site URL and document root.",
-        variant: "destructive",
-      });
+      showEnhancedErrorToast(error, "Environment creation failed");
     } finally {
       setIsCreating(false);
     }
@@ -301,7 +295,7 @@ export function AddEnvironmentWizard({
                   >
                     <div className="mt-0.5 shrink-0">
                       {site.alreadyInThisProject ? (
-                        <CheckCircle2 className="h-4 w-4 text-green-500" />
+                        <CheckCircle2 className="h-4 w-4 text-success" />
                       ) : selectedSite?.path === site.path ? (
                         <CheckCircle2 className="h-4 w-4 text-primary" />
                       ) : (
@@ -321,7 +315,7 @@ export function AddEnvironmentWizard({
                         </p>
                       )}
                       {site.alreadyInThisProject && (
-                        <p className="text-xs text-green-600 dark:text-green-400">
+                        <p className="text-xs text-success">
                           Already in this project
                         </p>
                       )}

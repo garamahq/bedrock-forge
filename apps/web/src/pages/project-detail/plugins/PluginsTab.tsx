@@ -1185,7 +1185,7 @@ export function PluginsTab({
                       className={`ml-1 px-1.5 py-0.5 text-[10px] rounded-full font-bold ${
                         updateFilter === key
                           ? "bg-primary-foreground text-primary"
-                          : "bg-yellow-100 text-yellow-800 dark:bg-yellow-950/40 dark:text-yellow-400"
+                          : "bg-warning/15 text-warning border border-warning/30"
                       }`}
                     >
                       {count}
