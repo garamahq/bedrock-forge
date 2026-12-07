@@ -8,6 +8,7 @@ import {
   UpdatesCompareKind,
   UpdatesCompareResponse,
   VersionDiffStatus,
+  resolveBestEffortPhpBinary,
 } from "@bedrock-forge/shared";
 import { SyncRepository } from "./sync.repository";
 import { ServersService } from "../servers/servers.service";
@@ -38,6 +39,9 @@ export interface RemoteComposerValidation {
   json_valid: boolean;
   json_error: string | null;
   composer_valid: boolean | null;
+  lockfile_out_of_date?: boolean;
+  unreachable_repositories?: string[];
+  disk_drifts?: string[];
   errors: string[];
   warnings: string[];
 }
@@ -260,6 +264,23 @@ export class SyncUpdatesService {
         sourceProbe.composer_lock_hash === targetProbe.composer_lock_hash,
     );
 
+    const unreachableRepositories = Array.from(
+      new Set([
+        ...(sourceProbe.validation?.unreachable_repositories ?? []),
+        ...(targetProbe.validation?.unreachable_repositories ?? []),
+      ]),
+    );
+    const diskDrifts = Array.from(
+      new Set([
+        ...(sourceProbe.validation?.disk_drifts ?? []).map(
+          (d) => `${sourceEnv.type}: ${d}`,
+        ),
+        ...(targetProbe.validation?.disk_drifts ?? []).map(
+          (d) => `${targetEnv.type}: ${d}`,
+        ),
+      ]),
+    );
+
     return {
       sourceEnvironmentId: dto.sourceEnvironmentId,
       targetEnvironmentId: dto.targetEnvironmentId,
@@ -272,6 +293,14 @@ export class SyncUpdatesService {
       plugins,
       themes,
       warnings,
+      ...(unreachableRepositories.length > 0 ? { unreachableRepositories } : {}),
+      ...(sourceProbe.validation?.lockfile_out_of_date !== undefined
+        ? { sourceLockfileOutOfDate: sourceProbe.validation.lockfile_out_of_date }
+        : {}),
+      ...(targetProbe.validation?.lockfile_out_of_date !== undefined
+        ? { targetLockfileOutOfDate: targetProbe.validation.lockfile_out_of_date }
+        : {}),
+      ...(diskDrifts.length > 0 ? { diskDrifts } : {}),
     };
   }
 
@@ -324,8 +353,12 @@ export class SyncUpdatesService {
     const sshConfig = await this.servers.getServerSshConfig(serverId);
     const executor = createRemoteExecutor(sshConfig);
     const cleanRoot = rootPath.replace(/\/+$/, "") || "/";
+    const phpBin = await resolveBestEffortPhpBinary(executor, cleanRoot, [
+      "json",
+    ]);
+    const phpCmd = phpBin === "php" ? "php" : shellQuote(phpBin);
 
-    const cmd = `echo ${shellQuote(scriptB64)} | base64 -d | php -- --docroot=${shellQuote(cleanRoot)}`;
+    const cmd = `echo ${shellQuote(scriptB64)} | base64 -d | ${phpCmd} -- --docroot=${shellQuote(cleanRoot)}`;
     const res = await executor.execute(cmd, { timeout: 25_000 });
     if (res.code !== 0) {
       this.logger.warn(

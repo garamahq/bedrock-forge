@@ -13,6 +13,7 @@ import {
   shellQuote,
   pushRemoteScript,
   resolveWpCorePath,
+  resolveSitePhpBinary,
   WpCliBuilder,
 } from "../../utils/processor-utils";
 import { acquireEnvLockOrDefer, type EnvLockHandle } from "../../utils/env-lock";
@@ -143,6 +144,53 @@ export interface ComposerLockMismatch {
   pkg: string;
   required: string;
   locked: string;
+}
+
+const STANDARD_COMPOSER_HOSTS = new Set([
+  "wpackagist.org",
+  "repo.packagist.org",
+  "packagist.org",
+  "github.com",
+]);
+
+export function parseUnreachableComposerRepo(output: string): {
+  isNetworkError: boolean;
+  host: string | null;
+} {
+  const collapsed = output.replace(/\r?\n\s*/g, "");
+  const spaced = output.replace(/\s+/g, " ");
+  const isNetworkError = [collapsed, spaced].some((haystack) =>
+    /(?:curl error (?:6|7|28)|could not resolve host|http\/2\s+52[0-9]|packages\.json.*could not be downloaded)/i.test(
+      haystack,
+    ),
+  );
+  if (!isNetworkError) {
+    return { isNetworkError: false, host: null };
+  }
+  for (const haystack of [collapsed, spaced]) {
+    const urlMatch = haystack.match(
+      /while downloading https?:\/\/([a-zA-Z0-9.-]+)\/[^\s]*packages\.json/i,
+    );
+    if (urlMatch?.[1]) {
+      return { isNetworkError: true, host: urlMatch[1].toLowerCase() };
+    }
+    const hostMatch = haystack.match(/Could not resolve host:\s*([a-zA-Z0-9.-]+)/i);
+    if (hostMatch?.[1]) {
+      return { isNetworkError: true, host: hostMatch[1].toLowerCase() };
+    }
+  }
+  return { isNetworkError: true, host: null };
+}
+
+function getRepoHostname(repo: unknown): string | null {
+  if (!repo || typeof repo !== "object" || Array.isArray(repo)) return null;
+  const rawUrl = (repo as { url?: unknown }).url;
+  if (typeof rawUrl !== "string" || !rawUrl.trim()) return null;
+  try {
+    return new URL(rawUrl).hostname.toLowerCase();
+  } catch {
+    return null;
+  }
 }
 
 export function parseComposerLockMismatchPackages(
@@ -748,6 +796,13 @@ export class WpActionsProcessor extends WorkerHost {
             { timeout: 15_000 },
           );
 
+          const writeComposerJson = async (data: Record<string, unknown>) => {
+            await executor.execute(
+              `printf '%s\\n' ${shellQuote(JSON.stringify(data, null, 2))} > ${shellQuote(`${composerDir}/composer.json`)}`,
+              { timeout: 10_000 },
+            );
+          };
+
           if (targetVersion && parsedComposer) {
             const req = parsedComposer.require as Record<string, string>;
             const nextConstraint = computeTargetCoreConstraint(
@@ -761,31 +816,86 @@ export class WpActionsProcessor extends WorkerHost {
                 detail: `${req[corePkgName]} → ${nextConstraint}`,
               });
               req[corePkgName] = nextConstraint;
-              await executor.execute(
-                `printf '%s\\n' ${shellQuote(JSON.stringify(parsedComposer))} > ${shellQuote(`${composerDir}/composer.json`)}`,
-                { timeout: 10_000 },
-              );
+              await writeComposerJson(parsedComposer);
             }
           }
 
           const composerBin = await this.resolveComposerInvocation(
             executor,
+            composerDir,
             wpCli.lsphpBin,
           );
           const buildComposerUpdateCmd = (packages: string[]) =>
             `cd ${shellQuote(composerDir!)} && COMPOSER_ALLOW_SUPERUSER=1 COMPOSER_NO_INTERACTION=1 COMPOSER_PROCESS_TIMEOUT=300 ` +
             `${composerBin} update ${packages.map(shellQuote).join(" ")} --with-all-dependencies --no-dev --prefer-dist --optimize-autoloader 2>&1`;
 
-          let updateCmd = buildComposerUpdateCmd([corePkgName]);
-          updateResult = await executor.execute(updateCmd, {
-            timeout: 5 * 60_000,
-          });
-          await tracker.trackCommand(
-            `composer update ${corePkgName}`,
-            updateCmd,
-            updateResult,
-            Date.now() - t0,
-          );
+          const bypassedHosts = new Set<string>();
+          const temporarilyBypassedRepos = async (): Promise<string[]> => {
+            if (!parsedComposer || !Array.isArray(parsedComposer.repositories)) {
+              return [];
+            }
+            const origRepos = parsedComposer.repositories as unknown[];
+            const activeCustomHosts = origRepos
+              .map(getRepoHostname)
+              .filter(
+                (h): h is string =>
+                  h !== null && !STANDARD_COMPOSER_HOSTS.has(h) && !bypassedHosts.has(h),
+              );
+            if (activeCustomHosts.length === 0) return [];
+            return activeCustomHosts;
+          };
+
+          const runCoreComposer = async (packages: string[]) => {
+            let cmd = buildComposerUpdateCmd(packages);
+            let res = await executor.execute(cmd, { timeout: 5 * 60_000 });
+            await tracker.trackCommand(
+              `composer update ${packages.join(" ")}`,
+              cmd,
+              res,
+              Date.now() - t0,
+            );
+
+            if (res.code !== 0 && parsedComposer && Array.isArray(parsedComposer.repositories)) {
+              const netErr = parseUnreachableComposerRepo(`${res.stdout}\n${res.stderr}`);
+              if (netErr.isNetworkError) {
+                const candidateHosts = await temporarilyBypassedRepos();
+                const hostsToBypass = netErr.host && !STANDARD_COMPOSER_HOSTS.has(netErr.host)
+                  ? [netErr.host]
+                  : candidateHosts;
+                const origRepos = [...(parsedComposer.repositories as unknown[])];
+                const filteredRepos = origRepos.filter((repo) => {
+                  const host = getRepoHostname(repo);
+                  return !host || !hostsToBypass.includes(host);
+                });
+                if (filteredRepos.length < origRepos.length) {
+                  for (const h of hostsToBypass) bypassedHosts.add(h);
+                  await tracker.track({
+                    step: "Unreachable custom repository temporarily bypassed",
+                    level: "warn",
+                    detail: `Bypassed during core update: ${hostsToBypass.join(", ")}. Migrate custom packages off unreachable repositories.`,
+                  });
+                  parsedComposer.repositories = filteredRepos;
+                  try {
+                    await writeComposerJson(parsedComposer);
+                    cmd = buildComposerUpdateCmd(packages);
+                    res = await executor.execute(cmd, { timeout: 5 * 60_000 });
+                    await tracker.trackCommand(
+                      `composer update ${packages.join(" ")} (bypassed unreachable repo)`,
+                      cmd,
+                      res,
+                      Date.now() - t0,
+                    );
+                  } finally {
+                    parsedComposer.repositories = origRepos;
+                    await writeComposerJson(parsedComposer);
+                  }
+                }
+              }
+            }
+            return res;
+          };
+
+          updateResult = await runCoreComposer([corePkgName]);
 
           if (updateResult.code !== 0) {
             const combinedOut = `${updateResult.stdout}\n${updateResult.stderr}`;
@@ -800,16 +910,7 @@ export class WpActionsProcessor extends WorkerHost {
                 level: "warn",
                 detail: syncPkgs.join(", "),
               });
-              updateCmd = buildComposerUpdateCmd(syncPkgs);
-              updateResult = await executor.execute(updateCmd, {
-                timeout: 5 * 60_000,
-              });
-              await tracker.trackCommand(
-                `composer update ${syncPkgs.join(" ")}`,
-                updateCmd,
-                updateResult,
-                Date.now() - t0,
-              );
+              updateResult = await runCoreComposer(syncPkgs);
             } else if (mismatches.length > 0) {
               const summary = mismatches
                 .map((m) => `${m.pkg} (${m.required} vs locked ${m.locked})`)
@@ -821,6 +922,13 @@ export class WpActionsProcessor extends WorkerHost {
           }
 
           if (updateResult.code !== 0) {
+            const combinedOut = `${updateResult.stdout}\n${updateResult.stderr}`;
+            const netErr = parseUnreachableComposerRepo(combinedOut);
+            if (netErr.isNetworkError && netErr.host) {
+              throw new Error(
+                `Unreachable Composer repository (${netErr.host}): DNS or host lookup failed (${updateResult.stderr || updateResult.stdout})`,
+              );
+            }
             throw new Error(
               `Composer core update (${corePkgName}) failed (exit ${updateResult.code}): ${updateResult.stderr || updateResult.stdout}`,
             );
@@ -890,7 +998,12 @@ export class WpActionsProcessor extends WorkerHost {
           detail: `version=${newVersion}`,
         });
         await job.updateProgress(100);
-        await tracker.complete({ executionLog: result as object });
+        await tracker.complete({
+          executionLog: {
+            ...result,
+            steps: tracker.getEntries(),
+          } as object,
+        });
         return result;
       } catch (innerErr: unknown) {
         await restoreSnapshot();
@@ -914,8 +1027,14 @@ export class WpActionsProcessor extends WorkerHost {
         typeof import("@bedrock-forge/remote-executor").createRemoteExecutor
       >
     >,
-    lsphpBin: string | null,
+    composerDir: string,
+    fallbackLsphpBin: string | null,
   ): Promise<string> {
+    const lsphpBin = await resolveSitePhpBinary(executor, composerDir, [
+      "json",
+      "curl",
+      "zip",
+    ]).catch(() => fallbackLsphpBin);
     if (!lsphpBin) return "composer";
     const probe = await executor
       .execute(

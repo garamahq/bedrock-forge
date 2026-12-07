@@ -36,12 +36,15 @@ $composerData     = [];
 $composerLockData = [];
 $lockHash         = null;
 $validation       = [
-    'composer_json_found' => $composerJsonPath !== null,
-    'json_valid'          => $composerJsonPath === null,
-    'json_error'          => null,
-    'composer_valid'      => null,
-    'errors'              => [],
-    'warnings'            => [],
+    'composer_json_found'      => $composerJsonPath !== null,
+    'json_valid'               => $composerJsonPath === null,
+    'json_error'               => null,
+    'composer_valid'           => null,
+    'lockfile_out_of_date'     => false,
+    'unreachable_repositories' => [],
+    'disk_drifts'              => [],
+    'errors'                   => [],
+    'warnings'                 => [],
 ];
 
 if ($composerJsonPath !== null) {
@@ -70,9 +73,10 @@ if ($composerJsonPath !== null) {
             $validation['errors']         = $structErrors;
         } else {
             $cliCheck = runComposerValidateReadOnly((string) $composerDir);
-            $validation['composer_valid'] = $cliCheck['valid'];
-            $validation['errors']         = $cliCheck['errors'];
-            $validation['warnings']       = $cliCheck['warnings'];
+            $validation['composer_valid']       = $cliCheck['valid'];
+            $validation['lockfile_out_of_date'] = $cliCheck['lockfile_out_of_date'];
+            $validation['errors']               = $cliCheck['errors'];
+            $validation['warnings']             = $cliCheck['warnings'];
         }
     }
 
@@ -144,7 +148,10 @@ foreach (array_merge(
     $lockedByPackage[$pkgName] = $info;
 
     $slug = resolvePackageSlug($pkgName, $pkg);
-    if ($pkgType === 'wordpress-core' || $pkgName === 'roots/wordpress' || $pkgName === 'johnpbloch/wordpress-core') {
+    $isCoreSubPkg = ($pkgName === 'roots/wordpress-no-content' || $pkgName === 'roots/wordpress-core-installer');
+    if ($pkgName === 'roots/wordpress' || $pkgName === 'johnpbloch/wordpress-core') {
+        $lockedCorePkg = $info;
+    } elseif ($pkgType === 'wordpress-core' && !$isCoreSubPkg && $lockedCorePkg === null) {
         $lockedCorePkg = $info;
     } elseif ($pkgType === 'wordpress-plugin' || strpos($pkgName, 'wpackagist-plugin/') === 0) {
         $lockedPluginsBySlug[$slug] = $info;
@@ -355,6 +362,51 @@ if ($themesDir !== null) {
 ksort($pluginsMap);
 ksort($themesMap);
 
+if ($isBedrock) {
+    foreach ($repositories as $repo) {
+        if (!is_array($repo) || empty($repo['url']) || !is_string($repo['url'])) {
+            continue;
+        }
+        $host = parse_url($repo['url'], PHP_URL_HOST);
+        if (!$host || in_array(strtolower($host), ['wpackagist.org', 'repo.packagist.org', 'packagist.org', 'github.com'], true)) {
+            continue;
+        }
+        if (!isHostResolvable($host)) {
+            $validation['unreachable_repositories'][] = $repo['url'];
+            $validation['warnings'][] = "Unreachable Composer repository: {$repo['url']} (DNS lookup failed for {$host})";
+        }
+    }
+
+    if (
+        $wpVersion !== null &&
+        !empty($lockedCorePkg['locked_version']) &&
+        normalizeCompareVersion($wpVersion) !== normalizeCompareVersion((string) $lockedCorePkg['locked_version'])
+    ) {
+        $msg = "WordPress Core on disk ({$wpVersion}) differs from composer.lock ({$lockedCorePkg['locked_version']})";
+        $validation['disk_drifts'][] = $msg;
+        $validation['warnings'][]    = $msg;
+    }
+
+    $pluginDrifts = [];
+    foreach ($pluginsMap as $pItem) {
+        if (
+            ($pItem['management'] ?? '') === 'composer' &&
+            !empty($pItem['version']) &&
+            !empty($pItem['locked_version']) &&
+            normalizeCompareVersion((string) $pItem['version']) !== normalizeCompareVersion((string) $pItem['locked_version'])
+        ) {
+            $pluginDrifts[] = "{$pItem['slug']} (disk {$pItem['version']} vs lock {$pItem['locked_version']})";
+        }
+    }
+    if (!empty($pluginDrifts)) {
+        $sample = implode(', ', array_slice($pluginDrifts, 0, 3));
+        $suffix = count($pluginDrifts) > 3 ? ' (+' . (count($pluginDrifts) - 3) . ' more)' : '';
+        $msg = count($pluginDrifts) . " Composer plugin(s) on disk differ from composer.lock: {$sample}{$suffix}";
+        $validation['disk_drifts'][] = $msg;
+        $validation['warnings'][]    = $msg;
+    }
+}
+
 echo json_encode([
     'is_bedrock'         => $isBedrock,
     'composer_dir'       => $composerDir,
@@ -393,7 +445,7 @@ function runComposerValidateReadOnly(string $composerDir): array
 {
     $composerBin = trim((string) @shell_exec('command -v composer 2>/dev/null'));
     if ($composerBin === '') {
-        return ['valid' => null, 'errors' => [], 'warnings' => []];
+        return ['valid' => null, 'lockfile_out_of_date' => false, 'errors' => [], 'warnings' => []];
     }
 
     $phpBin = defined('PHP_BINARY') && PHP_BINARY ? PHP_BINARY : 'php';
@@ -424,16 +476,47 @@ function runComposerValidateReadOnly(string $composerDir): array
     }
 
     if ($code === 0) {
-        return ['valid' => true, 'errors' => [], 'warnings' => []];
+        return ['valid' => true, 'lockfile_out_of_date' => false, 'errors' => [], 'warnings' => []];
     }
     if ($code === 1) {
-        return ['valid' => true, 'errors' => [], 'warnings' => array_slice($cleaned, 0, 5)];
+        return ['valid' => true, 'lockfile_out_of_date' => false, 'errors' => [], 'warnings' => array_slice($cleaned, 0, 5)];
     }
+
+    $joined = implode("\n", $cleaned);
+    $isLockErrorOnly = $code === 2 &&
+        (stripos($joined, 'lock file errors') !== false || stripos($joined, 'lock file is not up to date') !== false) &&
+        stripos($joined, 'does not match the expected JSON schema') === false &&
+        stripos($joined, 'is invalid') === false &&
+        stripos($joined, 'does not contain valid JSON') === false;
+
+    if ($isLockErrorOnly) {
+        return [
+            'valid'                => true,
+            'lockfile_out_of_date' => true,
+            'errors'               => [],
+            'warnings'             => array_slice($cleaned, 0, 5),
+        ];
+    }
+
     return [
-        'valid'    => false,
-        'errors'   => !empty($cleaned) ? array_slice($cleaned, 0, 8) : ["composer validate exited with status {$code}"],
-        'warnings' => [],
+        'valid'                => false,
+        'lockfile_out_of_date' => false,
+        'errors'               => !empty($cleaned) ? array_slice($cleaned, 0, 8) : ["composer validate exited with status {$code}"],
+        'warnings'             => [],
     ];
+}
+
+function isHostResolvable(string $host): bool
+{
+    $host = trim($host);
+    if ($host === '') return true;
+    $ip = @gethostbyname($host);
+    return !empty($ip) && $ip !== $host;
+}
+
+function normalizeCompareVersion(string $ver): string
+{
+    return ltrim(trim($ver), 'vV');
 }
 
 function resolvePackageSlug(string $pkgName, array $pkg): string

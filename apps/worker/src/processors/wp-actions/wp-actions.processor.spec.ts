@@ -221,12 +221,13 @@ describe("WpActionsProcessor - processCoreCheck & processCoreUpdate", () => {
         where: { id: BigInt(102), status: { in: ["queued", "active"] } },
         data: expect.objectContaining({
           status: "completed",
-          execution_log: {
+          execution_log: expect.objectContaining({
             updated: true,
             new_version: "6.4.3",
             update_output: "WordPress updated successfully\n",
             db_update_output: "Database updated successfully\n",
-          },
+            steps: expect.any(Array),
+          }),
         }),
       }),
     );
@@ -323,6 +324,65 @@ describe("WpActionsProcessor - processCoreCheck & processCoreUpdate", () => {
     ).toBe(true);
   });
 
+  it("picks an lsphp binary with curl and zip extensions over one lacking them for Composer", async () => {
+    const executedCmds: string[] = [];
+    let probedLsphp83 = false;
+    let probedLsphp82 = false;
+    executor.execute.mockImplementation(async (cmd: string) => {
+      executedCmds.push(cmd);
+      if (cmd.includes("ls /usr/local/lsws/lsphp*/bin/php")) {
+        return {
+          code: 0,
+          stdout:
+            "/usr/local/lsws/lsphp83/bin/php\n/usr/local/lsws/lsphp82/bin/php\n",
+          stderr: "",
+        };
+      }
+      if (cmd.includes("lsphp83") && cmd.includes(" -r ")) {
+        probedLsphp83 = true;
+        return { code: 1, stdout: "", stderr: "" };
+      }
+      if (cmd.includes("lsphp82") && cmd.includes(" -r ")) {
+        probedLsphp82 = true;
+        expect(cmd).toContain("curl");
+        expect(cmd).toContain("zip");
+        return { code: 0, stdout: "", stderr: "" };
+      }
+      if (cmd.includes("for cf in")) {
+        return {
+          code: 0,
+          stdout:
+            'FILE:/var/www/site/composer.json\n{"require":{"roots/wordpress":"^6.7"}}\n',
+          stderr: "",
+        };
+      }
+      if (cmd.includes("command -v composer")) {
+        return { code: 0, stdout: "PHAR:/usr/local/bin/composer", stderr: "" };
+      }
+      if (cmd.includes("core version")) {
+        return { code: 0, stdout: "6.7.12\n", stderr: "" };
+      }
+      return { code: 0, stdout: "", stderr: "" };
+    });
+
+    await processor.process({
+      id: "job-lsphp-curl-zip",
+      name: JOB_TYPES.WP_CORE_UPDATE,
+      data: { environmentId: 3, jobExecutionId: 105 },
+      updateProgress: jest.fn(),
+    } as any);
+
+    expect(probedLsphp83).toBe(true);
+    expect(probedLsphp82).toBe(true);
+    expect(
+      executedCmds.some((c) =>
+        c.includes(
+          "'/usr/local/lsws/lsphp82/bin/php' '/usr/local/bin/composer' update 'roots/wordpress'",
+        ),
+      ),
+    ).toBe(true);
+  });
+
   it("widens roots/wordpress constraint when targetVersion exceeds current constraint and rolls back on failure", async () => {
     const executedCmds: string[] = [];
     executor.execute.mockImplementation(async (cmd: string) => {
@@ -355,7 +415,7 @@ describe("WpActionsProcessor - processCoreCheck & processCoreUpdate", () => {
     ).rejects.toThrow(/Composer core update/i);
 
     expect(
-      executedCmds.some((c) => c.includes('"roots/wordpress":"^7.1"')),
+      executedCmds.some((c) => c.includes('"roots/wordpress": "^7.1"')),
     ).toBe(true);
     expect(
       executedCmds.some((c) =>
@@ -364,6 +424,81 @@ describe("WpActionsProcessor - processCoreCheck & processCoreUpdate", () => {
         ),
       ),
     ).toBe(true);
+  });
+
+  it("bypasses unreachable custom repositories during wp:core-update, preserves pretty composer.json, and keeps step trace", async () => {
+    const executedCmds: string[] = [];
+    const composerJsonObj = {
+      repositories: [
+        { type: "composer", url: "https://wpackagist.org" },
+        { type: "composer", url: "https://packeton.nonexistent.invalid" },
+      ],
+      require: {
+        "roots/wordpress": "6.7.1",
+      },
+    };
+    let composerAttempts = 0;
+
+    executor.execute.mockImplementation(async (cmd: string) => {
+      executedCmds.push(cmd);
+      if (cmd.includes("for cf in")) {
+        return {
+          code: 0,
+          stdout: `FILE:/var/www/site/composer.json\n${JSON.stringify(composerJsonObj)}\n`,
+          stderr: "",
+        };
+      }
+      if (cmd.includes("dns_get_record") || cmd.includes("gethostbyname")) {
+        return {
+          code: 0,
+          stdout: "https://packeton.nonexistent.invalid\n",
+          stderr: "",
+        };
+      }
+      if (cmd.includes("composer update")) {
+        composerAttempts++;
+        if (composerAttempts === 1) {
+          return {
+            code: 100,
+            stdout:
+              "In CurlDownloader.php line 371:\n  curl error 6 while downloading https://packeton.nonexistent.invalid/packages.json: Cou\n  ld not resolve host: packeton.nonexistent.invalid\n",
+            stderr: "",
+          };
+        }
+        return { code: 0, stdout: "Upgrading roots/wordpress (6.7.1 => 7.1.5)", stderr: "" };
+      }
+      if (cmd.includes("core version")) {
+        return { code: 0, stdout: "7.1.5\n", stderr: "" };
+      }
+      return { code: 0, stdout: "", stderr: "" };
+    });
+
+    const result = (await processor.process({
+      id: "job-bypass-repo",
+      name: JOB_TYPES.WP_CORE_UPDATE,
+      data: {
+        environmentId: 3,
+        jobExecutionId: 109,
+        targetVersion: "7.1.5",
+      },
+      updateProgress: jest.fn(),
+    } as any)) as { updated: boolean; new_version: string };
+
+    expect(result).toMatchObject({ updated: true, new_version: "7.1.5" });
+    expect(composerAttempts).toBe(2);
+    // Pretty-printed JSON should be written and original repositories restored
+    expect(
+      executedCmds.some(
+        (c) =>
+          c.includes('"roots/wordpress": "^7.1"') &&
+          c.includes("packeton.nonexistent.invalid"),
+      ),
+    ).toBe(true);
+    const updateCall = (prisma.jobExecution.updateMany as jest.Mock).mock.calls.find(
+      (call) => call[0]?.data?.status === "completed",
+    );
+    expect(updateCall?.[0]?.data?.execution_log?.steps).toBeInstanceOf(Array);
+    expect(updateCall[0].data.execution_log.steps.length).toBeGreaterThan(0);
   });
 
   it("detects composer partial-update lockfile mismatch and throws actionable conflict summary", async () => {

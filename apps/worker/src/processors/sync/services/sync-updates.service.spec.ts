@@ -716,4 +716,83 @@ describe("SyncUpdatesService (Worker)", () => {
 
     expect(result.rolledBack).toBe(false);
   });
+
+  it("passes --skip-install=1 during rollback when apply-selective fails before mutating vendor/web (mutated=false)", async () => {
+    jest.spyOn(siteHealth, "checkSiteHealth").mockResolvedValue({
+      healthy: true,
+      url: "https://prod.example.com/",
+      status: 200,
+      durationMs: 30,
+    });
+
+    const srcExec = makeExecutor((cmd) => {
+      if (cmd.includes("bf_upd_cmp")) {
+        return { code: 0, stdout: sourceProbeJson, stderr: "" };
+      }
+      return { code: 0, stdout: "ok\n", stderr: "" };
+    });
+
+    const tgtCommands: string[] = [];
+    const tgtExec = makeExecutor((cmd) => {
+      tgtCommands.push(cmd);
+      if (cmd.includes("bf_upd_cmp")) {
+        return { code: 0, stdout: targetProbeJson, stderr: "" };
+      }
+      if (cmd.includes("--action=apply-selective")) {
+        return {
+          code: 1,
+          stdout: JSON.stringify({
+            success: false,
+            code: "COMPOSER_REPO_UNREACHABLE",
+            host: "packeton.lamah.ly",
+            mutated: false,
+            error: "Composer failed (exit 100): Could not resolve host: packeton.lamah.ly",
+          }),
+          stderr: "ERROR: Composer failed (exit 100): Could not resolve host: packeton.lamah.ly",
+        };
+      }
+      return { code: 0, stdout: JSON.stringify({ success: true }), stderr: "" };
+    });
+
+    await expect(
+      svc.executeUpdatesSync(
+        {
+          id: "sync-upd-noop-rb",
+          name: JOB_TYPES.SYNC_UPDATES,
+          data: {
+            sourceEnvironmentId: 1,
+            targetEnvironmentId: 2,
+            jobExecutionId: 95,
+            mode: "selective",
+            includeCore: true,
+            pluginSlugs: ["woocommerce"],
+            themeSlugs: [],
+            skipSafetyBackup: true,
+          },
+        } as never,
+        {
+          id: BigInt(1),
+          type: "staging",
+          url: "https://staging.example.com",
+          root_path: "/home/staging.example.com/public_html",
+          server: { name: "staging", ip_address: "10.0.0.1" },
+        } as never,
+        {
+          id: BigInt(2),
+          type: "production",
+          url: "https://prod.example.com",
+          root_path: "/home/prod.example.com/public_html",
+          google_drive_folder_id: "gdrive-1",
+          server: { name: "prod", ip_address: "10.0.0.2" },
+        } as never,
+        srcExec as never,
+        tgtExec as never,
+        makeTracker(),
+      ),
+    ).rejects.toThrow(/rolled back/i);
+
+    const restoreCmd = tgtCommands.find((c) => c.includes("--action=restore"));
+    expect(restoreCmd).toBeDefined();
+    expect(restoreCmd).toContain("--skip-install=1");
+  });
 });

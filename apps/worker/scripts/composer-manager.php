@@ -318,56 +318,65 @@ function runComposer(string $args, ?array $backup = null): void
 
     // If composer failed due to an unreachable custom repository host or DNS failure (curl error 6, 7, 28, Could not resolve host)
     if ($exitCode !== 0) {
+        $collapsed = preg_replace('/\r?\n\s*/', '', $output) ?? $output;
+        $spaced = preg_replace('/\s+/', ' ', $output) ?? $output;
         $failedHost = null;
-        if (preg_match('/(?:curl error (?:6|7|28)|Could not resolve host:?\s*([a-zA-Z0-9.-]+)|while downloading https?:\/\/([a-zA-Z0-9.-]+))/i', $output, $m)) {
-            $failedHost = !empty($m[1]) ? $m[1] : (!empty($m[2]) ? $m[2] : null);
+        foreach ([$collapsed, $spaced] as $haystack) {
+            if (preg_match('/while downloading https?:\/\/([a-zA-Z0-9.-]+)\/[^\s]*packages\.json/i', $haystack, $m)) {
+                $failedHost = strtolower($m[1]);
+                break;
+            }
+            if (preg_match('/Could not resolve host:\s*([a-zA-Z0-9.-]+)/i', $haystack, $m)) {
+                $failedHost = strtolower($m[1]);
+                break;
+            }
         }
+        $looksLikeNetworkError = (bool) preg_match('/curl error (?:6|7|28)|could not resolve host|http\/2\s+52[0-9]|packages\.json.*could not be downloaded/i', $collapsed . ' ' . $spaced);
 
-        $composerJsonFile = locateComposerJson(getcwd());
-        if ($composerJsonFile && is_file($composerJsonFile)) {
-            $rawJson = @file_get_contents($composerJsonFile);
-            $parsed = @json_decode($rawJson, true);
-            if (is_array($parsed) && !empty($parsed['repositories'])) {
-                $origRepos = $parsed['repositories'];
-                $filteredRepos = [];
-                $removedCount = 0;
+        if ($failedHost || $looksLikeNetworkError) {
+            $composerJsonFile = locateComposerJson(getcwd());
+            if ($composerJsonFile && is_file($composerJsonFile)) {
+                $rawJson = @file_get_contents($composerJsonFile);
+                $parsed = @json_decode($rawJson, true);
+                if (is_array($parsed) && !empty($parsed['repositories'])) {
+                    $origRepos = $parsed['repositories'];
+                    $filteredRepos = [];
+                    $removedHosts = [];
 
-                foreach ($origRepos as $repoKey => $repoVal) {
-                    $repoUrl = is_array($repoVal) ? ($repoVal['url'] ?? '') : '';
-                    if ($failedHost && strpos($repoUrl, $failedHost) !== false) {
-                        $removedCount++;
-                        continue;
-                    }
-                    if (!$failedHost && $repoUrl) {
-                        $host = parse_url($repoUrl, PHP_URL_HOST);
-                        if ($host && $host !== 'wpackagist.org' && $host !== 'packagist.org' && $host !== 'github.com') {
-                            if (!checkHostResolvable($host)) {
-                                $failedHost = $host;
-                                $removedCount++;
-                                continue;
-                            }
+                    foreach ($origRepos as $repoKey => $repoVal) {
+                        $repoUrl = is_array($repoVal) ? ($repoVal['url'] ?? '') : '';
+                        $host = $repoUrl ? strtolower((string) parse_url($repoUrl, PHP_URL_HOST)) : '';
+                        $isStd = in_array($host, ['wpackagist.org', 'repo.packagist.org', 'packagist.org', 'github.com'], true);
+                        if ($failedHost && $host && !$isStd && $host === $failedHost) {
+                            $removedHosts[] = $host;
+                            continue;
                         }
+                        if (!$failedHost && $host && !$isStd && !checkHostResolvable($host)) {
+                            $removedHosts[] = $host;
+                            continue;
+                        }
+                        $filteredRepos[$repoKey] = $repoVal;
                     }
-                    $filteredRepos[$repoKey] = $repoVal;
-                }
 
-                if ($removedCount > 0) {
-                    $parsed['repositories'] = array_values($filteredRepos);
-                    file_put_contents($composerJsonFile, json_encode($parsed, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) . "\n");
+                    if (!empty($removedHosts)) {
+                        $parsed['repositories'] = array_values($filteredRepos);
+                        file_put_contents($composerJsonFile, json_encode($parsed, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) . "\n");
 
-                    $retryLines = [];
-                    $retryCode = 0;
-                    exec($cmd, $retryLines, $retryCode);
-                    $retryOutput = implode("\n", $retryLines);
+                        $retryLines = [];
+                        $retryCode = 0;
+                        exec($cmd, $retryLines, $retryCode);
+                        $retryOutput = implode("\n", $retryLines);
 
-                    // Restore original repositories array in composer.json so configuration isn't permanently lost
-                    $currJson = @json_decode(@file_get_contents($composerJsonFile), true) ?: [];
-                    $currJson['repositories'] = $origRepos;
-                    file_put_contents($composerJsonFile, json_encode($currJson, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) . "\n");
+                        // Restore original repositories array in composer.json so configuration isn't permanently lost
+                        $currJson = @json_decode(@file_get_contents($composerJsonFile), true) ?: [];
+                        $currJson['repositories'] = $origRepos;
+                        file_put_contents($composerJsonFile, json_encode($currJson, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) . "\n");
 
-                    if ($retryCode === 0) {
-                        $output = $retryOutput . "\n[Bedrock Forge Notice] Unreachable repository ({$failedHost}) was temporarily bypassed during update.\n";
-                        $exitCode = 0;
+                        if ($retryCode === 0) {
+                            $hostSummary = implode(', ', array_unique($removedHosts));
+                            $output = $retryOutput . "\n[Bedrock Forge Notice] Unreachable repository ({$hostSummary}) was temporarily bypassed during update.\n";
+                            $exitCode = 0;
+                        }
                     }
                 }
             }

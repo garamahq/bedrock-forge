@@ -293,17 +293,24 @@ export class SyncUpdatesService {
 
       const customPluginSlugs: string[] = [];
       const customThemeSlugs: string[] = [];
+      let composerMutated = false;
 
-      const runRollback = async (reason: string): Promise<void> => {
+      const runRollback = async (
+        reason: string,
+        skipComposerInstall: boolean,
+      ): Promise<void> => {
         await tracker.track({
           step: "Triggering automatic rollback on Target",
           level: "warn",
-          detail: reason,
+          detail: skipComposerInstall
+            ? `${reason} (Composer failed before package install — skipping composer install rollback)`
+            : reason,
         });
         if (composerSnapshotTaken) {
+          const restoreFlags = skipComposerInstall ? " --skip-install=1" : "";
           await targetExecutor
             .execute(
-              `${tgtPhpCmd} ${shellQuote(tgtSyncScript)} --docroot=${shellQuote(targetEnv.root_path)} --action=restore --snapshot=${shellQuote(snapshotDir)}`,
+              `${tgtPhpCmd} ${shellQuote(tgtSyncScript)} --docroot=${shellQuote(targetEnv.root_path)} --action=restore --snapshot=${shellQuote(snapshotDir)}${restoreFlags}`,
               { timeout: 10 * 60_000 },
             )
             .catch((rbErr: unknown) => {
@@ -390,10 +397,13 @@ export class SyncUpdatesService {
             Date.now() - t0,
           );
           if (lockRes.code !== 0) {
+            const parsedLockErr = safeJsonParseObject(lockRes.stdout);
+            composerMutated = parsedLockErr?.mutated !== false;
             throw new Error(
               `Composer lockfile install failed: ${lockRes.stderr || lockRes.stdout}`,
             );
           }
+          composerMutated = true;
 
           // Any explicitly requested custom extensions alongside lockfile mode
           for (const slug of payload.pluginSlugs ?? []) {
@@ -412,10 +422,15 @@ export class SyncUpdatesService {
           const monorepoSelected: string[] = [];
 
           if (payload.includeCore) {
-            const corePkg =
+            const rawCorePkg =
               sourceProbe.core.package_name ??
               targetProbe.core.package_name ??
               "roots/wordpress";
+            const corePkg =
+              rawCorePkg === "roots/wordpress-no-content" ||
+              rawCorePkg === "roots/wordpress-core-installer"
+                ? "roots/wordpress"
+                : rawCorePkg;
             const pin = resolveComposerPin(
               sourceProbe.core.constraint,
               sourceProbe.core.locked_version,
@@ -545,9 +560,23 @@ export class SyncUpdatesService {
               Date.now() - t0,
             );
             if (applyRes.code !== 0) {
+              const parsedApplyErr = safeJsonParseObject(applyRes.stdout);
+              composerMutated = parsedApplyErr?.mutated !== false;
               throw new Error(
                 `Selective Composer update failed: ${applyRes.stderr || applyRes.stdout}`,
               );
+            }
+            composerMutated = true;
+            const parsedApplyOk = safeJsonParseObject(applyRes.stdout);
+            if (
+              Array.isArray(parsedApplyOk?.bypassed_repositories) &&
+              parsedApplyOk.bypassed_repositories.length > 0
+            ) {
+              await tracker.track({
+                step: "Unreachable custom repository temporarily bypassed",
+                level: "warn",
+                detail: `Bypassed during standard package update: ${parsedApplyOk.bypassed_repositories.map(String).join(", ")}. Migrate custom packages off dead repositories.`,
+              });
             }
           }
         }
@@ -678,7 +707,7 @@ export class SyncUpdatesService {
         }
       } catch (err) {
         const errMsg = err instanceof Error ? err.message : String(err);
-        await runRollback(errMsg);
+        await runRollback(errMsg, !composerMutated);
         throw new Error(
           `${errMsg} — automatically rolled back Target to pre-update Composer snapshot.`,
         );
@@ -833,4 +862,27 @@ function findPackageRepo(
     }
   }
   return null;
+}
+
+function safeJsonParseObject(raw: string | undefined): Record<string, unknown> | null {
+  if (!raw) return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  try {
+    const parsed = JSON.parse(trimmed) as unknown;
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed)
+      ? (parsed as Record<string, unknown>)
+      : null;
+  } catch {
+    const lastLine = trimmed.split(/\r?\n/).reverse().find((l) => l.trim().startsWith("{"));
+    if (!lastLine) return null;
+    try {
+      const parsed = JSON.parse(lastLine) as unknown;
+      return parsed && typeof parsed === "object" && !Array.isArray(parsed)
+        ? (parsed as Record<string, unknown>)
+        : null;
+    } catch {
+      return null;
+    }
+  }
 }

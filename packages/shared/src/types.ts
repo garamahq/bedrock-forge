@@ -763,6 +763,10 @@ export const UpdatesCompareResponseSchema = z.object({
   plugins: z.array(UpdatesCompareItemSchema),
   themes: z.array(UpdatesCompareItemSchema),
   warnings: z.array(z.string()),
+  unreachableRepositories: z.array(z.string()).optional(),
+  sourceLockfileOutOfDate: z.boolean().optional(),
+  targetLockfileOutOfDate: z.boolean().optional(),
+  diskDrifts: z.array(z.string()).optional(),
 });
 export type UpdatesCompareResponse = z.infer<
   typeof UpdatesCompareResponseSchema

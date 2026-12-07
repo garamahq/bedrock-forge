@@ -78,6 +78,7 @@ if ($action === 'restore') {
     if (!is_file($snapJson)) {
         bail("Missing snapshot composer.json in {$snapshot}");
     }
+    $meta = captureFileMeta($composerJsonPath);
     @copy($snapJson, $composerJsonPath);
     if (is_file($snapLock)) {
         @copy($snapLock, $lockPath);
@@ -92,6 +93,7 @@ if ($action === 'restore') {
             runComposer('update --no-dev --no-interaction --prefer-dist --optimize-autoloader', null);
         }
     }
+    preserveComposerPermissions($composerJsonPath, $meta);
     echo json_encode(['success' => true, 'restored' => true, 'skipped_install' => $skipInstall]) . "\n";
     exit(0);
 }
@@ -100,7 +102,7 @@ if ($action === 'restore') {
 
 if ($action === 'apply-lockfile') {
     if (!$sourceJson || !is_file($sourceJson)) {
-        bail('--source-json must point to an existing file');
+        bail('--source-json must point to an existing file', 'COMPOSER_SYNC_FAILED', ['mutated' => false]);
     }
     validateComposerManifestFile($sourceJson, 'Source composer.json', false);
     validateComposerManifestFile($composerJsonPath, 'Target composer.json', true);
@@ -110,6 +112,7 @@ if ($action === 'apply-lockfile') {
             bail('Source composer.lock is not valid JSON: ' . json_last_error_msg(), 'COMPOSER_INVALID_JSON', [
                 'file' => 'composer.lock',
                 'jsonError' => json_last_error_msg(),
+                'mutated' => false,
             ]);
         }
     }
@@ -117,12 +120,12 @@ if ($action === 'apply-lockfile') {
     $backup = backupComposerState($composerJsonPath);
     if (!@copy($sourceJson, $composerJsonPath)) {
         restoreComposerState($backup);
-        bail('Failed to copy source composer.json to target');
+        bail('Failed to copy source composer.json to target', 'COMPOSER_SYNC_FAILED', ['mutated' => false]);
     }
     if ($sourceLock && is_file($sourceLock)) {
         if (!@copy($sourceLock, $lockPath)) {
             restoreComposerState($backup);
-            bail('Failed to copy source composer.lock to target');
+            bail('Failed to copy source composer.lock to target', 'COMPOSER_SYNC_FAILED', ['mutated' => false]);
         }
         $output = runComposer('install --no-dev --no-interaction --prefer-dist --optimize-autoloader', $backup);
     } else {
@@ -132,6 +135,7 @@ if ($action === 'apply-lockfile') {
         $output = runComposer('update --no-dev --no-interaction --prefer-dist --optimize-autoloader', $backup);
     }
 
+    preserveComposerPermissions($composerJsonPath, $backup['meta'] ?? null);
     echo json_encode(['success' => true, 'mode' => 'lockfile', 'output' => $output]) . "\n";
     exit(0);
 }
@@ -245,11 +249,21 @@ if ($action === 'apply-selective') {
     }
 
     $output = '';
+    $bypassedRepositories = [];
     if (!empty($packagesToUpdate)) {
+        $allowBypass = true;
+        foreach ($packagesToUpdate as $pkgName) {
+            if (!preg_match('/^(?:roots\/(?:wordpress|wordpress-core-installer|wordpress-no-content)|johnpbloch\/wordpress-core|wpackagist-(?:plugin|theme)\/[a-z0-9_-]+)$/', $pkgName)) {
+                $allowBypass = false;
+                break;
+            }
+        }
         $escapedPkgs = implode(' ', array_map('escapeshellarg', $packagesToUpdate));
         $output = runComposer(
             "update {$escapedPkgs} --with-all-dependencies --minimal-changes --no-dev --no-interaction --prefer-dist --optimize-autoloader",
-            $backup
+            $backup,
+            $allowBypass,
+            $bypassedRepositories
         );
     }
 
@@ -257,13 +271,19 @@ if ($action === 'apply-selective') {
         $output .= "\n" . runComposer('run-script post-update-cmd --no-interaction', $backup);
     }
 
-    echo json_encode([
+    preserveComposerPermissions($composerJsonPath, $backup['meta'] ?? null);
+
+    $result = [
         'success'          => true,
         'mode'             => 'selective',
         'updated_packages' => $packagesToUpdate,
         'monorepo_touched' => $monorepoTouched,
         'output'           => $output,
-    ]) . "\n";
+    ];
+    if (!empty($bypassedRepositories)) {
+        $result['bypassed_repositories'] = $bypassedRepositories;
+    }
+    echo json_encode($result) . "\n";
     exit(0);
 }
 
@@ -279,6 +299,31 @@ function locateComposerJson(string $docroot): ?string
     return null;
 }
 
+function captureFileMeta(string $path): ?array
+{
+    $st = @stat($path);
+    if (!$st) return null;
+    return [
+        'uid'  => $st['uid'],
+        'gid'  => $st['gid'],
+        'mode' => $st['mode'] & 0777,
+    ];
+}
+
+function preserveComposerPermissions(string $composerJsonPath, ?array $meta): void
+{
+    $lockPath = dirname($composerJsonPath) . '/composer.lock';
+    foreach ([$composerJsonPath, $lockPath] as $p) {
+        if (!is_file($p)) continue;
+        $targetMode = ($meta && ($meta['mode'] & 0044) !== 0) ? $meta['mode'] : 0644;
+        @chmod($p, $targetMode);
+        if ($meta) {
+            @chown($p, $meta['uid']);
+            @chgrp($p, $meta['gid']);
+        }
+    }
+}
+
 function backupComposerState(string $composerJsonPath): array
 {
     $lockPath = dirname($composerJsonPath) . '/composer.lock';
@@ -288,6 +333,7 @@ function backupComposerState(string $composerJsonPath): array
         'lock_path'   => $lockPath,
         'lock_exists' => is_file($lockPath),
         'lock'        => is_file($lockPath) ? (string) file_get_contents($lockPath) : null,
+        'meta'        => captureFileMeta($composerJsonPath),
     ];
 }
 
@@ -299,6 +345,43 @@ function restoreComposerState(array $backup): void
     } elseif (is_file($backup['lock_path'])) {
         @unlink($backup['lock_path']);
     }
+    preserveComposerPermissions($backup['json_path'], $backup['meta'] ?? null);
+}
+
+function isHostResolvable(string $host): bool
+{
+    $host = trim($host);
+    if ($host === '') return true;
+    $ip = @gethostbyname($host);
+    return !empty($ip) && $ip !== $host;
+}
+
+function detectUnreachableComposerHost(string $output): array
+{
+    $collapsed = preg_replace('/\r?\n\s*/', '', $output) ?? $output;
+    $spaced    = preg_replace('/\s+/', ' ', $output) ?? $output;
+    $isNetErr  = false;
+
+    foreach ([$collapsed, $spaced] as $haystack) {
+        if (preg_match('/(?:curl error (?:6|7|28)|could not resolve host|http\/2\s+52[0-9]|failed to download|packages\.json.*could not be downloaded)/i', $haystack)) {
+            $isNetErr = true;
+            break;
+        }
+    }
+
+    $failedHost = null;
+    foreach ([$collapsed, $spaced] as $haystack) {
+        if (preg_match('/while downloading https?:\/\/([a-zA-Z0-9.-]+)\/[^\s]*packages\.json/i', $haystack, $m)) {
+            $failedHost = strtolower($m[1]);
+            break;
+        }
+        if (preg_match('/Could not resolve host:\s*([a-zA-Z0-9.-]+)/i', $haystack, $m)) {
+            $failedHost = strtolower($m[1]);
+            break;
+        }
+    }
+
+    return ['is_network_error' => $isNetErr, 'host' => $failedHost];
 }
 
 function composerExecutable(): string
@@ -319,7 +402,7 @@ function composerExecutable(): string
     return escapeshellarg($composerPath);
 }
 
-function runComposer(string $args, ?array $backup): string
+function runComposer(string $args, ?array $backup, bool $allowUnreachableBypass = false, array &$bypassedOut = []): string
 {
     $cmd = 'COMPOSER_ALLOW_SUPERUSER=1 COMPOSER_NO_INTERACTION=1 GIT_CONFIG_PARAMETERS="\'safe.directory=*\'" GIT_DISCOVERY_ACROSS_FILESYSTEM=1 ' . composerExecutable() . ' ' . $args . ' 2>&1';
     $lines = [];
@@ -327,11 +410,70 @@ function runComposer(string $args, ?array $backup): string
     exec($cmd, $lines, $code);
     $output = implode("\n", $lines);
 
+    $netInfo = $code !== 0 ? detectUnreachableComposerHost($output) : ['is_network_error' => false, 'host' => null];
+    $failedHost = $netInfo['host'];
+
+    if ($code !== 0 && $allowUnreachableBypass && $netInfo['is_network_error']) {
+        $composerJsonFile = locateComposerJson(getcwd() ?: '');
+        if ($composerJsonFile && is_file($composerJsonFile)) {
+            $parsed = @json_decode((string) @file_get_contents($composerJsonFile), true);
+            if (is_array($parsed) && !empty($parsed['repositories']) && is_array($parsed['repositories'])) {
+                $origRepos     = $parsed['repositories'];
+                $filteredRepos = [];
+                $removedHosts  = [];
+
+                foreach ($origRepos as $repoKey => $repoVal) {
+                    $repoUrl = is_array($repoVal) ? (string) ($repoVal['url'] ?? '') : '';
+                    $host    = $repoUrl !== '' ? strtolower((string) parse_url($repoUrl, PHP_URL_HOST)) : '';
+                    $isStd   = in_array($host, ['wpackagist.org', 'repo.packagist.org', 'packagist.org', 'github.com'], true);
+
+                    if ($failedHost !== null && $host !== '' && !$isStd && $host === $failedHost) {
+                        $removedHosts[] = $host;
+                        continue;
+                    }
+                    if ($failedHost === null && $host !== '' && !$isStd && !isHostResolvable($host)) {
+                        $removedHosts[] = $host;
+                        continue;
+                    }
+                    $filteredRepos[$repoKey] = $repoVal;
+                }
+
+                if (!empty($removedHosts)) {
+                    $parsed['repositories'] = array_values($filteredRepos);
+                    @file_put_contents($composerJsonFile, json_encode($parsed, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) . "\n");
+
+                    $retryLines = [];
+                    $retryCode  = 0;
+                    exec($cmd, $retryLines, $retryCode);
+                    $retryOutput = implode("\n", $retryLines);
+
+                    $currJson = @json_decode((string) @file_get_contents($composerJsonFile), true);
+                    if (is_array($currJson)) {
+                        $currJson['repositories'] = $origRepos;
+                        @file_put_contents($composerJsonFile, json_encode($currJson, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) . "\n");
+                    }
+
+                    if ($retryCode === 0) {
+                        $bypassedOut = array_values(array_unique($removedHosts));
+                        $bypassList  = implode(', ', $bypassedOut);
+                        return $retryOutput . "\n[Bedrock Forge Notice] Unreachable repository ({$bypassList}) was temporarily bypassed during update.";
+                    }
+                }
+            }
+        }
+    }
+
     if ($code !== 0) {
+        $mutated = preg_match('/Package operations:\s*[1-9]|Writing lock file|Upgrading |Installing |Removing /i', $output) === 1;
         if ($backup !== null) {
             restoreComposerState($backup);
         }
-        bail("Composer failed (exit {$code}): {$output}");
+        $details = ['mutated' => $mutated];
+        if ($failedHost !== null) {
+            $details['host'] = $failedHost;
+        }
+        $errorCode = $netInfo['is_network_error'] ? 'COMPOSER_REPO_UNREACHABLE' : 'COMPOSER_SYNC_FAILED';
+        bail("Composer failed (exit {$code}): {$output}", $errorCode, $details);
     }
     return $output;
 }
@@ -436,11 +578,21 @@ function validateComposerManifestFile(string $manifestPath, string $label, bool 
         @exec($cmd, $lines, $code);
         if ($code >= 2) {
             $summaryLines = array_values(array_filter(array_map('trim', $lines), static fn ($l) => $l !== ''));
-            $summary = !empty($summaryLines) ? implode(' | ', array_slice($summaryLines, 0, 5)) : "exit {$code}";
-            bail("{$label} failed composer validate: {$summary}", 'COMPOSER_VALIDATE_FAILED', [
-                'file'   => basename($manifestPath),
-                'errors' => array_slice($summaryLines, 0, 8),
-            ]);
+            $joined = implode("\n", $summaryLines);
+            $isLockErrorOnly = $code === 2 &&
+                (stripos($joined, 'lock file errors') !== false || stripos($joined, 'lock file is not up to date') !== false) &&
+                stripos($joined, 'does not match the expected JSON schema') === false &&
+                stripos($joined, 'is invalid') === false &&
+                stripos($joined, 'does not contain valid JSON') === false;
+
+            if (!$isLockErrorOnly) {
+                $summary = !empty($summaryLines) ? implode(' | ', array_slice($summaryLines, 0, 5)) : "exit {$code}";
+                bail("{$label} failed composer validate: {$summary}", 'COMPOSER_VALIDATE_FAILED', [
+                    'file'    => basename($manifestPath),
+                    'errors'  => array_slice($summaryLines, 0, 8),
+                    'mutated' => false,
+                ]);
+            }
         }
     }
 
@@ -454,6 +606,12 @@ function bail(string $message, string $code = 'COMPOSER_SYNC_FAILED', array $det
         'code'    => $code,
         'error'   => $message,
     ];
+    if (array_key_exists('mutated', $details)) {
+        $payload['mutated'] = $details['mutated'];
+    }
+    if (array_key_exists('host', $details)) {
+        $payload['host'] = $details['host'];
+    }
     if (!empty($details)) {
         $payload['details'] = $details;
     }
