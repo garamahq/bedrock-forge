@@ -1489,20 +1489,6 @@ export function ProjectsPage() {
               this browser.
             </p>
           </div>
-          <div className="space-y-1">
-            <Label htmlFor="p-github-repo">
-              GitHub Repository{" "}
-              <span className="text-muted-foreground font-normal">
-                (optional)
-              </span>
-            </Label>
-            <Input
-              id="p-github-repo"
-              {...register("github_repo")}
-              placeholder="owner/repo or https://github.com/owner/repo"
-              className="font-mono text-xs"
-            />
-          </div>
 
           <DialogFooter>
             <Button
