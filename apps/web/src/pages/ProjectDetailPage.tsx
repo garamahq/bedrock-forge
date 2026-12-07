@@ -700,7 +700,7 @@ export function ProjectDetailPage() {
                 </Button>
               )}
             </CardHeader>
-            <CardContent className="p-5 flex-1 overflow-y-auto min-h-[160px]">
+            <CardContent className="p-4 flex-1 overflow-y-auto min-h-[115px]">
               {isEditingNotes ? (
                 <div className="space-y-3 h-full flex flex-col">
                   <Textarea
@@ -788,7 +788,7 @@ export function ProjectDetailPage() {
                 <Plus className="h-4 w-4 text-muted-foreground" />
               </Button>
             </CardHeader>
-            <CardContent className="p-5 flex-1 overflow-y-auto min-h-[160px]">
+            <CardContent className="p-4 flex-1 overflow-y-auto min-h-[115px]">
               {!project.links || project.links.length === 0 ? (
                 <p className="text-muted-foreground italic text-xs">
                   No quick links or custom info added yet. Click the plus icon
