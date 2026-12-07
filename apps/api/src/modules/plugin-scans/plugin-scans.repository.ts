@@ -149,6 +149,22 @@ export class PluginScansRepository {
 
   // ─── EnvironmentCustomPlugin CRUD ─────────────────────────────────────────
 
+  listAllCustomPlugins() {
+    return this.prisma.customPlugin.findMany({
+      orderBy: { name: "asc" },
+    });
+  }
+
+  updateCustomPluginLatestVersion(id: bigint, latestVersion: string | null) {
+    return this.prisma.customPlugin.update({
+      where: { id },
+      data: {
+        latest_version: latestVersion,
+        version_checked_at: new Date(),
+      },
+    });
+  }
+
   listEnvironmentCustomPlugins(envId: bigint) {
     return this.prisma.environmentCustomPlugin.findMany({
       where: { environment_id: envId },

@@ -728,15 +728,17 @@ model SystemBackupSchedule {
 // ──────────────────────────────────────────────────────────────────────────────
 
 model CustomPlugin {
-  id          BigInt   @id @default(autoincrement())
-  name        String   @unique
-  slug        String   @unique // Directory name used by monorepo-fetcher
-  description String?
-  repo_url    String   // SSH (git@github.com:...) or HTTPS GitHub URL
-  repo_path   String   @default(".") // Subdirectory within repo; "." for single-plugin repos
-  type        String   @default("plugin") // plugin | theme
-  created_at  DateTime @default(now()) @db.Timestamptz()
-  updated_at  DateTime @updatedAt @db.Timestamptz()
+  id                 BigInt    @id @default(autoincrement())
+  name               String    @unique
+  slug               String    @unique // Directory name used by monorepo-fetcher
+  description        String?
+  repo_url           String    // SSH (git@github.com:...) or HTTPS GitHub URL
+  repo_path          String    @default(".") // Subdirectory within repo; "." for single-plugin repos
+  type               String    @default("plugin") // plugin | theme
+  latest_version     String?   // Latest GitHub Release/tag cached by version-check
+  version_checked_at DateTime? @db.Timestamptz()
+  created_at         DateTime  @default(now()) @db.Timestamptz()
+  updated_at         DateTime  @updatedAt @db.Timestamptz()
 
   environment_plugins EnvironmentCustomPlugin[]
 

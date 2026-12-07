@@ -191,19 +191,27 @@ export function ThemesTab({
   );
 
   useEffect(() => {
-    if (selectedEnvId) {
-      setSearchParams(
-        (prev) => {
-          const next = new URLSearchParams(prev);
-          if (next.get("env") !== String(selectedEnvId)) {
-            next.set("env", String(selectedEnvId));
-          }
-          return next;
-        },
-        { replace: true },
-      );
+    const urlEnvId = envParam ? Number(envParam) : null;
+    if (
+      urlEnvId &&
+      urlEnvId !== selectedEnvId &&
+      environments.some((e) => e.id === urlEnvId)
+    ) {
+      setSelectedEnvId(urlEnvId);
     }
-  }, [selectedEnvId, setSearchParams]);
+  }, [envParam, environments]);
+
+  const handleSelectEnv = (envId: number) => {
+    setSelectedEnvId(envId);
+    setSearchParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        next.set("env", String(envId));
+        return next;
+      },
+      { replace: true },
+    );
+  };
   const [scanning, setScanning] = useState(false);
   const [managingJobId, setManagingJobId] = useState<string | null>(null);
   const [showInstallDialog, setShowInstallDialog] = useState(false);
@@ -411,7 +419,7 @@ export function ThemesTab({
         {/* Environment selector */}
         <Select
           value={String(selectedEnvId ?? "")}
-          onValueChange={(v) => setSelectedEnvId(Number(v))}
+          onValueChange={(v) => handleSelectEnv(Number(v))}
         >
           <SelectTrigger className="w-44">
             <SelectValue placeholder="Select environment" />

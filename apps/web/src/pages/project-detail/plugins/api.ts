@@ -47,6 +47,19 @@ export const pluginsApi = {
     type: string;
   }) => api.post<CustomPlugin>("/custom-plugins", body),
 
+  previewCustomPluginRelease: (body: {
+    repo_url: string;
+    repo_path?: string;
+    type?: string;
+    slug?: string;
+  }) =>
+    api.post<{
+      normalized_repo_url: string;
+      latest_version: string | null;
+      has_token: boolean;
+      error: string | null;
+    }>("/custom-plugins/preview-release", body),
+
   getEnvCustomPlugins: (envId: number) =>
     api.get<EnvironmentCustomPlugin[]>(
       `/plugin-scans/environment/${envId}/custom-plugins`,

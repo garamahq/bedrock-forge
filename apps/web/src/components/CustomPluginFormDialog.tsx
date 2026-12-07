@@ -1,5 +1,7 @@
 import { useId, useState, FormEvent } from "react";
-import { Loader2 } from "lucide-react";
+import { Link } from "react-router-dom";
+import { Loader2, CheckCircle2, AlertCircle, RefreshCw } from "lucide-react";
+import { api } from "@/lib/api-client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -40,16 +42,27 @@ export function CustomPluginFormDialog({
   initial,
   onClose,
   onSave,
+  onSaveAndInstall,
   isPending,
+  isLinkMode = false,
 }: {
   initial: CustomPluginFormData;
   onClose: () => void;
-  onSave: (data: CustomPluginFormData) => void;
+  onSave: (data: CustomPluginFormData) => void | Promise<void>;
+  onSaveAndInstall?: (data: CustomPluginFormData) => void | Promise<void>;
   isPending: boolean;
+  isLinkMode?: boolean;
 }) {
   const [form, setForm] = useState<CustomPluginFormData>(initial);
+  const [previewLoading, setPreviewLoading] = useState(false);
+  const [previewResult, setPreviewResult] = useState<{
+    normalized_repo_url: string;
+    latest_version: string | null;
+    has_token: boolean;
+    error: string | null;
+  } | null>(null);
   const fieldIdPrefix = useId();
-  const isEdit = !!initial.name;
+  const isEdit = !!initial.name && !isLinkMode;
   const nameId = `${fieldIdPrefix}-custom-plugin-name`;
   const slugId = `${fieldIdPrefix}-custom-plugin-slug`;
   const typeId = `${fieldIdPrefix}-custom-plugin-type`;
@@ -59,11 +72,14 @@ export function CustomPluginFormDialog({
 
   function set(field: keyof CustomPluginFormData, value: string) {
     setForm((prev) => ({ ...prev, [field]: value }));
+    if (field === "repo_url" || field === "repo_path") {
+      setPreviewResult(null);
+    }
   }
 
   function handleNameChange(value: string) {
     set("name", value);
-    if (!isEdit) {
+    if (!isEdit && !isLinkMode) {
       set(
         "slug",
         value
@@ -74,10 +90,38 @@ export function CustomPluginFormDialog({
     }
   }
 
+  async function handlePreviewRelease() {
+    if (!form.repo_url.trim()) return;
+    setPreviewLoading(true);
+    try {
+      const res = await api.post<{
+        normalized_repo_url: string;
+        latest_version: string | null;
+        has_token: boolean;
+        error: string | null;
+      }>("/custom-plugins/preview-release", {
+        repo_url: form.repo_url.trim(),
+        repo_path: form.repo_path.trim() || ".",
+        type: form.type,
+        slug: form.slug.trim() || undefined,
+      });
+      setPreviewResult(res);
+    } catch (err) {
+      setPreviewResult({
+        normalized_repo_url: form.repo_url.trim(),
+        latest_version: null,
+        has_token: false,
+        error: err instanceof Error ? err.message : "Failed to inspect repo",
+      });
+    } finally {
+      setPreviewLoading(false);
+    }
+  }
+
   function handleSubmit(e: FormEvent) {
     e.preventDefault();
     if (!form.name.trim() || !form.slug.trim() || !form.repo_url.trim()) return;
-    onSave(form);
+    void onSave(form);
   }
 
   return (
@@ -85,7 +129,11 @@ export function CustomPluginFormDialog({
       <DialogContent className="sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>
-            {isEdit ? "Edit Custom Plugin" : "Register GitHub Plugin"}
+            {isEdit
+              ? "Edit Custom Plugin"
+              : isLinkMode
+                ? `Link "${form.name || form.slug}" to GitHub`
+                : "Register GitHub Plugin"}
           </DialogTitle>
           <DialogDescription>
             Register a GitHub repository. Forge automatically installs and
@@ -140,20 +188,75 @@ export function CustomPluginFormDialog({
             <label htmlFor={repoUrlId} className="text-sm font-semibold">
               GitHub Repository URL
             </label>
-            <Input
-              id={repoUrlId}
-              value={form.repo_url}
-              onChange={(e) => set("repo_url", e.target.value.trim())}
-              placeholder="https://github.com/your-org/mis-booking.git"
-              disabled={isPending}
-              className="font-mono text-xs bg-muted/20"
-            />
+            <div className="flex gap-2">
+              <Input
+                id={repoUrlId}
+                value={form.repo_url}
+                onChange={(e) => set("repo_url", e.target.value.trim())}
+                placeholder="owner/mis-booking or https://github.com/owner/mis-booking.git"
+                disabled={isPending}
+                className="font-mono text-xs bg-muted/20 flex-1"
+              />
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => void handlePreviewRelease()}
+                disabled={!form.repo_url.trim() || previewLoading || isPending}
+                className="shrink-0 gap-1"
+              >
+                {previewLoading ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <RefreshCw className="h-3.5 w-3.5" />
+                )}
+                Check Release
+              </Button>
+            </div>
+            {previewResult && (
+              <div
+                className={`rounded-md border px-3 py-2 text-xs flex items-start gap-2 ${
+                  previewResult.latest_version
+                    ? "border-success/35 bg-success/10 text-success"
+                    : "border-warning/40 bg-warning/10 text-foreground"
+                }`}
+              >
+                {previewResult.latest_version ? (
+                  <CheckCircle2 className="h-4 w-4 shrink-0 mt-0.5" />
+                ) : (
+                  <AlertCircle className="h-4 w-4 shrink-0 mt-0.5 text-warning" />
+                )}
+                <div className="space-y-1 min-w-0">
+                  {previewResult.latest_version ? (
+                    <p>
+                      Latest release found:{" "}
+                      <code className="font-mono font-semibold">
+                        {previewResult.latest_version}
+                      </code>
+                    </p>
+                  ) : (
+                    <p>{previewResult.error ?? "No release tag found."}</p>
+                  )}
+                  {!previewResult.has_token && !previewResult.latest_version && (
+                    <Link
+                      to="/settings/integrations?subtab=github"
+                      className="text-primary underline inline-block"
+                    >
+                      Configure GitHub Token in Settings → Integrations
+                    </Link>
+                  )}
+                </div>
+              </div>
+            )}
             <p className="text-[11px] text-muted-foreground">
-              Supports HTTPS (<code className="font-mono">https://github.com/owner/repo.git</code>)
-              or SSH. For private repos, add your GitHub PAT in{" "}
-              <span className="font-medium text-foreground">
+              Supports <code className="font-mono">owner/repo</code>, HTTPS, or
+              SSH. For private repos, add your GitHub PAT in{" "}
+              <Link
+                to="/settings/integrations?subtab=github"
+                className="font-medium text-primary hover:underline"
+              >
                 Settings &rarr; Integrations &rarr; GitHub
-              </span>
+              </Link>
               .
             </p>
           </div>
@@ -189,7 +292,7 @@ export function CustomPluginFormDialog({
               className="bg-muted/20"
             />
           </div>
-          <DialogFooter className="pt-4">
+          <DialogFooter className="pt-4 gap-2">
             <Button
               type="button"
               variant="ghost"
@@ -198,6 +301,22 @@ export function CustomPluginFormDialog({
             >
               Cancel
             </Button>
+            {onSaveAndInstall && (
+              <Button
+                type="button"
+                variant="outline"
+                disabled={
+                  !form.name.trim() ||
+                  !form.slug.trim() ||
+                  !form.repo_url.trim() ||
+                  isPending
+                }
+                onClick={() => void onSaveAndInstall(form)}
+              >
+                {isPending && <Loader2 className="h-4 w-4 mr-1.5 animate-spin" />}
+                Save &amp; Deploy Latest Release
+              </Button>
+            )}
             <Button
               type="submit"
               disabled={
