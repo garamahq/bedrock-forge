@@ -6,7 +6,12 @@ import { randomUUID } from "crypto";
 import { promisify } from "util";
 import { mkdir, stat, rm, writeFile } from "fs/promises";
 import { join } from "path";
-import { QUEUES, JOB_TYPES, normalizeGoogleDriveFolderId } from "@bedrock-forge/shared";
+import {
+  QUEUES,
+  JOB_TYPES,
+  normalizeGoogleDriveFolderId,
+  removeBullScheduler,
+} from "@bedrock-forge/shared";
 import { PrismaService } from "../../prisma/prisma.service";
 import { RcloneService } from "../../services/rclone.service";
 import { buildPgDumpConnection } from "../../utils/pg-dump.utils";
@@ -140,13 +145,8 @@ export class SystemBackupProcessor extends WorkerHost {
       );
       const orphanKey = `system-backup-schedule-${scheduleId}`;
       try {
-        await this.systemBackupsQueue?.removeJobScheduler?.(orphanKey);
-        const repeatables =
-          (await this.systemBackupsQueue?.getRepeatableJobs?.()) ?? [];
-        for (const rj of repeatables) {
-          if (rj.id === orphanKey || rj.key?.includes(orphanKey)) {
-            await this.systemBackupsQueue?.removeRepeatableByKey?.(rj.key);
-          }
+        if (this.systemBackupsQueue) {
+          await removeBullScheduler(this.systemBackupsQueue, orphanKey);
         }
       } catch (cleanupErr) {
         this.logger.warn(

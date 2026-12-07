@@ -16,6 +16,7 @@ import {
   LighthouseAuditPayloadSchema,
   MonitorCheckPayloadSchema,
   QUEUES,
+  removeBullScheduler,
   type LighthouseAuditPayload,
 } from "@bedrock-forge/shared";
 import { toPrismaJsonValue } from "../../utils/prisma-json";
@@ -111,14 +112,11 @@ export class MonitorProcessor extends WorkerHost {
       );
       const jobId = `monitor-${monitor.id}`;
       try {
-        const repeatableJobs = await this.monitorsQueue.getRepeatableJobs();
-        for (const rj of repeatableJobs) {
-          if (rj.id === jobId) {
-            await this.monitorsQueue.removeRepeatableByKey(rj.key);
-            this.logger.log(
-              `Self-healed: removed repeatable job key ${rj.key} for disabled/archived monitor ${monitor.id}`,
-            );
-          }
+        const removed = await removeBullScheduler(this.monitorsQueue, jobId);
+        if (removed > 0) {
+          this.logger.log(
+            `Self-healed: removed ${removed} scheduler/repeatable entry(ies) for disabled/archived monitor ${monitor.id}`,
+          );
         }
       } catch (err) {
         this.logger.warn(

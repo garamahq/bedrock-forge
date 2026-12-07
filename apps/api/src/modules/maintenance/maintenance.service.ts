@@ -7,7 +7,12 @@ import { join } from "path";
 import { MaintenanceRepository } from "./maintenance.repository";
 import { CleanupSchedulesRepository } from "../cleanup-schedules/cleanup-schedules.repository";
 import { WpActionsService } from "../wp-actions/wp-actions.service";
-import { QUEUES } from "@bedrock-forge/shared";
+import {
+  collectSchedulerEntries,
+  extractSchedulerNumericId,
+  QUEUES,
+  removeBullScheduler,
+} from "@bedrock-forge/shared";
 
 const STAGING_DIR = "/tmp/forge-backups";
 const ORPHAN_TTL_MS = 24 * 60 * 60 * 1_000;
@@ -168,85 +173,77 @@ export class MaintenanceService implements OnApplicationBootstrap {
   }
 
   /**
-   * Audit/cleanup utility that identifies and removes repeatable jobs in BullMQ
-   * that do not exist or are marked as disabled in the database.
+   * Audit/cleanup utility that identifies and removes repeatable jobs and BullMQ
+   * v5 job schedulers that do not exist, are disabled, or belong to archived projects.
    */
   async syncOrphanedRepeatableJobs(): Promise<void> {
     this.logger.log("Starting audit/cleanup of repeatable jobs");
 
-    // 1. Monitors Queue
-    try {
-      const repeatableMonitors = await this.monitorsQueue.getRepeatableJobs();
-      for (const rj of repeatableMonitors) {
-        if (!rj.id) continue;
-        const match = rj.id.match(/^monitor-(\d+)$/);
-        if (!match) continue;
-        const monitorId = BigInt(match[1]);
+    await this.auditQueueRepeatables({
+      queue: this.monitorsQueue,
+      prefix: "monitor-",
+      label: "monitor",
+      findRecord: (id) => this.repo.findMonitor(id),
+    });
 
-        const dbMonitor = await this.repo.findMonitor(monitorId);
+    await this.auditQueueRepeatables({
+      queue: this.backupsQueue,
+      prefix: "backup-schedule-",
+      label: "backup schedule",
+      findRecord: (id) => this.repo.findBackupSchedule(id),
+    });
 
-        if (!dbMonitor || !dbMonitor.enabled) {
-          this.logger.warn(
-            `Orphaned repeatable job found for monitor ${monitorId} (db: ${
-              dbMonitor ? "disabled" : "missing"
-            }). Removing repeatable job key: ${rj.key}`,
-          );
-          await this.monitorsQueue.removeRepeatableByKey(rj.key);
-        }
-      }
-    } catch (err) {
-      this.logger.error("Failed to audit repeatable monitors", err);
-    }
-
-    // 2. Backups Queue
-    try {
-      const repeatableBackups = await this.backupsQueue.getRepeatableJobs();
-      for (const rj of repeatableBackups) {
-        if (!rj.id) continue;
-        const match = rj.id.match(/^backup-schedule-(\d+)$/);
-        if (!match) continue;
-        const scheduleId = BigInt(match[1]);
-
-        const dbSchedule = await this.repo.findBackupSchedule(scheduleId);
-
-        if (!dbSchedule || !dbSchedule.enabled) {
-          this.logger.warn(
-            `Orphaned repeatable job found for backup schedule ${scheduleId} (db: ${
-              dbSchedule ? "disabled" : "missing"
-            }). Removing repeatable job key: ${rj.key}`,
-          );
-          await this.backupsQueue.removeRepeatableByKey(rj.key);
-        }
-      }
-    } catch (err) {
-      this.logger.error("Failed to audit repeatable backups", err);
-    }
-
-    // 3. Plugin Updates Queue
-    try {
-      const repeatablePlugins = await this.pluginUpdatesQueue.getRepeatableJobs();
-      for (const rj of repeatablePlugins) {
-        if (!rj.id) continue;
-        const match = rj.id.match(/^plugin-update-schedule-(\d+)$/);
-        if (!match) continue;
-        const scheduleId = BigInt(match[1]);
-
-        const dbSchedule = await this.repo.findPluginUpdateSchedule(scheduleId);
-
-        if (!dbSchedule || !dbSchedule.enabled) {
-          this.logger.warn(
-            `Orphaned repeatable job found for plugin update schedule ${scheduleId} (db: ${
-              dbSchedule ? "disabled" : "missing"
-            }). Removing repeatable job key: ${rj.key}`,
-          );
-          await this.pluginUpdatesQueue.removeRepeatableByKey(rj.key);
-        }
-      }
-    } catch (err) {
-      this.logger.error("Failed to audit repeatable plugin updates", err);
-    }
+    await this.auditQueueRepeatables({
+      queue: this.pluginUpdatesQueue,
+      prefix: "plugin-update-schedule-",
+      label: "plugin update schedule",
+      findRecord: (id) => this.repo.findPluginUpdateSchedule(id),
+    });
 
     this.logger.log("Completed audit/cleanup of repeatable jobs");
+  }
+
+  private async auditQueueRepeatables(opts: {
+    queue: Queue;
+    prefix: string;
+    label: string;
+    findRecord: (id: bigint) => Promise<{
+      id: bigint;
+      enabled: boolean;
+      environment?: { project?: { status: string } | null } | null;
+    } | null>;
+  }): Promise<void> {
+    const { queue, prefix, label, findRecord } = opts;
+    try {
+      const entries = await collectSchedulerEntries(queue);
+      const checkedIds = new Set<string>();
+
+      for (const entry of entries) {
+        const resourceId = extractSchedulerNumericId(entry, prefix);
+        if (resourceId === null) continue;
+
+        const idKey = resourceId.toString();
+        if (checkedIds.has(idKey)) continue;
+        checkedIds.add(idKey);
+
+        const record = await findRecord(resourceId);
+        const isArchived = record?.environment?.project?.status === "archived";
+
+        if (!record || !record.enabled || isArchived) {
+          const reason = !record
+            ? "missing"
+            : isArchived
+              ? "archived project"
+              : "disabled";
+          this.logger.warn(
+            `Orphaned repeatable job found for ${label} ${resourceId} (db: ${reason}). Removing scheduler ${prefix}${resourceId}`,
+          );
+          await removeBullScheduler(queue, `${prefix}${resourceId}`);
+        }
+      }
+    } catch (err) {
+      this.logger.error(`Failed to audit repeatable ${label}s`, err);
+    }
   }
 
   private shouldFire(

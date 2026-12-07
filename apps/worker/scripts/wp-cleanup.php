@@ -133,9 +133,13 @@ try {
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
 function loadDb(string $docroot): ?array {
-    foreach (['.env', '.env.local'] as $f) {
-        $envPath = $docroot . '/' . $f;
-        if (file_exists($envPath)) {
+    $searchDirs = array_values(array_unique([$docroot, dirname($docroot)]));
+    foreach ($searchDirs as $dir) {
+        foreach (['.env', '.env.local'] as $f) {
+            $envPath = $dir . '/' . $f;
+            if (!file_exists($envPath)) {
+                continue;
+            }
             $lines = file($envPath, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES);
             $vars = [];
             foreach ($lines as $line) {
@@ -144,13 +148,18 @@ function loadDb(string $docroot): ?array {
                 $vars[trim($k)] = trim($v, " \t\n\r\"'");
             }
             if (!empty($vars['DB_NAME'])) {
+                $hostVal = $vars['DB_HOST'] ?? '127.0.0.1';
+                $port    = $vars['DB_PORT'] ?? '3306';
+                if (str_contains($hostVal, ':') && !str_starts_with($hostVal, '[')) {
+                    [$hostVal, $port] = explode(':', $hostVal, 2);
+                }
                 return [
-                    'host'   => $vars['DB_HOST'] ?? '127.0.0.1',
-                    'port'   => $vars['DB_PORT'] ?? '3306',
+                    'host'   => $hostVal,
+                    'port'   => $port,
                     'user'   => $vars['DB_USER'] ?? $vars['DB_USERNAME'] ?? 'root',
                     'pass'   => $vars['DB_PASSWORD'] ?? $vars['DB_PASS'] ?? '',
                     'name'   => $vars['DB_NAME'],
-                    'prefix' => $vars['table_prefix'] ?? 'wp_',
+                    'prefix' => $vars['DB_PREFIX'] ?? $vars['table_prefix'] ?? 'wp_',
                 ];
             }
         }

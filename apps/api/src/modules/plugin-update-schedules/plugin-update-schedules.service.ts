@@ -7,7 +7,12 @@ import {
 } from "@nestjs/common";
 import { InjectQueue } from "@nestjs/bullmq";
 import { Queue } from "bullmq";
-import { QUEUES, JOB_TYPES } from "@bedrock-forge/shared";
+import {
+  QUEUES,
+  JOB_TYPES,
+  removeBullScheduler,
+  syncBullScheduler,
+} from "@bedrock-forge/shared";
 import { PluginUpdateSchedulesRepository } from "./plugin-update-schedules.repository";
 import { UpsertPluginUpdateScheduleDto } from "./dto/plugin-update-schedule.dto";
 import { EnvironmentsService } from "../environments/environments.service";
@@ -81,42 +86,36 @@ export class PluginUpdateSchedulesService {
     scheduleId: number,
     envId: number,
     dto: UpsertPluginUpdateScheduleDto,
-  ) {
-    await this.removeRepeatableJob(scheduleId);
-
-    if (!dto.enabled) {
+  ): Promise<void> {
+    const schedulerId = this.repeatableJobId(scheduleId);
+    const pattern = this.buildCronPattern(dto);
+    if (dto.enabled) {
       this.logger.log(
-        `Plugin update schedule ${scheduleId} disabled — repeatable job removed`,
+        `Registering repeatable job ${schedulerId} with cron ${pattern} for env ${envId}`,
       );
-      return;
+    } else {
+      this.logger.log(
+        `Plugin update schedule ${scheduleId} disabled — removing repeatable job`,
+      );
     }
 
-    const jobId = this.repeatableJobId(scheduleId);
-    const pattern = this.buildCronPattern(dto);
-    this.logger.log(
-      `Registering repeatable job ${jobId} with cron ${pattern} for env ${envId}`,
-    );
-
-    await this.pluginUpdatesQueue.add(
-      JOB_TYPES.PLUGIN_SCHEDULED_UPDATE,
-      { scheduleId, environmentId: envId },
-      {
-        jobId,
-        repeat: { pattern },
+    await syncBullScheduler({
+      queue: this.pluginUpdatesQueue,
+      schedulerId,
+      enabled: dto.enabled,
+      pattern,
+      jobName: JOB_TYPES.PLUGIN_SCHEDULED_UPDATE,
+      data: { scheduleId, environmentId: envId },
+      jobOpts: {
         removeOnComplete: 10,
         removeOnFail: 5,
       },
-    );
+    });
   }
 
-  async removeRepeatableJob(scheduleId: number) {
-    const jobId = this.repeatableJobId(scheduleId);
-    const jobs = await this.pluginUpdatesQueue.getRepeatableJobs();
-    for (const rj of jobs) {
-      if (rj.id === jobId) {
-        await this.pluginUpdatesQueue.removeRepeatableByKey(rj.key);
-        this.logger.log(`Removed repeatable job ${jobId}`);
-      }
-    }
+  async removeRepeatableJob(scheduleId: number): Promise<void> {
+    const schedulerId = this.repeatableJobId(scheduleId);
+    await removeBullScheduler(this.pluginUpdatesQueue, schedulerId);
+    this.logger.log(`Removed repeatable job ${schedulerId}`);
   }
 }

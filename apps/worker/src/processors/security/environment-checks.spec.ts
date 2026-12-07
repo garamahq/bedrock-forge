@@ -1,0 +1,165 @@
+import {
+  runBackdoorSearch,
+  runPluginAudit,
+  runWpAudit,
+} from "./environment-checks";
+
+describe("environment-checks Bedrock & WP-CLI resolution", () => {
+  it("runs WP-CLI admin user audit when which wp outputs a path", async () => {
+    const executedCmds: string[] = [];
+    const mockExec = {
+      execute: jest.fn().mockImplementation((cmd: string) => {
+        executedCmds.push(cmd);
+        if (cmd.includes("wp-config.php")) {
+          return Promise.resolve({ code: 0, stdout: "found\n", stderr: "" });
+        }
+        if (cmd.includes("stat -c '%a'")) {
+          return Promise.resolve({ code: 0, stdout: "440\n", stderr: "" });
+        }
+        if (cmd.includes("which wp")) {
+          return Promise.resolve({
+            code: 0,
+            stdout: "/usr/local/bin/wp\n",
+            stderr: "",
+          });
+        }
+        if (cmd.includes("wp-includes/version.php")) {
+          return Promise.resolve({
+            code: 0,
+            stdout: cmd.includes("/var/www/bedrock/web/wp/wp-includes/version.php")
+              ? "found\n"
+              : "missing\n",
+            stderr: "",
+          });
+        }
+        if (cmd.includes("user list")) {
+          return Promise.resolve({
+            code: 0,
+            stdout: JSON.stringify([
+              {
+                ID: 1,
+                user_login: "intruder",
+                user_email: "bad@example.com",
+                user_registered: new Date().toISOString(),
+              },
+            ]),
+            stderr: "",
+          });
+        }
+        return Promise.resolve({ code: 0, stdout: "", stderr: "" });
+      }),
+    };
+
+    const findings = await runWpAudit(mockExec, "/var/www/bedrock/web");
+    expect(
+      executedCmds.some(
+        (c) =>
+          c.includes("'/usr/local/bin/wp' user list") &&
+          c.includes("--path='/var/www/bedrock/web/wp'"),
+      ),
+    ).toBe(true);
+    expect(findings.some((f) => f.category === "WP_USERS")).toBe(true);
+  });
+
+  it("falls back to Bedrock vendor/bin/wp and scans app/mu-plugins in plugin audit", async () => {
+    const executedCmds: string[] = [];
+    const mockExec = {
+      execute: jest.fn().mockImplementation((cmd: string) => {
+        executedCmds.push(cmd);
+        if (cmd.includes("wp-includes/version.php")) {
+          return Promise.resolve({
+            code: 0,
+            stdout: cmd.includes("/site/web/wp/wp-includes/version.php")
+              ? "found\n"
+              : "missing\n",
+            stderr: "",
+          });
+        }
+        if (cmd.startsWith("test -x ") && cmd.includes("/site/vendor/bin/wp")) {
+          return Promise.resolve({ code: 0, stdout: "yes\n", stderr: "" });
+        }
+        if (cmd.includes("plugin list")) {
+          return Promise.resolve({
+            code: 0,
+            stdout: JSON.stringify([
+              {
+                name: "old-plugin",
+                status: "inactive",
+                update: "none",
+                version: "1.0.0",
+              },
+            ]),
+            stderr: "",
+          });
+        }
+        if (cmd.includes("/site/web/app/mu-plugins")) {
+          if (cmd.includes("find ")) {
+            return Promise.resolve({
+              code: 0,
+              stdout: "/site/web/app/mu-plugins/evil.php\n",
+              stderr: "",
+            });
+          }
+          if (cmd.includes("grep ")) {
+            return Promise.resolve({
+              code: 0,
+              stdout: "/site/web/app/mu-plugins/evil.php:1:eval(base64_decode(\n",
+              stderr: "",
+            });
+          }
+        }
+        return Promise.resolve({ code: 0, stdout: "", stderr: "" });
+      }),
+    };
+
+    const findings = await runPluginAudit(mockExec, "/site/web");
+    expect(
+      executedCmds.some(
+        (c) =>
+          c.includes("'/site/vendor/bin/wp' plugin list") &&
+          c.includes("--path='/site/web/wp'"),
+      ),
+    ).toBe(true);
+    expect(findings.some((f) => f.category === "INACTIVE_PLUGINS")).toBe(true);
+    expect(
+      findings.some(
+        (f) =>
+          f.category === "SUSPICIOUS_FILES" &&
+          f.resource === "/site/web/app/mu-plugins",
+      ),
+    ).toBe(true);
+  });
+
+  it("passes Bedrock corePath to wp core verify-checksums in runBackdoorSearch", async () => {
+    const executedCmds: string[] = [];
+    const mockExec = {
+      execute: jest.fn().mockImplementation((cmd: string) => {
+        executedCmds.push(cmd);
+        if (cmd.includes("wp-includes/version.php")) {
+          return Promise.resolve({
+            code: 0,
+            stdout: cmd.includes("/site/web/wp/wp-includes/version.php")
+              ? "found\n"
+              : "missing\n",
+            stderr: "",
+          });
+        }
+        if (cmd.includes("which wp")) {
+          return Promise.resolve({
+            code: 0,
+            stdout: "/usr/local/bin/wp\n",
+            stderr: "",
+          });
+        }
+        return Promise.resolve({ code: 0, stdout: "", stderr: "" });
+      }),
+    };
+
+    await runBackdoorSearch(mockExec, "/site/web");
+    expect(
+      executedCmds.some((c) =>
+        c.includes("core verify-checksums --path='/site/web/wp'"),
+      ),
+    ).toBe(true);
+  });
+});

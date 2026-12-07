@@ -32,6 +32,22 @@ out(true, $file, $tail);
 function resolveLogFile(string $docroot, string $type): ?string {
     switch ($type) {
         case 'debug':
+            $candidates = [
+                $docroot . '/wp-content/debug.log',
+                $docroot . '/app/debug.log',
+                $docroot . '/web/app/debug.log',
+            ];
+            foreach ($candidates as $candidate) {
+                if (file_exists($candidate)) {
+                    return $candidate;
+                }
+            }
+            if (is_dir($docroot . '/app')) {
+                return $docroot . '/app/debug.log';
+            }
+            if (is_dir($docroot . '/web/app')) {
+                return $docroot . '/web/app/debug.log';
+            }
             return $docroot . '/wp-content/debug.log';
         case 'php':
             // Check common PHP error log locations

@@ -721,26 +721,63 @@ if ($restore) {
 
         // Atomic swap into live $docroot (#14, #13)
         $backupOldDir = $extractParent . '/.forge_restore_prev_' . $runToken;
+        $swappedInPlace = false;
         if (file_exists($docrootTrimmed) || is_link($docrootTrimmed)) {
             exec('chattr -R -i -a ' . escapeshellarg($docrootTrimmed) . ' 2>/dev/null || true');
-            if (!@rename($docrootTrimmed, $backupOldDir)) {
-                // Fallback if docroot is a mountpoint or locked
+            $movedAside = @rename($docrootTrimmed, $backupOldDir);
+            if (!$movedAside) {
                 exec('find ' . escapeshellarg($docrootTrimmed) . ' -type d -exec chmod 755 {} + 2>/dev/null; chmod -R u+w ' . escapeshellarg($docrootTrimmed) . ' 2>/dev/null || true');
-                if (!@rename($docrootTrimmed, $backupOldDir)) {
-                    fwrite(STDERR, "ERROR: Could not move existing docroot aside for atomic swap\n");
+                $movedAside = @rename($docrootTrimmed, $backupOldDir);
+            }
+            if (!$movedAside) {
+                // Handles EXDEV (e.g. Docker overlayfs lower-layer dir) cleanly
+                $mvAsideOut = [];
+                $mvAsideCode = 0;
+                exec('mv ' . escapeshellarg($docrootTrimmed) . ' ' . escapeshellarg($backupOldDir) . ' 2>&1', $mvAsideOut, $mvAsideCode);
+                $movedAside = ($mvAsideCode === 0 && !file_exists($docrootTrimmed));
+            }
+            if (!$movedAside) {
+                // Mountpoint / unmovable directory: snapshot contents aside and sync in-place
+                if (!@mkdir($backupOldDir, 0700, true) && !is_dir($backupOldDir)) {
+                    fwrite(STDERR, "ERROR: Could not create fallback backup directory for in-place restore\n");
                     exit(1);
                 }
+                $cpAsideOut = [];
+                $cpAsideCode = 0;
+                exec('cp -a ' . escapeshellarg($docrootTrimmed) . '/. ' . escapeshellarg($backupOldDir) . '/ 2>&1', $cpAsideOut, $cpAsideCode);
+                if ($cpAsideCode !== 0) {
+                    exec('rm -rf ' . escapeshellarg($backupOldDir) . ' 2>/dev/null || true');
+                    fwrite(STDERR, "ERROR: Could not move existing docroot aside for atomic swap: " . implode("\n", $cpAsideOut) . "\n");
+                    exit(1);
+                }
+
+                $rsyncBin = trim(shell_exec('command -v rsync 2>/dev/null') ?? '');
+                $syncOut = [];
+                $syncCode = 0;
+                if ($rsyncBin !== '') {
+                    exec(escapeshellarg($rsyncBin) . ' -a --delete ' . escapeshellarg($stagedSiteRoot . '/') . ' ' . escapeshellarg($docrootTrimmed . '/') . ' 2>&1', $syncOut, $syncCode);
+                } else {
+                    exec('find ' . escapeshellarg($docrootTrimmed) . ' -mindepth 1 -maxdepth 1 -exec rm -rf {} + 2>&1 && cp -a ' . escapeshellarg($stagedSiteRoot) . '/. ' . escapeshellarg($docrootTrimmed) . '/ 2>&1', $syncOut, $syncCode);
+                }
+                if ($syncCode !== 0) {
+                    // Best-effort rollback from $backupOldDir
+                    exec('find ' . escapeshellarg($docrootTrimmed) . ' -mindepth 1 -maxdepth 1 -exec rm -rf {} + 2>/dev/null; cp -a ' . escapeshellarg($backupOldDir) . '/. ' . escapeshellarg($docrootTrimmed) . '/ 2>/dev/null || true');
+                    exec('rm -rf ' . escapeshellarg($backupOldDir) . ' 2>/dev/null || true');
+                    fwrite(STDERR, "ERROR: In-place restore swap failed (rolled back): " . implode("\n", $syncOut) . "\n");
+                    exit(1);
+                }
+                $swappedInPlace = true;
             }
         }
 
-        if (!@rename($stagedSiteRoot, $docrootTrimmed)) {
+        if (!$swappedInPlace && !@rename($stagedSiteRoot, $docrootTrimmed)) {
             // Rename across filesystems (/tmp -> /var/www) falls back to mv/cp; rollback on failure
             $mvOut = [];
             $mvCode = 0;
             exec('mv ' . escapeshellarg($stagedSiteRoot) . ' ' . escapeshellarg($docrootTrimmed) . ' 2>&1', $mvOut, $mvCode);
             if ($mvCode !== 0) {
                 if (is_dir($backupOldDir) && !file_exists($docrootTrimmed)) {
-                    @rename($backupOldDir, $docrootTrimmed);
+                    @rename($backupOldDir, $docrootTrimmed) || exec('mv ' . escapeshellarg($backupOldDir) . ' ' . escapeshellarg($docrootTrimmed) . ' 2>/dev/null || true');
                 }
                 fwrite(STDERR, "ERROR: Failed to swap staged site into docroot (rolled back): " . implode("\n", $mvOut) . "\n");
                 exit(1);
@@ -781,7 +818,7 @@ if ($restore) {
             $forgeCleanupState['mycnf'] = $mycnfFile;
 
             $importCmd = sprintf(
-                'mysql --defaults-extra-file=%s %s 2>&1',
+                'HOME=/nonexistent mysql --defaults-extra-file=%s %s 2>&1',
                 escapeshellarg($mycnfFile),
                 escapeshellarg($creds['DB_NAME'])
             );
@@ -861,9 +898,16 @@ function fixSiteOwnershipAndPermissions(string $docroot): array {
         }
     }
 
-    // 2. Detect Web Group
+    // 2. Detect Web Group (prefer OLS nogroup on LiteSpeed hosts; otherwise match active PHP/web worker group)
     $webGroup = $owner ?: 'nogroup';
-    exec('for g in nogroup nobody www-data nginx apache; do if getent group "$g" >/dev/null 2>&1; then echo "$g"; exit 0; fi; done; echo ' . escapeshellarg($owner ?: 'root'), $gOut, $gCode);
+    $groupProbe = 'if [ -d /usr/local/lsws ]; then '
+        . 'for g in nogroup nobody www-data nginx apache; do if getent group "$g" >/dev/null 2>&1; then echo "$g"; exit 0; fi; done; '
+        . 'else '
+        . 'wp_proc_grp=$( (ps -eo user:32,group:32,comm 2>/dev/null || ps -o user,group,comm 2>/dev/null) | awk \'$1 != "root" && $1 != "USER" && $3 ~ /^(\\{?php-fpm|lsphp|litespeed|apache2|httpd)/ {print $2; exit}\'); '
+        . 'if [ -n "$wp_proc_grp" ] && getent group "$wp_proc_grp" >/dev/null 2>&1; then echo "$wp_proc_grp"; exit 0; fi; '
+        . 'for g in www-data nginx apache nobody nogroup; do if getent group "$g" >/dev/null 2>&1; then echo "$g"; exit 0; fi; done; '
+        . 'fi; echo ' . escapeshellarg($owner ?: 'root');
+    exec($groupProbe, $gOut, $gCode);
     if ($gCode === 0 && !empty($gOut[0]) && trim($gOut[0])) {
         $webGroup = trim($gOut[0]);
     }
@@ -1017,7 +1061,7 @@ function estimateMysqlBytes(string $mycnfFile, string $dbPort, string $dbName): 
         str_replace("'", "''", $dbName)
     );
     $cmd = sprintf(
-        'mysql --defaults-extra-file=%s%s -N -s -e %s 2>/dev/null',
+        'HOME=/nonexistent mysql --defaults-extra-file=%s%s -N -s -e %s 2>/dev/null',
         escapeshellarg($mycnfFile),
         $dbPort,
         escapeshellarg($query)
@@ -1054,7 +1098,7 @@ function assertDiskFreeSpace(string $targetPath, int $requiredBytes, string $sta
 function classifyTarWarnings(array $tarLines): array {
     $benign = [];
     $critical = [];
-    $benignPattern = '/(?:^|\/)(?:cache|et-cache|et_temp|litespeed|uploads\/elementor\/css|storage\/framework\/cache)(?:\/|$)|\.log(?:\.\d+)?$|\/sess_[a-zA-Z0-9]+$/i';
+    $benignPattern = '/^(?:\.\/)?[^\/]+\/(?:(?:wp-content|web\/app|app)\/(?:uploads\/(?:bb-plugin\/)?)?cache)(?:\/|$)|(?:^|\/)(?:et-cache|et_temp|litespeed|uploads\/elementor\/css|storage\/framework\/cache)(?:\/|$)|\.log(?:\.\d+)?$|\/sess_[a-zA-Z0-9]+$/i';
 
     foreach ($tarLines as $line) {
         $trimmed = trim($line);
@@ -1101,7 +1145,10 @@ if ($type === 'full' || $type === 'db_only' || $isIncremental) {
 
     foreach (['DB_NAME', 'DB_USER', 'DB_PASSWORD', 'DB_HOST'] as $required) {
         if (empty($creds[$required])) {
-            fwrite(STDERR, "ERROR: Missing or empty credential '{$required}'. Checked .env, wp-config.php, and config/application.php under {$resolvedDocroot}\n");
+            fwrite(
+                STDERR,
+                "ERROR: Missing or empty credential '{$required}'. Checked .env, wp-config.php, and config/application.php under {$resolvedDocroot} and stored Forge DB credentials. Use backup type 'files_only' for non-database sites or configure WordPress database credentials before retrying.\n"
+            );
             exit(1);
         }
     }
@@ -1132,7 +1179,7 @@ if ($type === 'full' || $type === 'db_only' || $isIncremental) {
     }
 
     $cmd = sprintf(
-        'mysqldump --defaults-extra-file=%s --single-transaction --quick %s > %s 2>%s',
+        'HOME=/nonexistent mysqldump --defaults-extra-file=%s --single-transaction --quick %s > %s 2>%s',
         escapeshellarg($mycnfFile),
         escapeshellarg($creds['DB_NAME']),
         escapeshellarg($dbDumpFile),
@@ -1209,9 +1256,11 @@ if ($estimatedRawTotal > 0) {
     assertDiskFreeSpace($outputDir, $requiredTarSpace, 'archive creation');
 }
 
-// Exclude volatile cache and temporary directories from backup archive
+// Exclude volatile runtime cache and temporary directories without dropping plugin/theme cache/ code
+$tarExcludeRoots = array_values(array_unique(array_filter([$basename, $physicalBasename], static function (string $name): bool {
+    return $name !== '';
+})));
 $tarExcludes = [
-    '--exclude="*/cache/*"',
     '--exclude="*/et-cache/*"',
     '--exclude="*/et_temp/*"',
     '--exclude="*/elementor/css/*"',
@@ -1220,6 +1269,21 @@ $tarExcludes = [
     '--exclude="*/storage/framework/cache/*"',
     '--exclude="*/.forge_backup_cache/*"',
 ];
+foreach ($tarExcludeRoots as $excludeRoot) {
+    foreach ([
+        '/wp-content/cache/*',
+        '/wp-content/uploads/cache/*',
+        '/wp-content/uploads/bb-plugin/cache/*',
+        '/web/app/cache/*',
+        '/web/app/uploads/cache/*',
+        '/web/app/uploads/bb-plugin/cache/*',
+        '/app/cache/*',
+        '/app/uploads/cache/*',
+        '/app/uploads/bb-plugin/cache/*',
+    ] as $runtimeCacheSubpath) {
+        $tarExcludes[] = '--exclude=' . escapeshellarg($excludeRoot . $runtimeCacheSubpath);
+    }
+}
 $excludeFlags = ' ' . implode(' ', $tarExcludes) . ' ';
 
 $transformFlag = '';

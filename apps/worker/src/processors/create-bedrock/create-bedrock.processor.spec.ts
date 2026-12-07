@@ -775,4 +775,40 @@ describe("CreateBedrockProcessor clone & git deploy safety (#90, #91, #92, #110,
     expect(prisma.environment.update).not.toHaveBeenCalled();
     expect(executed.some((c) => c.includes("composer install"))).toBe(false);
   });
+
+  it("isolates cache flush, rewrite flush, and core update-db with --skip-themes --skip-plugins on clone and git-deploy (#143)", async () => {
+    prisma.environment.findUniqueOrThrow
+      .mockResolvedValueOnce(makeEnvRecord())
+      .mockResolvedValueOnce(makeSourceEnvRecord());
+    tgtExecutor.execute.mockImplementation(async (cmd: string) => {
+      if (cmd.includes("forge_sr_") || cmd.includes("search-replace.php")) {
+        return {
+          code: 0,
+          stdout: JSON.stringify({ tables_scanned: 1, rows_affected: 0, errors: [] }),
+          stderr: "",
+        };
+      }
+      return { code: 0, stdout: "yes", stderr: "" };
+    });
+
+    await processor.process(makeCloneJob("127.0.0.1"));
+    const cloneCmds = tgtExecutor.execute.mock.calls.map(([c]: [string]) => c);
+    expect(cloneCmds.find((c: string) => c.includes("cache flush"))).toContain("--skip-themes --skip-plugins");
+    expect(cloneCmds.find((c: string) => c.includes("rewrite flush"))).toContain("--skip-themes --skip-plugins");
+
+    tgtExecutor.execute.mockClear();
+    prisma.environment.findUniqueOrThrow.mockResolvedValueOnce(makeEnvRecord());
+    tgtExecutor.execute.mockImplementation(async (cmd: string) => {
+      if (cmd.includes("git rev-parse HEAD")) {
+        return { code: 0, stdout: "abcdef1234567890\n", stderr: "" };
+      }
+      return { code: 0, stdout: "yes", stderr: "" };
+    });
+
+    await processor.process(makeGitDeployJob({ updateDb: true, flushCache: true }));
+    const deployCmds = tgtExecutor.execute.mock.calls.map(([c]: [string]) => c);
+    expect(deployCmds.find((c: string) => c.includes("core update-db"))).toContain("--skip-themes --skip-plugins");
+    expect(deployCmds.find((c: string) => c.includes("cache flush"))).toContain("--skip-themes --skip-plugins");
+    expect(deployCmds.find((c: string) => c.includes("rewrite flush"))).toContain("--skip-themes --skip-plugins");
+  });
 });

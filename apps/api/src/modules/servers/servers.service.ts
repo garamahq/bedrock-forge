@@ -3,7 +3,9 @@ import {
   NotFoundException,
   BadRequestException,
   Logger,
+  OnModuleInit,
 } from "@nestjs/common";
+import { isValidPemPrivateKey } from "@bedrock-forge/shared";
 import { ServersRepository } from "./servers.repository";
 import { EncryptionService } from "../../common/encryption/encryption.service";
 import { SettingsService } from "../settings/settings.service";
@@ -20,7 +22,7 @@ import {
 import { ScannedProject, ScanProjectsMultiDto } from "./dto/scan-projects.dto";
 
 @Injectable()
-export class ServersService {
+export class ServersService implements OnModuleInit {
   private readonly logger = new Logger(ServersService.name);
 
   constructor(
@@ -28,6 +30,47 @@ export class ServersService {
     private readonly enc: EncryptionService,
     private readonly settings: SettingsService,
   ) {}
+
+  async onModuleInit(): Promise<void> {
+    try {
+      await this.reconcileLegacyNonPemKeys();
+    } catch (err) {
+      this.logger.error(
+        `Legacy non-PEM SSH key reconciliation failed: ${err instanceof Error ? err.message : String(err)}`,
+      );
+    }
+  }
+
+  /**
+   * Startup remediation (#141): clear any legacy non-PEM placeholders (such as
+   * encrypted "REPLACE_ME" seed values) only after decryption succeeds and proves
+   * the stored value is not a valid PEM private key. Undecryptable payloads are
+   * left untouched so transient key issues never cause data loss.
+   */
+  async reconcileLegacyNonPemKeys(): Promise<number> {
+    const servers = await this.repo.findAllWithEncryptedKeys();
+    let cleared = 0;
+
+    for (const server of servers) {
+      if (!server.ssh_private_key_encrypted) continue;
+      let decrypted: string;
+      try {
+        decrypted = this.enc.decrypt(server.ssh_private_key_encrypted);
+      } catch {
+        continue;
+      }
+
+      if (!isValidPemPrivateKey(decrypted)) {
+        await this.repo.clearEncryptedKey(server.id);
+        cleared += 1;
+        this.logger.warn(
+          `Cleared legacy non-PEM SSH key payload on server "${server.name}" (id=${server.id}) to use global SSH key fallback`,
+        );
+      }
+    }
+
+    return cleared;
+  }
 
   findAll(opts: { page?: number; limit?: number; search?: string } = {}) {
     return this.repo.findAll(opts);
@@ -75,7 +118,7 @@ export class ServersService {
     if (server.ssh_private_key_encrypted) {
       try {
         const decrypted = this.enc.decrypt(server.ssh_private_key_encrypted);
-        if (decrypted && decrypted.trimStart().startsWith("-----BEGIN")) {
+        if (decrypted && isValidPemPrivateKey(decrypted)) {
           return decrypted;
         }
       } catch {
@@ -86,7 +129,7 @@ export class ServersService {
     const globalKey = await this.settings.getDecrypted(
       "global_ssh_private_key",
     );
-    if (globalKey && globalKey.trimStart().startsWith("-----BEGIN")) {
+    if (globalKey && isValidPemPrivateKey(globalKey)) {
       return globalKey;
     }
 

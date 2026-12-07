@@ -192,4 +192,110 @@ suite("backup.php restore types with real PHP and tar", () => {
     const toolStat = require("node:fs").statSync(join(site, "bin", "tool"));
     expect(toolStat.mode & 0o111).not.toBe(0);
   });
+
+  it("preserves plugin and theme cache/ PHP source directories while excluding runtime caches (#137)", () => {
+    const pluginCachePhp = join(site, "wp-content/plugins/polylang/src/integrations/cache/load.php");
+    const themeCachePhp = join(site, "wp-content/themes/Divi/core/components/cache/manager.php");
+    const nestedAppCachePhp = join(site, "wp-content/plugins/custom-app/app/cache/bootstrap.php");
+    const bedrockPluginCachePhp = join(site, "web/app/plugins/litespeed-cache/tpl/cache/entry.php");
+    const runtimeWpCache = join(site, "wp-content/cache/page/index.html");
+    const runtimeUploadsCache = join(site, "wp-content/uploads/cache/style.css");
+    const runtimeBedrockCache = join(site, "web/app/cache/object.bin");
+
+    for (const filePath of [
+      pluginCachePhp,
+      themeCachePhp,
+      nestedAppCachePhp,
+      bedrockPluginCachePhp,
+      runtimeWpCache,
+      runtimeUploadsCache,
+      runtimeBedrockCache,
+    ]) {
+      mkdirSync(join(filePath, ".."), { recursive: true });
+      writeFileSync(filePath, "<?php // fixture");
+    }
+
+    const res = spawnSync(
+      "php",
+      [script, "--docroot=" + site, "--type=files_only", "--output=" + archive],
+      { encoding: "utf8" },
+    );
+    expect(res.status).toBe(0);
+
+    const entries = execFileSync("tar", ["-tzf", archive], { encoding: "utf8" })
+      .split(/\r?\n/)
+      .filter(Boolean);
+
+    expect(entries).toContain("site/wp-content/plugins/polylang/src/integrations/cache/load.php");
+    expect(entries).toContain("site/wp-content/themes/Divi/core/components/cache/manager.php");
+    expect(entries).toContain("site/wp-content/plugins/custom-app/app/cache/bootstrap.php");
+    expect(entries).toContain("site/web/app/plugins/litespeed-cache/tpl/cache/entry.php");
+    expect(entries).not.toContain("site/wp-content/cache/page/index.html");
+    expect(entries).not.toContain("site/wp-content/uploads/cache/style.css");
+    expect(entries).not.toContain("site/web/app/cache/object.bin");
+  });
+
+  it("excludes Bedrock web/app/cache/* when docroot points directly to .../web (#137)", () => {
+    const bedrockRoot = join(root, "bedrock-site");
+    const webDocroot = join(bedrockRoot, "web");
+    const pluginCachePhp = join(webDocroot, "app/plugins/polylang/integrations/cache/load.php");
+    const runtimeCache = join(webDocroot, "app/cache/page.html");
+
+    mkdirSync(join(pluginCachePhp, ".."), { recursive: true });
+    mkdirSync(join(runtimeCache, ".."), { recursive: true });
+    writeFileSync(pluginCachePhp, "<?php // keep");
+    writeFileSync(runtimeCache, "cached html");
+
+    const res = spawnSync(
+      "php",
+      [script, "--docroot=" + webDocroot, "--type=files_only", "--output=" + archive],
+      { encoding: "utf8" },
+    );
+    expect(res.status).toBe(0);
+
+    const entries = execFileSync("tar", ["-tzf", archive], { encoding: "utf8" })
+      .split(/\r?\n/)
+      .filter(Boolean);
+
+    expect(entries).toContain("web/app/plugins/polylang/integrations/cache/load.php");
+    expect(entries).not.toContain("web/app/cache/page.html");
+  });
+
+  it("classifyTarWarnings treats plugin/theme cache/ changes as critical and runtime cache changes as benign (#137)", () => {
+    const phpSource = readFileSync(script, "utf8");
+    const fnMatch = phpSource.match(/function classifyTarWarnings\(array \$tarLines\): array \{[\s\S]*?\n\}/);
+    expect(fnMatch).toBeTruthy();
+
+    const evalPhp = `${fnMatch![0]}
+      echo json_encode(classifyTarWarnings([
+        'tar: site/wp-content/plugins/polylang/src/integrations/cache/load.php: file changed as we read it',
+        'tar: site/wp-content/cache/page/1.html: file changed as we read it',
+        'tar: web/app/cache/opcache.bin: File removed before we read it'
+      ]));`;
+    const out = execFileSync("php", ["-r", evalPhp], { encoding: "utf8" });
+    const parsed = JSON.parse(out);
+    expect(parsed.critical_files).toEqual([
+      "site/wp-content/plugins/polylang/src/integrations/cache/load.php",
+    ]);
+    expect(parsed.benign_files).toEqual([
+      "site/wp-content/cache/page/1.html",
+      "web/app/cache/opcache.bin",
+    ]);
+  });
+
+  it("emits actionable guidance mentioning files_only when full/incremental backup has no WP DB credentials (#142)", () => {
+    const bareSite = join(root, "bare-site");
+    mkdirSync(bareSite);
+    writeFileSync(join(bareSite, "index.html"), "<h1>Static</h1>");
+
+    const res = spawnSync(
+      "php",
+      [script, "--docroot=" + bareSite, "--type=full", "--output=" + archive],
+      { encoding: "utf8" },
+    );
+
+    expect(res.status).toBe(1);
+    expect(res.stderr).toContain("Missing or empty credential 'DB_NAME'");
+    expect(res.stderr).toContain("files_only");
+  });
 });
