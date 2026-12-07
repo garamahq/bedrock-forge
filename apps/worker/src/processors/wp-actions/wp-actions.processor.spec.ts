@@ -278,4 +278,223 @@ describe("WpActionsProcessor - processCoreCheck & processCoreUpdate", () => {
     );
     expect(result).toMatchObject({ updated: true, new_version: "6.7.2" });
   });
+
+  it("uses lsphp binary to execute composer phar when available", async () => {
+    const executedCmds: string[] = [];
+    executor.execute.mockImplementation(async (cmd: string) => {
+      executedCmds.push(cmd);
+      if (cmd.includes("vhost.conf") || cmd.includes("lsphp*/bin/php")) {
+        return {
+          code: 0,
+          stdout: "/usr/local/lsws/lsphp83/bin/php\n",
+          stderr: "",
+        };
+      }
+      if (cmd.includes("for cf in")) {
+        return {
+          code: 0,
+          stdout:
+            'FILE:/var/www/site/composer.json\n{"require":{"roots/wordpress":"^6.7"}}\n',
+          stderr: "",
+        };
+      }
+      if (cmd.includes("command -v composer")) {
+        return { code: 0, stdout: "PHAR:/usr/local/bin/composer", stderr: "" };
+      }
+      if (cmd.includes("core version")) {
+        return { code: 0, stdout: "6.7.12\n", stderr: "" };
+      }
+      return { code: 0, stdout: "", stderr: "" };
+    });
+
+    await processor.process({
+      id: "job-lsphp-composer",
+      name: JOB_TYPES.WP_CORE_UPDATE,
+      data: { environmentId: 3, jobExecutionId: 104 },
+      updateProgress: jest.fn(),
+    } as any);
+
+    expect(
+      executedCmds.some((c) =>
+        c.includes(
+          "'/usr/local/lsws/lsphp83/bin/php' '/usr/local/bin/composer' update 'roots/wordpress'",
+        ),
+      ),
+    ).toBe(true);
+  });
+
+  it("widens roots/wordpress constraint when targetVersion exceeds current constraint and rolls back on failure", async () => {
+    const executedCmds: string[] = [];
+    executor.execute.mockImplementation(async (cmd: string) => {
+      executedCmds.push(cmd);
+      if (cmd.includes("for cf in")) {
+        return {
+          code: 0,
+          stdout:
+            'FILE:/var/www/site/composer.json\n{"require":{"roots/wordpress":"^6.7"}}\n',
+          stderr: "",
+        };
+      }
+      if (cmd.includes("composer update")) {
+        return { code: 2, stdout: "Network error", stderr: "" };
+      }
+      return { code: 0, stdout: "", stderr: "" };
+    });
+
+    await expect(
+      processor.process({
+        id: "job-widen-fail",
+        name: JOB_TYPES.WP_CORE_UPDATE,
+        data: {
+          environmentId: 3,
+          jobExecutionId: 105,
+          targetVersion: "7.1.5",
+        },
+        updateProgress: jest.fn(),
+      } as any),
+    ).rejects.toThrow(/Composer core update/i);
+
+    expect(
+      executedCmds.some((c) => c.includes('"roots/wordpress":"^7.1"')),
+    ).toBe(true);
+    expect(
+      executedCmds.some((c) =>
+        c.includes(
+          "cp '/tmp/bf_core_snap_job-widen-fail/composer.json' '/var/www/site/composer.json'",
+        ),
+      ),
+    ).toBe(true);
+  });
+
+  it("detects composer partial-update lockfile mismatch and throws actionable conflict summary", async () => {
+    const mismatchOutput = [
+      "Loading composer repositories with package information",
+      "Updating dependencies",
+      "Your requirements could not be resolved to an installable set of packages.",
+      "",
+      "  Problem 1",
+      "    - Root composer.json requires wpackagist-plugin/contact-form-7 ^6.1, found wpackagist-plugin/contact-form-7[6.1, ..., 6.2.6] but the package is fixed to 5.9.8 (lock file version) by a partial update and that version does not match. Make sure you list it as an argument for the update command.",
+      "  Problem 2",
+      "    - Root composer.json requires wpackagist-plugin/elementor ^4.1, found wpackagist-plugin/elementor[4.1.0, ..., 4.4.2] but the package is fixed to 3.25.10 (lock file version) by a partial update and that version does not match.",
+    ].join("\n");
+
+    executor.execute.mockImplementation(async (cmd: string) => {
+      if (cmd.includes("for cf in")) {
+        return {
+          code: 0,
+          stdout:
+            'FILE:/var/www/site/composer.json\n{"require":{"roots/wordpress":"^6.7"}}\n',
+          stderr: "",
+        };
+      }
+      if (cmd.includes("composer update")) {
+        return { code: 2, stdout: mismatchOutput, stderr: "" };
+      }
+      return { code: 0, stdout: "", stderr: "" };
+    });
+
+    await expect(
+      processor.process({
+        id: "job-mismatch",
+        name: JOB_TYPES.WP_CORE_UPDATE,
+        data: { environmentId: 3, jobExecutionId: 106 },
+        updateProgress: jest.fn(),
+      } as any),
+    ).rejects.toThrow(
+      /Composer lockfile mismatch blocked partial core update.*wpackagist-plugin\/contact-form-7.*wpackagist-plugin\/elementor/i,
+    );
+  });
+
+  it("includes drifted root packages when syncLockfile is true", async () => {
+    const executedCmds: string[] = [];
+    const mismatchOutput =
+      "Root composer.json requires wpackagist-plugin/contact-form-7 ^6.1, found wpackagist-plugin/contact-form-7[6.1] but the package is fixed to 5.9.8 (lock file version) by a partial update and that version does not match.";
+    let updateAttempts = 0;
+
+    executor.execute.mockImplementation(async (cmd: string) => {
+      executedCmds.push(cmd);
+      if (cmd.includes("for cf in")) {
+        return {
+          code: 0,
+          stdout:
+            'FILE:/var/www/site/composer.json\n{"require":{"roots/wordpress":"^6.7"}}\n',
+          stderr: "",
+        };
+      }
+      if (cmd.includes("composer update")) {
+        updateAttempts++;
+        if (updateAttempts === 1) {
+          return { code: 2, stdout: mismatchOutput, stderr: "" };
+        }
+        return { code: 0, stdout: "Upgraded roots/wordpress and contact-form-7", stderr: "" };
+      }
+      if (cmd.includes("core version")) {
+        return { code: 0, stdout: "7.1.5\n", stderr: "" };
+      }
+      return { code: 0, stdout: "", stderr: "" };
+    });
+
+    const result = await processor.process({
+      id: "job-sync-lock",
+      name: JOB_TYPES.WP_CORE_UPDATE,
+      data: {
+        environmentId: 3,
+        jobExecutionId: 107,
+        targetVersion: "7.1.5",
+        syncLockfile: true,
+      },
+      updateProgress: jest.fn(),
+    } as any);
+
+    expect(
+      executedCmds.some((c) =>
+        c.includes(
+          "composer update 'roots/wordpress' 'wpackagist-plugin/contact-form-7'",
+        ),
+      ),
+    ).toBe(true);
+    expect(result).toMatchObject({ updated: true, new_version: "7.1.5" });
+  });
+
+  it("restores composer snapshot and cleans up snapDir if wp core update-db fails", async () => {
+    const executedCmds: string[] = [];
+    executor.execute.mockImplementation(async (cmd: string) => {
+      executedCmds.push(cmd);
+      if (cmd.includes("for cf in")) {
+        return {
+          code: 0,
+          stdout:
+            'FILE:/var/www/site/composer.json\n{"require":{"roots/wordpress":"^6.7"}}\n',
+          stderr: "",
+        };
+      }
+      if (cmd.includes("composer update")) {
+        return { code: 0, stdout: "Updated", stderr: "" };
+      }
+      if (cmd.includes("core update-db")) {
+        return { code: 1, stdout: "", stderr: "DB upgrade failed" };
+      }
+      return { code: 0, stdout: "", stderr: "" };
+    });
+
+    await expect(
+      processor.process({
+        id: "job-db-fail",
+        name: JOB_TYPES.WP_CORE_UPDATE,
+        data: { environmentId: 3, jobExecutionId: 108 },
+        updateProgress: jest.fn(),
+      } as any),
+    ).rejects.toThrow(/wp core update-db failed/);
+
+    expect(
+      executedCmds.some((c) =>
+        c.includes(
+          "cp '/tmp/bf_core_snap_job-db-fail/composer.json' '/var/www/site/composer.json'",
+        ),
+      ),
+    ).toBe(true);
+    expect(
+      executedCmds.some((c) => c.includes("rm -rf '/tmp/bf_core_snap_job-db-fail'")),
+    ).toBe(true);
+  });
 });

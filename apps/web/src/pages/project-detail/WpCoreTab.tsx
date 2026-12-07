@@ -1,6 +1,6 @@
 import { useState, useRef, useEffect } from "react";
 import { useSearchParams } from "react-router-dom";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   RefreshCw,
   Loader2,
@@ -11,10 +11,15 @@ import {
 } from "lucide-react";
 import { api } from "@/lib/api-client";
 import { toast } from "@/hooks/use-toast";
-import { showEnhancedErrorToast } from "@/lib/error-explanation";
+import {
+  showEnhancedErrorToast,
+  InlineErrorAlert,
+} from "@/lib/error-explanation";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { StatusBadge } from "@/components/ui/status-badge";
+import { Checkbox } from "@/components/ui/checkbox";
+import { ExecutionLogPanel } from "@/components/ui/execution-log-panel";
 import {
   Card,
   CardContent,
@@ -74,6 +79,7 @@ function isValidCoreUpdateResult(val: unknown): val is WpCoreUpdateResult {
 }
 
 export function WpCoreTab({ environments }: { environments: Environment[] }) {
+  const queryClient = useQueryClient();
   const defaultEnvId =
     environments.find((e) => e.type === "production")?.id ??
     environments[0]?.id ??
@@ -90,20 +96,29 @@ export function WpCoreTab({ environments }: { environments: Environment[] }) {
     validInitialEnv,
   );
 
+  // Sync when EnvironmentQuickBar updates ?env= in URL
   useEffect(() => {
-    if (selectedEnvId) {
-      setSearchParams(
-        (prev) => {
-          const next = new URLSearchParams(prev);
-          if (next.get("env") !== String(selectedEnvId)) {
-            next.set("env", String(selectedEnvId));
-          }
-          return next;
-        },
-        { replace: true },
-      );
+    const urlEnvId = envParam ? Number(envParam) : null;
+    if (
+      urlEnvId &&
+      urlEnvId !== selectedEnvId &&
+      environments.some((e) => e.id === urlEnvId)
+    ) {
+      setSelectedEnvId(urlEnvId);
     }
-  }, [selectedEnvId, setSearchParams]);
+  }, [envParam, environments]);
+
+  const handleSelectEnv = (envId: number) => {
+    setSelectedEnvId(envId);
+    setSearchParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        next.set("env", String(envId));
+        return next;
+      },
+      { replace: true },
+    );
+  };
 
   const [coreStatus, setCoreStatus] = useState<WpCoreStatus | null>(null);
   const [updateResult, setUpdateResult] = useState<WpCoreUpdateResult | null>(
@@ -113,6 +128,12 @@ export function WpCoreTab({ environments }: { environments: Environment[] }) {
   const [updateJobId, setUpdateJobId] = useState<string | null>(null);
   const [checkExecId, setCheckExecId] = useState<number | null>(null);
   const [updateExecId, setUpdateExecId] = useState<number | null>(null);
+  const [lastFailedExecId, setLastFailedExecId] = useState<number | null>(null);
+  const [lastFailedError, setLastFailedError] = useState<string | null>(null);
+  const [lastTargetVersion, setLastTargetVersion] = useState<string | null>(
+    null,
+  );
+  const [syncLockfile, setSyncLockfile] = useState(false);
 
   const checkJobIdRef = useRef<string | null>(null);
   const updateJobIdRef = useRef<string | null>(null);
@@ -126,6 +147,9 @@ export function WpCoreTab({ environments }: { environments: Environment[] }) {
     setUpdateJobId(null);
     setCheckExecId(null);
     setUpdateExecId(null);
+    setLastFailedExecId(null);
+    setLastFailedError(null);
+    setLastTargetVersion(null);
     checkJobIdRef.current = null;
     updateJobIdRef.current = null;
     checkExecIdRef.current = null;
@@ -210,6 +234,8 @@ export function WpCoreTab({ environments }: { environments: Environment[] }) {
             const result = res?.execution_log;
             if (isValidCoreUpdateResult(result)) {
               setUpdateResult(result);
+              setLastFailedExecId(null);
+              setLastFailedError(null);
               setCoreStatus((prev) =>
                 prev && result.new_version
                   ? {
@@ -219,6 +245,12 @@ export function WpCoreTab({ environments }: { environments: Environment[] }) {
                     }
                   : prev,
               );
+              void queryClient.invalidateQueries({
+                queryKey: ["wp-core-latest-check", selectedEnvId],
+              });
+              void queryClient.invalidateQueries({
+                queryKey: ["plugin-scans", selectedEnvId],
+              });
               toast({
                 title: result.updated
                   ? "WordPress core updated"
@@ -248,25 +280,27 @@ export function WpCoreTab({ environments }: { environments: Environment[] }) {
     if (event.queueName !== "wp-actions") return;
 
     if (event.jobId != null && event.jobId === checkJobIdRef.current) {
+      const execId = checkExecIdRef.current;
+      const errMsg = event.error ?? "An unexpected error occurred";
       setCheckJobId(null);
       setCheckExecId(null);
       checkJobIdRef.current = null;
       checkExecIdRef.current = null;
-      showEnhancedErrorToast(
-        new Error(event.error ?? "An unexpected error occurred"),
-        "Core check failed",
-      );
+      if (execId) setLastFailedExecId(execId);
+      setLastFailedError(errMsg);
+      showEnhancedErrorToast(new Error(errMsg), "Core check failed");
     }
 
     if (event.jobId != null && event.jobId === updateJobIdRef.current) {
+      const execId = updateExecIdRef.current;
+      const errMsg = event.error ?? "An unexpected error occurred";
       setUpdateJobId(null);
       setUpdateExecId(null);
       updateJobIdRef.current = null;
       updateExecIdRef.current = null;
-      showEnhancedErrorToast(
-        new Error(event.error ?? "An unexpected error occurred"),
-        "Core update failed",
-      );
+      if (execId) setLastFailedExecId(execId);
+      setLastFailedError(errMsg);
+      showEnhancedErrorToast(new Error(errMsg), "Core update failed");
     }
   });
 
@@ -284,23 +318,37 @@ export function WpCoreTab({ environments }: { environments: Environment[] }) {
       checkExecIdRef.current = data?.jobExecutionId ?? null;
       setCoreStatus(null);
       setUpdateResult(null);
+      setLastFailedExecId(null);
+      setLastFailedError(null);
       toast({ title: "Core version check queued" });
     },
     onError: (err) => showEnhancedErrorToast(err, "Failed to queue check"),
   });
 
   const updateMutation = useMutation({
-    mutationFn: () =>
-      api.post<{ jobExecutionId: number; bullJobId: string }>(
+    mutationFn: (opts?: { targetVersion?: string; syncLockfile?: boolean }) => {
+      const target = opts?.targetVersion;
+      if (target) setLastTargetVersion(target);
+      return api.post<{ jobExecutionId: number; bullJobId: string }>(
         `/environments/${selectedEnvId}/wp-actions/core/update`,
-        {},
-      ),
+        {
+          ...(target ? { target_version: target } : {}),
+          ...(opts?.syncLockfile !== undefined
+            ? { sync_lockfile: opts.syncLockfile }
+            : syncLockfile
+              ? { sync_lockfile: true }
+              : {}),
+        },
+      );
+    },
     onSuccess: (data) => {
       const jobId = data?.bullJobId ?? null;
       setUpdateJobId(jobId);
       updateJobIdRef.current = jobId;
       setUpdateExecId(data?.jobExecutionId ?? null);
       updateExecIdRef.current = data?.jobExecutionId ?? null;
+      setLastFailedExecId(null);
+      setLastFailedError(null);
       toast({ title: "Core update queued" });
     },
     onError: (err) => showEnhancedErrorToast(err, "Failed to queue update"),
@@ -347,14 +395,15 @@ export function WpCoreTab({ environments }: { environments: Environment[] }) {
       checkJobLog.status === "failed" ||
       checkJobLog.status === "dead_letter"
     ) {
+      const execId = checkExecIdRef.current ?? checkJobLog.id;
+      const errMsg = checkJobLog.last_error ?? "An unexpected error occurred";
       setCheckJobId(null);
       setCheckExecId(null);
       checkJobIdRef.current = null;
       checkExecIdRef.current = null;
-      showEnhancedErrorToast(
-        new Error(checkJobLog.last_error ?? "An unexpected error occurred"),
-        "Core check failed",
-      );
+      setLastFailedExecId(execId);
+      setLastFailedError(errMsg);
+      showEnhancedErrorToast(new Error(errMsg), "Core check failed");
     }
   }, [checkJobLog?.status, checkJobLog?.last_error, checkJobLog?.execution_log]);
 
@@ -368,24 +417,33 @@ export function WpCoreTab({ environments }: { environments: Environment[] }) {
       if (isValidCoreUpdateResult(updateJobLog.execution_log)) {
         const result = updateJobLog.execution_log;
         setUpdateResult(result);
+        setLastFailedExecId(null);
+        setLastFailedError(null);
         setCoreStatus((prev) =>
           prev && result.new_version
             ? { ...prev, current_version: result.new_version, updates: [] }
             : prev,
         );
+        void queryClient.invalidateQueries({
+          queryKey: ["wp-core-latest-check", selectedEnvId],
+        });
+        void queryClient.invalidateQueries({
+          queryKey: ["plugin-scans", selectedEnvId],
+        });
       }
     } else if (
       updateJobLog.status === "failed" ||
       updateJobLog.status === "dead_letter"
     ) {
+      const execId = updateExecIdRef.current ?? updateJobLog.id;
+      const errMsg = updateJobLog.last_error ?? "An unexpected error occurred";
       setUpdateJobId(null);
       setUpdateExecId(null);
       updateJobIdRef.current = null;
       updateExecIdRef.current = null;
-      showEnhancedErrorToast(
-        new Error(updateJobLog.last_error ?? "An unexpected error occurred"),
-        "Core update failed",
-      );
+      setLastFailedExecId(execId);
+      setLastFailedError(errMsg);
+      showEnhancedErrorToast(new Error(errMsg), "Core update failed");
     }
   }, [
     updateJobLog?.status,
@@ -393,8 +451,17 @@ export function WpCoreTab({ environments }: { environments: Environment[] }) {
     updateJobLog?.execution_log,
   ]);
 
-  const hasUpdate = coreStatus != null && (coreStatus.updates?.length ?? 0) > 0;
-  const latestVersion = coreStatus?.updates?.[0]?.version ?? null;
+  const availableUpdates = coreStatus?.updates ?? [];
+  const hasUpdate = coreStatus != null && availableUpdates.length > 0;
+  const majorUpdate =
+    availableUpdates.find((u) => u.update_type === "major") ?? null;
+  const primaryUpdate = majorUpdate ?? availableUpdates[0] ?? null;
+  const latestVersion = primaryUpdate?.version ?? null;
+  const isLockfileMismatchError =
+    !!lastFailedError &&
+    /lockfile mismatch|partial update|fixed to .* \(lock file version\)/i.test(
+      lastFailedError,
+    );
 
   return (
     <div className="space-y-4">
@@ -402,7 +469,7 @@ export function WpCoreTab({ environments }: { environments: Environment[] }) {
       <div className="flex flex-wrap items-center gap-2">
         <Select
           value={String(selectedEnvId ?? "")}
-          onValueChange={(v) => setSelectedEnvId(Number(v))}
+          onValueChange={(v) => handleSelectEnv(Number(v))}
         >
           <SelectTrigger className="w-52">
             <SelectValue placeholder="Select environment" />
@@ -434,22 +501,76 @@ export function WpCoreTab({ environments }: { environments: Environment[] }) {
             {isChecking ? "Checking…" : "Check Version"}
           </Button>
 
-          {hasUpdate && (
-            <Button
-              size="sm"
-              onClick={() => updateMutation.mutate()}
-              disabled={!selectedEnvId || isBusy}
-            >
-              {isUpdating ? (
-                <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" />
-              ) : (
-                <ArrowUpCircle className="h-3.5 w-3.5 mr-1.5" />
-              )}
-              {isUpdating ? "Updating…" : `Update to ${latestVersion}`}
-            </Button>
-          )}
+          {hasUpdate &&
+            availableUpdates.map((upd) => {
+              const isPrimary = upd.version === latestVersion;
+              return (
+                <Button
+                  key={`${upd.version}-${upd.update_type}`}
+                  size="sm"
+                  variant={isPrimary ? "default" : "outline"}
+                  onClick={() =>
+                    updateMutation.mutate({ targetVersion: upd.version })
+                  }
+                  disabled={!selectedEnvId || isBusy}
+                >
+                  {isUpdating ? (
+                    <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" />
+                  ) : (
+                    <ArrowUpCircle className="h-3.5 w-3.5 mr-1.5" />
+                  )}
+                  {isUpdating
+                    ? "Updating…"
+                    : `Update to ${upd.version}${availableUpdates.length > 1 ? ` (${upd.update_type})` : ""}`}
+                </Button>
+              );
+            })}
         </div>
       </div>
+
+      {hasUpdate && (
+        <label className="flex items-center gap-2 text-xs text-muted-foreground cursor-pointer select-none">
+          <Checkbox
+            checked={syncLockfile}
+            onCheckedChange={(v) => setSyncLockfile(v === true)}
+          />
+          <span>
+            Sync drifted <code className="font-mono">composer.json</code>{" "}
+            lockfile packages if a partial core update is blocked
+          </span>
+        </label>
+      )}
+
+      {lastFailedError && (
+        <div className="space-y-2">
+          <InlineErrorAlert
+            error={lastFailedError}
+            title="WordPress Core operation failed"
+          />
+          {isLockfileMismatchError && (
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() =>
+                  updateMutation.mutate({
+                    targetVersion:
+                      lastTargetVersion ?? latestVersion ?? undefined,
+                    syncLockfile: true,
+                  })
+                }
+                disabled={!selectedEnvId || isBusy}
+              >
+                <ArrowUpCircle className="h-3.5 w-3.5 mr-1.5" />
+                Sync Lockfile &amp; Retry
+              </Button>
+            </div>
+          )}
+          {lastFailedExecId && (
+            <ExecutionLogPanel jobExecutionId={lastFailedExecId} />
+          )}
+        </div>
+      )}
 
       {/* Checking spinner */}
       {isChecking && !coreStatus && (

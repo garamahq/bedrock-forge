@@ -135,6 +135,70 @@ export interface WpCoreCheckPayload {
 export interface WpCoreUpdatePayload {
   environmentId: number;
   jobExecutionId: number;
+  targetVersion?: string;
+  syncLockfile?: boolean;
+}
+
+export interface ComposerLockMismatch {
+  pkg: string;
+  required: string;
+  locked: string;
+}
+
+export function parseComposerLockMismatchPackages(
+  output: string,
+): ComposerLockMismatch[] {
+  const results: ComposerLockMismatch[] = [];
+  const seen = new Set<string>();
+  const pattern =
+    /Root composer\.json requires ([^\s]+) ([^,\s]+).*?fixed to ([^\s]+) \(lock file version\) by a partial update/gs;
+  let match: RegExpExecArray | null;
+  while ((match = pattern.exec(output)) !== null) {
+    const pkg = match[1].trim();
+    if (!pkg || seen.has(pkg)) continue;
+    seen.add(pkg);
+    results.push({
+      pkg,
+      required: match[2].trim(),
+      locked: match[3].trim(),
+    });
+  }
+  return results;
+}
+
+export function computeTargetCoreConstraint(
+  currentConstraint: string | undefined,
+  targetVersion: string,
+): string | null {
+  const target = targetVersion.trim().replace(/^v/i, "");
+  const match = target.match(/^(\d+)\.(\d+)(?:\.(\d+))?(?:-(.+))?$/);
+  if (!match) return null;
+  const targetMajor = parseInt(match[1], 10);
+  const targetMinor = parseInt(match[2], 10);
+  const isPreRelease = Boolean(match[4]);
+
+  const current = (currentConstraint ?? "").trim();
+  if (current === "*" || current === target) {
+    return null;
+  }
+
+  // If current constraint is a caret range for the same major >= target major, keep it
+  const caretMatch = current.match(/^\^(\d+)(?:\.(\d+))?/);
+  if (caretMatch && !isPreRelease) {
+    const curMajor = parseInt(caretMatch[1], 10);
+    const curMinor = parseInt(caretMatch[2] ?? "0", 10);
+    if (
+      curMajor === targetMajor &&
+      (targetMajor > 0 ? curMinor <= targetMinor : curMinor === targetMinor)
+    ) {
+      return null;
+    }
+  }
+
+  if (isPreRelease) {
+    return target;
+  }
+  return `^${targetMajor}.${targetMinor}`;
 }
 
 export interface WpMaintenanceModePayload {
@@ -594,7 +658,8 @@ export class WpActionsProcessor extends WorkerHost {
   }
 
   private async processCoreUpdate(job: Job): Promise<unknown> {
-    const { environmentId, jobExecutionId } = job.data as WpCoreUpdatePayload;
+    const { environmentId, jobExecutionId, targetVersion, syncLockfile } =
+      job.data as WpCoreUpdatePayload;
     const tracker = await StepTracker.start(
       this.prisma,
       jobExecutionId,
@@ -605,7 +670,7 @@ export class WpActionsProcessor extends WorkerHost {
       await tracker.track({
         step: "WP Core: update",
         level: "info",
-        detail: `env=${environmentId}`,
+        detail: `env=${environmentId}${targetVersion ? ` target=${targetVersion}` : ""}`,
       });
       const { executor, env } = await this.connectToEnv(environmentId, tracker);
       await job.updateProgress(20);
@@ -615,6 +680,7 @@ export class WpActionsProcessor extends WorkerHost {
       const cleanRoot = (env.root_path ?? "").replace(/\/+$/, "");
       let composerDir: string | null = null;
       let corePkgName: string | null = null;
+      let parsedComposer: Record<string, unknown> | null = null;
 
       if (cleanRoot) {
         const probeCmd =
@@ -630,16 +696,21 @@ export class WpActionsProcessor extends WorkerHost {
         if (fileLine) {
           const jsonText = stdout.slice(stdout.indexOf("\n") + 1);
           try {
-            const parsed = JSON.parse(jsonText) as {
-              require?: Record<string, string>;
-            };
-            const req = parsed.require ?? {};
+            const parsed = JSON.parse(jsonText) as Record<string, unknown>;
+            const req =
+              parsed.require &&
+              typeof parsed.require === "object" &&
+              !Array.isArray(parsed.require)
+                ? (parsed.require as Record<string, string>)
+                : {};
             if (req["roots/wordpress"]) {
               composerDir = dirname(fileLine.slice(5).trim());
               corePkgName = "roots/wordpress";
+              parsedComposer = parsed;
             } else if (req["johnpbloch/wordpress-core"]) {
               composerDir = dirname(fileLine.slice(5).trim());
               corePkgName = "johnpbloch/wordpress-core";
+              parsedComposer = parsed;
             }
           } catch {
             // Invalid composer.json — fall back to standard wp core update
@@ -647,116 +718,219 @@ export class WpActionsProcessor extends WorkerHost {
         }
       }
 
-      let updateCmd: string;
       let updateResult: { code: number; stdout: string; stderr: string };
       const t0 = Date.now();
+      let snapDir: string | null = null;
 
-      if (composerDir && corePkgName) {
-        await tracker.track({
-          step: `Updating Bedrock Core via Composer (${corePkgName})`,
-          level: "info",
-          detail: composerDir,
-        });
-        const snapDir = `/tmp/bf_core_snap_${String(job.id ?? Date.now()).replace(/[^A-Za-z0-9_-]/g, "_")}`;
-        updateCmd =
-          `mkdir -p ${shellQuote(snapDir)} && ` +
-          `cp ${shellQuote(`${composerDir}/composer.json`)} ${shellQuote(`${snapDir}/composer.json`)} && ` +
-          `( [ -f ${shellQuote(`${composerDir}/composer.lock`)} ] && cp ${shellQuote(`${composerDir}/composer.lock`)} ${shellQuote(`${snapDir}/composer.lock`)} || true ) && ` +
-          `( cd ${shellQuote(composerDir)} && COMPOSER_ALLOW_SUPERUSER=1 COMPOSER_NO_INTERACTION=1 COMPOSER_PROCESS_TIMEOUT=300 ` +
-          `composer update ${shellQuote(corePkgName)} --with-all-dependencies --no-dev --prefer-dist --optimize-autoloader 2>&1 )`;
-        updateResult = await executor.execute(updateCmd, {
-          timeout: 5 * 60_000,
-        });
-        await tracker.trackCommand(
-          `composer update ${corePkgName}`,
-          updateCmd,
-          updateResult,
-          Date.now() - t0,
-        );
-        if (updateResult.code !== 0) {
-          await executor
-            .execute(
-              `cp ${shellQuote(`${snapDir}/composer.json`)} ${shellQuote(`${composerDir}/composer.json`)} && ` +
-                `( [ -f ${shellQuote(`${snapDir}/composer.lock`)} ] && cp ${shellQuote(`${snapDir}/composer.lock`)} ${shellQuote(`${composerDir}/composer.lock`)} || rm -f ${shellQuote(`${composerDir}/composer.lock`)} ) && ` +
-                `rm -rf ${shellQuote(snapDir)}`,
-              { timeout: 15_000 },
-            )
-            .catch(() => {});
-          throw new Error(
-            `Composer core update (${corePkgName}) failed (exit ${updateResult.code}): ${updateResult.stderr || updateResult.stdout}`,
-          );
-        }
+      const restoreSnapshot = async (): Promise<void> => {
+        if (!snapDir || !composerDir) return;
         await executor
-          .execute(`rm -rf ${shellQuote(snapDir)}`, { timeout: 10_000 })
+          .execute(
+            `cp ${shellQuote(`${snapDir}/composer.json`)} ${shellQuote(`${composerDir}/composer.json`)} && ` +
+              `( [ -f ${shellQuote(`${snapDir}/composer.lock`)} ] && cp ${shellQuote(`${snapDir}/composer.lock`)} ${shellQuote(`${composerDir}/composer.lock`)} || rm -f ${shellQuote(`${composerDir}/composer.lock`)} )`,
+            { timeout: 15_000 },
+          )
           .catch(() => {});
-      } else {
-        updateCmd = wpCli.buildCommand(
-          "core update --skip-plugins --skip-themes",
+      };
+
+      try {
+        if (composerDir && corePkgName) {
+          await tracker.track({
+            step: `Updating Bedrock Core via Composer (${corePkgName})`,
+            level: "info",
+            detail: composerDir,
+          });
+          snapDir = `/tmp/bf_core_snap_${String(job.id ?? Date.now()).replace(/[^A-Za-z0-9_-]/g, "_")}`;
+          await executor.execute(
+            `mkdir -p ${shellQuote(snapDir)} && ` +
+              `cp ${shellQuote(`${composerDir}/composer.json`)} ${shellQuote(`${snapDir}/composer.json`)} && ` +
+              `( [ -f ${shellQuote(`${composerDir}/composer.lock`)} ] && cp ${shellQuote(`${composerDir}/composer.lock`)} ${shellQuote(`${snapDir}/composer.lock`)} || true )`,
+            { timeout: 15_000 },
+          );
+
+          if (targetVersion && parsedComposer) {
+            const req = parsedComposer.require as Record<string, string>;
+            const nextConstraint = computeTargetCoreConstraint(
+              req[corePkgName],
+              targetVersion,
+            );
+            if (nextConstraint) {
+              await tracker.track({
+                step: `Updating ${corePkgName} constraint for v${targetVersion}`,
+                level: "info",
+                detail: `${req[corePkgName]} → ${nextConstraint}`,
+              });
+              req[corePkgName] = nextConstraint;
+              await executor.execute(
+                `printf '%s\\n' ${shellQuote(JSON.stringify(parsedComposer))} > ${shellQuote(`${composerDir}/composer.json`)}`,
+                { timeout: 10_000 },
+              );
+            }
+          }
+
+          const composerBin = await this.resolveComposerInvocation(
+            executor,
+            wpCli.lsphpBin,
+          );
+          const buildComposerUpdateCmd = (packages: string[]) =>
+            `cd ${shellQuote(composerDir!)} && COMPOSER_ALLOW_SUPERUSER=1 COMPOSER_NO_INTERACTION=1 COMPOSER_PROCESS_TIMEOUT=300 ` +
+            `${composerBin} update ${packages.map(shellQuote).join(" ")} --with-all-dependencies --no-dev --prefer-dist --optimize-autoloader 2>&1`;
+
+          let updateCmd = buildComposerUpdateCmd([corePkgName]);
+          updateResult = await executor.execute(updateCmd, {
+            timeout: 5 * 60_000,
+          });
+          await tracker.trackCommand(
+            `composer update ${corePkgName}`,
+            updateCmd,
+            updateResult,
+            Date.now() - t0,
+          );
+
+          if (updateResult.code !== 0) {
+            const combinedOut = `${updateResult.stdout}\n${updateResult.stderr}`;
+            const mismatches = parseComposerLockMismatchPackages(combinedOut);
+            if (mismatches.length > 0 && syncLockfile) {
+              const syncPkgs = [
+                corePkgName,
+                ...mismatches.map((m) => m.pkg),
+              ];
+              await tracker.track({
+                step: "Retrying Composer update with drifted lockfile packages",
+                level: "warn",
+                detail: syncPkgs.join(", "),
+              });
+              updateCmd = buildComposerUpdateCmd(syncPkgs);
+              updateResult = await executor.execute(updateCmd, {
+                timeout: 5 * 60_000,
+              });
+              await tracker.trackCommand(
+                `composer update ${syncPkgs.join(" ")}`,
+                updateCmd,
+                updateResult,
+                Date.now() - t0,
+              );
+            } else if (mismatches.length > 0) {
+              const summary = mismatches
+                .map((m) => `${m.pkg} (${m.required} vs locked ${m.locked})`)
+                .join(", ");
+              throw new Error(
+                `Composer lockfile mismatch blocked partial core update: ${summary}. Align those packages or retry with sync_lockfile enabled.`,
+              );
+            }
+          }
+
+          if (updateResult.code !== 0) {
+            throw new Error(
+              `Composer core update (${corePkgName}) failed (exit ${updateResult.code}): ${updateResult.stderr || updateResult.stdout}`,
+            );
+          }
+        } else {
+          const verFlag = targetVersion
+            ? ` --version=${shellQuote(targetVersion)}`
+            : "";
+          const updateCmd = wpCli.buildCommand(
+            `core update${verFlag} --skip-plugins --skip-themes`,
+          );
+          updateResult = await executor.execute(updateCmd, {
+            timeout: 5 * 60_000,
+          });
+          await tracker.trackCommand(
+            "wp core update",
+            updateCmd,
+            updateResult,
+            Date.now() - t0,
+          );
+          if (updateResult.code !== 0) {
+            throw new Error(
+              `wp core update failed (exit ${updateResult.code}): ${updateResult.stderr}`,
+            );
+          }
+        }
+        await job.updateProgress(70);
+        // Step 2: Run DB schema upgrades
+        const dbUpdateCmd = wpCli.buildCommand(
+          "core update-db --skip-plugins --skip-themes",
         );
-        updateResult = await executor.execute(updateCmd, {
-          timeout: 5 * 60_000,
+        const t1 = Date.now();
+        const dbUpdateResult = await executor.execute(dbUpdateCmd, {
+          timeout: 60_000,
         });
         await tracker.trackCommand(
-          "wp core update",
-          updateCmd,
-          updateResult,
-          Date.now() - t0,
+          "wp core update-db",
+          dbUpdateCmd,
+          dbUpdateResult,
+          Date.now() - t1,
         );
-        if (updateResult.code !== 0) {
+        if (dbUpdateResult.code !== 0) {
           throw new Error(
-            `wp core update failed (exit ${updateResult.code}): ${updateResult.stderr}`,
+            `wp core update-db failed (exit ${dbUpdateResult.code}): ${dbUpdateResult.stderr}`,
           );
         }
-      }
-      await job.updateProgress(70);
-      // Step 2: Run DB schema upgrades
-      const dbUpdateCmd = wpCli.buildCommand(
-        "core update-db --skip-plugins --skip-themes",
-      );
-      const t1 = Date.now();
-      const dbUpdateResult = await executor.execute(dbUpdateCmd, {
-        timeout: 60_000,
-      });
-      await tracker.trackCommand(
-        "wp core update-db",
-        dbUpdateCmd,
-        dbUpdateResult,
-        Date.now() - t1,
-      );
-      if (dbUpdateResult.code !== 0) {
-        throw new Error(
-          `wp core update-db failed (exit ${dbUpdateResult.code}): ${dbUpdateResult.stderr}`,
+        // Fetch the final version
+        const versionResult = await executor.execute(
+          wpCli.buildCommand("core version --skip-plugins --skip-themes"),
+          { timeout: 15_000 },
         );
+        if (versionResult.code !== 0) {
+          throw new Error(
+            `wp core version failed (exit ${versionResult.code}): ${versionResult.stderr}`,
+          );
+        }
+        const newVersion = parseWpVersion(versionResult.stdout);
+        const result = {
+          updated: true,
+          new_version: newVersion,
+          update_output: updateResult.stdout,
+          db_update_output: dbUpdateResult.stdout,
+        };
+        await tracker.track({
+          step: "WP Core update complete",
+          level: "info",
+          detail: `version=${newVersion}`,
+        });
+        await job.updateProgress(100);
+        await tracker.complete({ executionLog: result as object });
+        return result;
+      } catch (innerErr: unknown) {
+        await restoreSnapshot();
+        throw innerErr;
+      } finally {
+        if (snapDir) {
+          await executor
+            .execute(`rm -rf ${shellQuote(snapDir)}`, { timeout: 10_000 })
+            .catch(() => {});
+        }
       }
-      // Fetch the final version
-      const versionResult = await executor.execute(
-        wpCli.buildCommand("core version --skip-plugins --skip-themes"),
-        { timeout: 15_000 },
-      );
-      if (versionResult.code !== 0) {
-        throw new Error(
-          `wp core version failed (exit ${versionResult.code}): ${versionResult.stderr}`,
-        );
-      }
-      const newVersion = parseWpVersion(versionResult.stdout);
-      const result = {
-        updated: true,
-        new_version: newVersion,
-        update_output: updateResult.stdout,
-        db_update_output: dbUpdateResult.stdout,
-      };
-      await tracker.track({
-        step: "WP Core update complete",
-        level: "info",
-        detail: `version=${newVersion}`,
-      });
-      await job.updateProgress(100);
-      await tracker.complete({ executionLog: result as object });
-      return result;
     } catch (err: unknown) {
       await tracker.fail(err, "wp:core-update");
       throw err;
     }
+  }
+
+  private async resolveComposerInvocation(
+    executor: Awaited<
+      ReturnType<
+        typeof import("@bedrock-forge/remote-executor").createRemoteExecutor
+      >
+    >,
+    lsphpBin: string | null,
+  ): Promise<string> {
+    if (!lsphpBin) return "composer";
+    const probe = await executor
+      .execute(
+        `c=$(command -v composer 2>/dev/null || true); if [ -n "$c" ] && head -c 256 "$c" 2>/dev/null | grep -qE '^#!.*php|<\\?php|PK'; then echo "PHAR:$c"; fi`,
+        { timeout: 5_000 },
+      )
+      .catch(() => null);
+    const line = probe?.stdout.trim() ?? "";
+    if (line.startsWith("PHAR:")) {
+      const bin = line.slice(5).trim();
+      if (bin && /^\/[a-zA-Z0-9_.\/-]+$/.test(bin)) {
+        return `${shellQuote(lsphpBin)} ${shellQuote(bin)}`;
+      }
+    }
+    return "composer";
   }
 
   private async processMaintenanceMode(job: Job): Promise<unknown> {

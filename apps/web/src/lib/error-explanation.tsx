@@ -169,6 +169,25 @@ export function parseErrorExplanation(
     suggestion =
       "Check the server's Composer auth.json token or SSH deploy key permissions for that private repository.";
   } else if (
+    lowerMsg.includes("composer lockfile mismatch") ||
+    lowerMsg.includes("fixed to") && lowerMsg.includes("by a partial update")
+  ) {
+    why =
+      "composer.json specifies newer plugin version constraints than composer.lock, so Composer blocks partial updates of WordPress Core alone.";
+    suggestion =
+      "Use 'Sync Lockfile & Retry' to update the drifted plugins together with WordPress Core, or align composer.lock via Sync / Plugins first.";
+  } else if (
+    lowerMsg.includes("could not read username") ||
+    (lowerMsg.includes("authentication failed") && lowerMsg.includes("github")) ||
+    (lowerMsg.includes("atomic extension manager") && lowerMsg.includes("repository not found"))
+  ) {
+    why =
+      "GitHub rejected the repository clone because the repository is private or requires a Personal Access Token (PAT).";
+    suggestion =
+      "Add a valid GitHub Personal Access Token with repository read access in Settings → Integrations → GitHub, then retry.";
+    actionLabel = "Configure GitHub Token";
+    actionHref = "/settings/integrations?subtab=github";
+  } else if (
     lowerMsg.includes("your requirements could not be resolved") ||
     lowerMsg.includes("selective composer update failed") ||
     lowerMsg.includes("could not find package")

@@ -15,6 +15,7 @@ import {
   WpDebugModeDto,
   WpLogsQueryDto,
   WpMaintenanceModeDto,
+  WpCoreUpdateDto,
 } from "./dto/wp-actions.dto";
 import { WpCliRunDto, WpSearchReplaceDto } from "./dto/wp-cli.dto";
 import { readFileSync } from "fs";
@@ -95,13 +96,19 @@ export class WpActionsService {
     };
   }
 
-  async enqueueCoreUpdate(envId: number) {
+  async enqueueCoreUpdate(envId: number, dto?: WpCoreUpdateDto) {
     const env = await this.requireEnv(envId);
     const result = await this.jobOrchestrator.enqueue({
       queue: this.wpActionsQueue,
       queueName: QUEUES.WP_ACTIONS,
       jobType: JOB_TYPES.WP_CORE_UPDATE,
-      payload: { environmentId: envId },
+      payload: {
+        environmentId: envId,
+        ...(dto?.target_version ? { targetVersion: dto.target_version } : {}),
+        ...(dto?.sync_lockfile !== undefined
+          ? { syncLockfile: dto.sync_lockfile }
+          : {}),
+      },
       environmentId: env.id,
     });
     return {

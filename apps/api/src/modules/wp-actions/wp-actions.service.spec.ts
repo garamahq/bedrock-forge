@@ -176,4 +176,32 @@ describe("WpActionsService", () => {
       );
     });
   });
+
+  describe("enqueueCoreUpdate", () => {
+    it("forwards target_version and sync_lockfile options to job payload", async () => {
+      repo.findEnvironment.mockResolvedValue({
+        id: BigInt(27),
+        root_path: "/home/e-naas.staging.ly/public_html",
+        server: { id: 3 },
+      });
+
+      const res = await (service as any).enqueueCoreUpdate(27, {
+        target_version: "7.1.5",
+        sync_lockfile: true,
+      });
+
+      expect(res.jobExecutionId).toBe(101);
+      expect(jobOrchestrator.enqueue).toHaveBeenCalledWith(
+        expect.objectContaining({
+          queueName: QUEUES.WP_ACTIONS,
+          jobType: JOB_TYPES.WP_CORE_UPDATE,
+          payload: {
+            environmentId: 27,
+            targetVersion: "7.1.5",
+            syncLockfile: true,
+          },
+        }),
+      );
+    });
+  });
 });
