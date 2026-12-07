@@ -4,6 +4,7 @@ import {
   CloudflareStatus,
   CloudflareDnsRecord,
   PagespeedStatus,
+  GithubStatus,
 } from "./types";
 
 export const integrationsApi = {
@@ -58,4 +59,17 @@ export const integrationsApi = {
     ),
 
   deletePagespeed: () => api.delete("/settings/pagespeed"),
+
+  getGithubStatus: () => api.get<GithubStatus>("/settings/github"),
+
+  saveGithub: (token: string) => api.put("/settings/github", { token }),
+
+  testGithub: () =>
+    api.post<{
+      success: boolean;
+      message: string;
+      data?: { login?: string; name?: string | null };
+    }>("/settings/github/test", {}),
+
+  deleteGithub: () => api.delete("/settings/github"),
 };

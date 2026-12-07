@@ -11,7 +11,7 @@ import {
   useDeletePlugin,
 } from "./hooks";
 import { CustomPlugin, EMPTY_FORM, PluginFormData } from "./types";
-import { PluginFormDialog } from "./components/PluginFormDialog";
+import { CustomPluginFormDialog } from "@/components/CustomPluginFormDialog";
 import { InventoryDialog } from "./components/InventoryDialog";
 import { PluginsTable } from "./components/PluginsTable";
 
@@ -39,7 +39,7 @@ export function CustomPluginsSettings() {
       <div className="flex items-center justify-between">
         <div className="space-y-1">
           <h2 className="text-xl font-bold flex items-center gap-2">
-            <Github className="h-5 w-5 text-indigo-500" />
+            <Github className="h-5 w-5 text-primary" />
             Plugin Catalog
           </h2>
           <p className="text-sm text-muted-foreground">
@@ -108,7 +108,7 @@ export function CustomPluginsSettings() {
 
       {/* Create dialog */}
       {dialogForm && (
-        <PluginFormDialog
+        <CustomPluginFormDialog
           initial={dialogForm}
           onClose={() => setDialogForm(null)}
           onSave={async (data) => {
@@ -121,7 +121,7 @@ export function CustomPluginsSettings() {
 
       {/* Edit dialog */}
       {editTarget && (
-        <PluginFormDialog
+        <CustomPluginFormDialog
           initial={{
             name: editTarget.name,
             slug: editTarget.slug,

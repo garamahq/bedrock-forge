@@ -17,20 +17,37 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { PluginFormData } from "../types";
 
-export function PluginFormDialog({
+export interface CustomPluginFormData {
+  name: string;
+  slug: string;
+  description: string;
+  repo_url: string;
+  repo_path: string;
+  type: string;
+}
+
+export const EMPTY_CUSTOM_PLUGIN_FORM: CustomPluginFormData = {
+  name: "",
+  slug: "",
+  description: "",
+  repo_url: "",
+  repo_path: ".",
+  type: "plugin",
+};
+
+export function CustomPluginFormDialog({
   initial,
   onClose,
   onSave,
   isPending,
 }: {
-  initial: PluginFormData;
+  initial: CustomPluginFormData;
   onClose: () => void;
-  onSave: (data: PluginFormData) => void;
+  onSave: (data: CustomPluginFormData) => void;
   isPending: boolean;
 }) {
-  const [form, setForm] = useState<PluginFormData>(initial);
+  const [form, setForm] = useState<CustomPluginFormData>(initial);
   const fieldIdPrefix = useId();
   const isEdit = !!initial.name;
   const nameId = `${fieldIdPrefix}-custom-plugin-name`;
@@ -40,11 +57,10 @@ export function PluginFormDialog({
   const repoPathId = `${fieldIdPrefix}-custom-plugin-repo-path`;
   const descriptionId = `${fieldIdPrefix}-custom-plugin-description`;
 
-  function set(field: keyof PluginFormData, value: string) {
+  function set(field: keyof CustomPluginFormData, value: string) {
     setForm((prev) => ({ ...prev, [field]: value }));
   }
 
-  // Auto-slug from name when creating
   function handleNameChange(value: string) {
     set("name", value);
     if (!isEdit) {
@@ -69,44 +85,44 @@ export function PluginFormDialog({
       <DialogContent className="sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>
-            {isEdit ? "Edit Custom Plugin" : "Register Custom Plugin"}
+            {isEdit ? "Edit Custom Plugin" : "Register GitHub Plugin"}
           </DialogTitle>
           <DialogDescription>
-            Provide the repository details for your custom Bedrock-compatible
-            plugin.
+            Register a GitHub repository. Forge automatically installs and
+            updates the latest published GitHub Release tag.
           </DialogDescription>
         </DialogHeader>
         <form onSubmit={handleSubmit} className="space-y-4 py-2">
           <div className="grid grid-cols-2 gap-4">
             <div className="space-y-1.5 col-span-2">
-              <label htmlFor={nameId} className="text-sm font-bold">
+              <label htmlFor={nameId} className="text-sm font-semibold">
                 Display Name
               </label>
               <Input
                 id={nameId}
                 value={form.name}
                 onChange={(e) => handleNameChange(e.target.value)}
-                placeholder="WP Secure Guard"
+                placeholder="MIS Booking"
                 disabled={isPending}
                 className="bg-muted/20"
                 autoFocus
               />
             </div>
             <div className="space-y-1.5">
-              <label htmlFor={slugId} className="text-sm font-bold">
-                Slug
+              <label htmlFor={slugId} className="text-sm font-semibold">
+                Slug (Plugin Folder)
               </label>
               <Input
                 id={slugId}
                 value={form.slug}
                 onChange={(e) => set("slug", e.target.value.toLowerCase())}
-                placeholder="wp-secure-guard"
+                placeholder="mis-booking"
                 disabled={isPending}
                 className="font-mono text-xs bg-muted/20"
               />
             </div>
             <div className="space-y-1.5">
-              <label htmlFor={typeId} className="text-sm font-bold">
+              <label htmlFor={typeId} className="text-sm font-semibold">
                 Type
               </label>
               <Select value={form.type} onValueChange={(v) => set("type", v)}>
@@ -121,24 +137,28 @@ export function PluginFormDialog({
             </div>
           </div>
           <div className="space-y-1.5">
-            <label htmlFor={repoUrlId} className="text-sm font-bold">
-              Repository URL
+            <label htmlFor={repoUrlId} className="text-sm font-semibold">
+              GitHub Repository URL
             </label>
             <Input
               id={repoUrlId}
               value={form.repo_url}
               onChange={(e) => set("repo_url", e.target.value.trim())}
-              placeholder="git@github.com:satusdev/wp-secure-guard.git"
+              placeholder="https://github.com/your-org/mis-booking.git"
               disabled={isPending}
               className="font-mono text-xs bg-muted/20"
             />
-            <p className="text-[10px] text-muted-foreground italic">
-              Use SSH (<code>git@github.com:org/repo.git</code>) for private
-              repos.
+            <p className="text-[11px] text-muted-foreground">
+              Supports HTTPS (<code className="font-mono">https://github.com/owner/repo.git</code>)
+              or SSH. For private repos, add your GitHub PAT in{" "}
+              <span className="font-medium text-foreground">
+                Settings &rarr; Integrations &rarr; GitHub
+              </span>
+              .
             </p>
           </div>
           <div className="space-y-1.5">
-            <label htmlFor={repoPathId} className="text-sm font-bold">
+            <label htmlFor={repoPathId} className="text-sm font-semibold">
               Repository Path{" "}
               <span className="text-muted-foreground font-normal">
                 (optional)
@@ -152,19 +172,19 @@ export function PluginFormDialog({
               disabled={isPending}
               className="font-mono text-xs bg-muted/20"
             />
-            <p className="text-[10px] text-muted-foreground italic">
-              Subdirectory path if this is a monorepo.
+            <p className="text-[11px] text-muted-foreground">
+              Subdirectory path if the plugin sits inside a monorepo folder.
             </p>
           </div>
           <div className="space-y-1.5">
-            <label htmlFor={descriptionId} className="text-sm font-bold">
+            <label htmlFor={descriptionId} className="text-sm font-semibold">
               Description
             </label>
             <Input
               id={descriptionId}
               value={form.description}
               onChange={(e) => set("description", e.target.value)}
-              placeholder="A short description for the plugin catalog…"
+              placeholder="Short summary for the catalog…"
               disabled={isPending}
               className="bg-muted/20"
             />
@@ -186,11 +206,8 @@ export function PluginFormDialog({
                 !form.repo_url.trim() ||
                 isPending
               }
-              className="bg-primary shadow-lg shadow-primary/20"
             >
-              {isPending ? (
-                <Loader2 className="h-4 w-4 mr-1.5 animate-spin" />
-              ) : null}
+              {isPending && <Loader2 className="h-4 w-4 mr-1.5 animate-spin" />}
               {isEdit ? "Update Plugin" : "Register Plugin"}
             </Button>
           </DialogFooter>

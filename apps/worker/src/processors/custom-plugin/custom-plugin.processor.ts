@@ -54,21 +54,24 @@ export class CustomPluginProcessor extends WorkerHost {
     } = payload;
     const action = payload.action as "add" | "remove" | "update";
 
-    const envLock: EnvLockHandle | null = await acquireEnvLockOrDefer({
-      queue: this.customPluginsQueue,
-      job,
-      environmentId,
-      logger: this.logger,
-    });
-
-    const tracker = await StepTracker.start(
-      this.prisma,
-      jobExecutionId,
-      this.logger,
-      job,
-    );
+    let envLock: EnvLockHandle | null = null;
+    let tracker: StepTracker | null = null;
 
     try {
+      envLock = await acquireEnvLockOrDefer({
+        queue: this.customPluginsQueue,
+        job,
+        environmentId,
+        logger: this.logger,
+      });
+
+      tracker = await StepTracker.start(
+        this.prisma,
+        jobExecutionId,
+        this.logger,
+        job,
+      );
+
       await tracker.track({
         step: `Custom plugin ${action} started`,
         level: "info",
@@ -127,9 +130,23 @@ export class CustomPluginProcessor extends WorkerHost {
       const wpCli = await WpCliBuilder.create(executor, wpPath);
       const phpCmd = wpCli.lsphpBin ? shellQuote(wpCli.lsphpBin) : "php";
 
+      // Resolve latest GitHub release/tag when adding or updating so we deploy tagged releases
+      let resolvedTag: string | null = null;
+      if (action === "add" || action === "update") {
+        resolvedTag = await this.resolveLatestReleaseTag(repoUrl, githubToken);
+        if (resolvedTag) {
+          await tracker.track({
+            step: `Resolved latest release tag: ${resolvedTag}`,
+            level: "info",
+            detail: repoUrl,
+          });
+        }
+      }
+
       const tokenArg = githubToken
         ? ` --github-token=${shellQuote(githubToken)}`
         : "";
+      const tagArg = resolvedTag ? ` --tag=${shellQuote(resolvedTag)}` : "";
 
       const cmd = [
         `${phpCmd} ${shellQuote(remoteScript)}`,
@@ -139,6 +156,7 @@ export class CustomPluginProcessor extends WorkerHost {
         `--repo-url=${shellQuote(repoUrl)}`,
         `--repo-path=${shellQuote(repoPath)}`,
         `--type=${shellQuote(type)}`,
+        tagArg,
         tokenArg,
       ]
         .filter(Boolean)
@@ -197,29 +215,9 @@ export class CustomPluginProcessor extends WorkerHost {
 
       // Update EnvironmentCustomPlugin junction table
       if (action === "add" || action === "update") {
-        // Fetch latest GitHub tag to record as installed_version
-        let installedVersion: string | null = null;
-        try {
-          const tagRes = await fetch(
-            `https://api.github.com/repos/${this.parseOwnerRepo(repoUrl)}/releases/latest`,
-            {
-              headers: {
-                Accept: "application/vnd.github+json",
-                "X-GitHub-Api-Version": "2022-11-28",
-                "User-Agent": "bedrock-forge",
-                ...(githubToken
-                  ? { Authorization: `Bearer ${githubToken}` }
-                  : {}),
-              },
-            },
-          );
-          if (tagRes.ok) {
-            const data = (await tagRes.json()) as { tag_name?: string };
-            installedVersion = data.tag_name ?? null;
-          }
-        } catch {
-          // non-fatal: version tracking is best-effort
-        }
+        const installedVersion =
+          resolvedTag ??
+          (await this.resolveLatestReleaseTag(repoUrl, githubToken));
 
         await this.prisma.environmentCustomPlugin.upsert({
           where: {
@@ -296,7 +294,7 @@ export class CustomPluginProcessor extends WorkerHost {
       this.logger.error(
         `Custom plugin ${action} job ${job.id} failed: ${err instanceof Error ? err.message : String(err)}`,
       );
-      await tracker.fail(err, `custom plugin ${action}`);
+      await tracker?.fail(err, `custom plugin ${action}`);
       throw err;
     } finally {
       if (envLock) {
@@ -380,6 +378,62 @@ export class CustomPluginProcessor extends WorkerHost {
     }
   }
 
+  /** Resolve latest published release tag (or newest tag fallback) for a GitHub repo. */
+  private async resolveLatestReleaseTag(
+    repoUrl: string,
+    githubToken: string | null,
+  ): Promise<string | null> {
+    const ownerRepo = this.parseOwnerRepo(repoUrl);
+    if (!ownerRepo) return null;
+
+    const headers: Record<string, string> = {
+      Accept: "application/vnd.github+json",
+      "X-GitHub-Api-Version": "2022-11-28",
+      "User-Agent": "bedrock-forge",
+      ...(githubToken ? { Authorization: `Bearer ${githubToken}` } : {}),
+    };
+
+    const sanitizeTag = (raw?: string): string | null => {
+      const tag = raw?.trim() ?? "";
+      if (
+        !tag ||
+        tag.startsWith("-") ||
+        tag.includes("..") ||
+        !/^[A-Za-z0-9._/@-]+$/.test(tag)
+      ) {
+        return null;
+      }
+      return tag;
+    };
+
+    try {
+      const releaseRes = await fetch(
+        `https://api.github.com/repos/${ownerRepo}/releases/latest`,
+        { headers, signal: AbortSignal.timeout(15_000) },
+      );
+      if (releaseRes.ok) {
+        const data = (await releaseRes.json()) as { tag_name?: string };
+        const tag = sanitizeTag(data.tag_name);
+        if (tag) return tag;
+      }
+
+      const tagsRes = await fetch(
+        `https://api.github.com/repos/${ownerRepo}/tags?per_page=1`,
+        { headers, signal: AbortSignal.timeout(15_000) },
+      );
+      if (tagsRes.ok) {
+        const tags = (await tagsRes.json()) as Array<{ name?: string }>;
+        if (Array.isArray(tags) && tags.length > 0) {
+          const tag = sanitizeTag(tags[0]?.name);
+          if (tag) return tag;
+        }
+      }
+    } catch {
+      // Fall back to default branch clone when GitHub Releases API is unreachable
+    }
+    return null;
+  }
+
   /** Extract "owner/repo" from a GitHub URL for the Releases API. */
   private parseOwnerRepo(repoUrl: string): string {
     const sshMatch = repoUrl.match(
@@ -387,7 +441,7 @@ export class CustomPluginProcessor extends WorkerHost {
     );
     if (sshMatch) return sshMatch[1];
     const httpsMatch = repoUrl.match(
-      /^https:\/\/github\.com\/([^/]+\/[^/.]+?)(?:\.git)?$/,
+      /^https:\/\/github\.com\/([^/]+\/[^/]+?)(?:\.git)?$/,
     );
     if (httpsMatch) return httpsMatch[1];
     return "";

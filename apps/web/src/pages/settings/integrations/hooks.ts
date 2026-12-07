@@ -1,6 +1,7 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { integrationsApi } from "./api";
 import { toast } from "@/hooks/use-toast";
+import { showEnhancedErrorToast } from "@/lib/error-explanation";
 import { CloudflareDnsRecord } from "./types";
 
 export function useGdriveStatus() {
@@ -190,5 +191,46 @@ export function useDeletePagespeed() {
     },
     onError: () =>
       toast({ title: "Failed to remove configuration", variant: "destructive" }),
+  });
+}
+
+export function useGithubStatus() {
+  return useQuery({
+    queryKey: ["github-status"],
+    queryFn: integrationsApi.getGithubStatus,
+  });
+}
+
+export function useSaveGithub() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: integrationsApi.saveGithub,
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["github-status"] });
+      toast({ title: "GitHub access token saved" });
+    },
+    onError: (err) =>
+      showEnhancedErrorToast(err, "Failed to save GitHub token"),
+  });
+}
+
+export function useTestGithub() {
+  return useMutation({
+    mutationFn: integrationsApi.testGithub,
+    onError: (err) =>
+      showEnhancedErrorToast(err, "GitHub connection test failed"),
+  });
+}
+
+export function useDeleteGithub() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: integrationsApi.deleteGithub,
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["github-status"] });
+      toast({ title: "GitHub access token removed" });
+    },
+    onError: (err) =>
+      showEnhancedErrorToast(err, "Failed to remove GitHub token"),
   });
 }

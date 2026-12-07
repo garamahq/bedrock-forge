@@ -22,8 +22,13 @@ import {
   PagespeedSettingsService,
   PagespeedConfigResponse,
 } from "./services/pagespeed-settings.service";
+import {
+  GithubSettingsService,
+  GithubConfigResponse,
+} from "./services/github-settings.service";
 import { SetGdriveDto } from "./dto/gdrive-settings.dto";
 import { SetPagespeedSettingsDto } from "./dto/pagespeed-settings.dto";
+import { SetGithubSettingsDto } from "./dto/github-settings.dto";
 import { SetSettingDto } from "./dto/setting.dto";
 import { SetSshKeyDto } from "./dto/ssh-key.dto";
 import { SetBillingSettingsDto } from "./dto/billing-settings.dto";
@@ -43,6 +48,7 @@ export class SettingsController {
     private readonly cloudflare: CloudflareSettingsService,
     private readonly gdrive: GdriveSettingsService,
     private readonly pagespeed: PagespeedSettingsService,
+    private readonly github: GithubSettingsService,
   ) {}
 
   /** Returns all non-sensitive settings as a key:value map. */
@@ -169,6 +175,28 @@ export class SettingsController {
 
   @Post("pagespeed/test") async testPagespeed(@Body("url") url?: string) {
     return this.pagespeed.testPagespeed(url);
+  }
+
+  // ── GitHub Personal Access Token ────────────────────────────────────────
+
+  @Get("github") async getGithub(): Promise<GithubConfigResponse> {
+    return this.github.getGithubConfig();
+  }
+
+  @Put("github")
+  @HttpCode(HttpStatus.NO_CONTENT)
+  async setGithub(@Body() dto: SetGithubSettingsDto) {
+    await this.github.setGithubToken(dto.token);
+  }
+
+  @Delete("github")
+  @HttpCode(HttpStatus.NO_CONTENT)
+  async deleteGithub() {
+    await this.github.deleteGithubToken();
+  }
+
+  @Post("github/test") async testGithub() {
+    return this.github.testGithubConnection();
   }
 
   // ── System Backup Folder ID ─────────────────────────────────────────────

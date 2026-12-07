@@ -159,7 +159,7 @@ export class GithubService {
 
     // HTTPS: https://github.com/owner/repo[.git]
     const httpsMatch = url.match(
-      /^https:\/\/github\.com\/([^/]+)\/([^/.]+?)(?:\.git)?$/,
+      /^https:\/\/github\.com\/([^/]+)\/([^/]+?)(?:\.git)?$/,
     );
     if (httpsMatch) return { owner: httpsMatch[1], repo: httpsMatch[2] };
 

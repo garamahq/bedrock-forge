@@ -5,8 +5,9 @@ import { NotificationsPage } from "@/pages/NotificationsPage";
 import { GdriveStorage } from "./components/GdriveStorage";
 import { CloudflareDns } from "./components/CloudflareDns";
 import { PageSpeedIntegration } from "./components/PageSpeedIntegration";
+import { GithubIntegration } from "./components/GithubIntegration";
 
-const VALID_SUBTABS = ["messaging", "storage", "cloudflare", "pagespeed"];
+const VALID_SUBTABS = ["messaging", "storage", "cloudflare", "pagespeed", "github"];
 
 export function IntegrationsTab() {
   const { tab } = useParams<{ tab?: string }>();
@@ -52,6 +53,7 @@ export function IntegrationsTab() {
           <TabsTrigger value="storage">Storage</TabsTrigger>
           <TabsTrigger value="cloudflare">Cloudflare</TabsTrigger>
           <TabsTrigger value="pagespeed">PageSpeed / Lighthouse</TabsTrigger>
+          <TabsTrigger value="github">GitHub</TabsTrigger>
         </TabsList>
 
         <TabsContent value="messaging">
@@ -68,6 +70,10 @@ export function IntegrationsTab() {
 
         <TabsContent value="pagespeed">
           <PageSpeedIntegration />
+        </TabsContent>
+
+        <TabsContent value="github">
+          <GithubIntegration />
         </TabsContent>
       </Tabs>
     </div>

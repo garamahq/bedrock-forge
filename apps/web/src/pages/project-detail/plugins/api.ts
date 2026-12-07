@@ -38,6 +38,15 @@ export const pluginsApi = {
 
   getCustomCatalog: () => api.get<CustomPlugin[]>("/custom-plugins"),
 
+  createCustomPlugin: (body: {
+    name: string;
+    slug: string;
+    description?: string;
+    repo_url: string;
+    repo_path?: string;
+    type: string;
+  }) => api.post<CustomPlugin>("/custom-plugins", body),
+
   getEnvCustomPlugins: (envId: number) =>
     api.get<EnvironmentCustomPlugin[]>(
       `/plugin-scans/environment/${envId}/custom-plugins`,

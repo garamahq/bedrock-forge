@@ -372,3 +372,19 @@ export function useDeletePluginUpdateSchedule(
     onError: (err) => showEnhancedErrorToast(err, "Delete failed"),
   });
 }
+
+export function useCreateCustomPluginMutation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: pluginsApi.createCustomPlugin,
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["custom-plugins"] });
+      toast({
+        title: "GitHub plugin registered",
+        description: "You can now install its latest release onto any environment.",
+      });
+    },
+    onError: (err) =>
+      showEnhancedErrorToast(err, "Failed to register GitHub plugin"),
+  });
+}

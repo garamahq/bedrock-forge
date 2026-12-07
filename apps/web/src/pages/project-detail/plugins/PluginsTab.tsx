@@ -1,6 +1,6 @@
 import { useState, useRef, useEffect, Fragment } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import {
   ScanLine,
   RefreshCw,
@@ -21,6 +21,7 @@ import {
   Terminal,
   XCircle,
   X,
+  Key,
 } from "lucide-react";
 
 import { toast } from "@/hooks/use-toast";
@@ -68,12 +69,17 @@ import {
   useInstallCustomMutation,
   useCheckVersionsMutation,
   useComposerReadMutation,
+  useCreateCustomPluginMutation,
 } from "./hooks";
 
 import { AddPluginDialog } from "./components/AddPluginDialog";
 import { ConfirmPluginActionDialog } from "./components/ConfirmPluginActionDialog";
 import { EditConstraintDialog } from "./components/EditConstraintDialog";
 import { PluginUpdateScheduleCard } from "./components/PluginUpdateScheduleCard";
+import {
+  CustomPluginFormDialog,
+  EMPTY_CUSTOM_PLUGIN_FORM,
+} from "@/components/CustomPluginFormDialog";
 
 export function PluginsTab({
   environments,
@@ -138,6 +144,8 @@ export function PluginsTab({
   const [lastJobKind, setLastJobKind] = useState<"action" | "scan">("action");
   const [lastJobError, setLastJobError] = useState<string | null>(null);
   const [showAddDialog, setShowAddDialog] = useState(false);
+  const [registerGithubOpen, setRegisterGithubOpen] = useState(false);
+  const createCustomPluginMutation = useCreateCustomPluginMutation();
   const [actionDialogState, setActionDialogState] = useState<{
     open: boolean;
     action:
@@ -1697,39 +1705,71 @@ export function PluginsTab({
       )}
       {isBedrock &&
         !customCatalogError &&
-        !envCustomPluginsError &&
-        customCatalogRows.length > 0 && (
+        !envCustomPluginsError && (
           <div className="border rounded-lg overflow-hidden">
             <div className="flex flex-wrap items-center gap-2 px-4 py-2.5 border-b bg-muted/20">
               <div className="flex items-center gap-2">
                 <GitBranch className="h-4 w-4 text-muted-foreground" />
                 <span className="text-sm font-medium">GitHub Catalog</span>
-                <Badge variant="secondary" className="text-xs">
+                <Badge variant="secondary" className="text-xs tabular-nums">
                   {customCatalogRows.length}
                 </Badge>
               </div>
               <span className="text-xs text-muted-foreground">
-                registered custom plugins for this environment
+                Installs &amp; updates deploy the latest GitHub Release tag
               </span>
-              <Button
-                size="sm"
-                variant="ghost"
-                className="h-7 px-2 text-xs gap-1.5 ml-auto"
-                onClick={() => checkVersionsMutation.mutate()}
-                disabled={
-                  !selectedEnvId ||
-                  isManaging ||
-                  checkVersionsMutation.isPending
-                }
-              >
-                {checkVersionsMutation.isPending ? (
-                  <Loader2 className="h-3 w-3 animate-spin" />
-                ) : (
-                  <RefreshCw className="h-3 w-3" />
+              <div className="flex flex-wrap items-center gap-1.5 ml-auto">
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="h-7 px-2 text-xs gap-1"
+                  asChild
+                >
+                  <Link to="/settings?tab=integrations&subtab=github">
+                    <Key className="h-3 w-3" />
+                    GitHub Token
+                  </Link>
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="h-7 px-2 text-xs gap-1"
+                  onClick={() => setRegisterGithubOpen(true)}
+                >
+                  <Plus className="h-3 w-3" />
+                  Register GitHub Plugin
+                </Button>
+                {customCatalogRows.length > 0 && (
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    className="h-7 px-2 text-xs gap-1.5"
+                    onClick={() => checkVersionsMutation.mutate()}
+                    disabled={
+                      !selectedEnvId ||
+                      isManaging ||
+                      checkVersionsMutation.isPending
+                    }
+                  >
+                    {checkVersionsMutation.isPending ? (
+                      <Loader2 className="h-3 w-3 animate-spin" />
+                    ) : (
+                      <RefreshCw className="h-3 w-3" />
+                    )}
+                    Check versions
+                  </Button>
                 )}
-                Check versions
-              </Button>
+              </div>
             </div>
+            {customCatalogRows.length === 0 ? (
+              <div className="px-4 py-6 text-center text-xs text-muted-foreground space-y-2">
+                <p>
+                  No GitHub plugins registered yet. Register a repository (e.g.{" "}
+                  <code className="font-mono text-foreground">mis-booking</code>)
+                  to install and update its latest Release onto this environment.
+                </p>
+              </div>
+            ) : (
             <div className="overflow-x-auto">
               <table className="w-full text-sm">
                 <thead className="border-b bg-muted/30">
@@ -1920,6 +1960,7 @@ export function PluginsTab({
                 </tbody>
               </table>
             </div>
+            )}
           </div>
         )}
 
@@ -2229,6 +2270,18 @@ export function PluginsTab({
                   },
                 ]
           }
+        />
+      )}
+
+      {registerGithubOpen && (
+        <CustomPluginFormDialog
+          initial={EMPTY_CUSTOM_PLUGIN_FORM}
+          onClose={() => setRegisterGithubOpen(false)}
+          onSave={async (data) => {
+            await createCustomPluginMutation.mutateAsync(data);
+            setRegisterGithubOpen(false);
+          }}
+          isPending={createCustomPluginMutation.isPending}
         />
       )}
     </div>
