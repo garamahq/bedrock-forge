@@ -95,21 +95,45 @@ function commandsRun(): string[] {
   return executeMock.mock.calls.map((c) => String(c[0]));
 }
 
+function defaultExecResult(cmd: string) {
+  if (cmd.includes("ls /usr/local/lsws/lsphp*/bin/php")) {
+    return { code: 0, stdout: "/usr/local/lsws/lsphp83/bin/php\n", stderr: "" };
+  }
+  if (cmd.includes("[ -x ") || cmd.includes("[ -f ")) {
+    return { code: 0, stdout: "yes\n", stderr: "" };
+  }
+  return { code: 0, stdout: "{}", stderr: "" };
+}
+
 describe("PluginUpdateProcessor health check & rollback", () => {
   beforeEach(() => {
     executeMock.mockReset();
-    executeMock.mockResolvedValue({ code: 0, stdout: "{}", stderr: "" });
+    executeMock.mockImplementation((cmd: string) =>
+      Promise.resolve(defaultExecResult(cmd)),
+    );
   });
 
-  it("snapshots composer state and completes when the site stays healthy", async () => {
+  it("snapshots composer state using resolved lsphp binary and completes when the site stays healthy", async () => {
     const prisma = makePrisma();
     const { processor, notifications } = makeProcessor(prisma);
 
     await processor.process(job);
 
     const cmds = commandsRun();
-    expect(cmds.some((c) => c.includes("--action=snapshot"))).toBe(true);
-    expect(cmds.some((c) => c.includes("--action=update-all"))).toBe(true);
+    expect(
+      cmds.some(
+        (c) =>
+          c.includes("'/usr/local/lsws/lsphp83/bin/php'") &&
+          c.includes("--action=snapshot"),
+      ),
+    ).toBe(true);
+    expect(
+      cmds.some(
+        (c) =>
+          c.includes("'/usr/local/lsws/lsphp83/bin/php'") &&
+          c.includes("--action=update-all"),
+      ),
+    ).toBe(true);
     expect(cmds.some((c) => c.includes("--action=restore"))).toBe(false);
     expect(notifications.add).toHaveBeenCalledWith(
       expect.anything(),
@@ -155,7 +179,7 @@ describe("PluginUpdateProcessor health check & rollback", () => {
       Promise.resolve(
         cmd.includes("--action=update-all")
           ? { code: 2, stdout: "", stderr: "conflict" }
-          : { code: 0, stdout: "{}", stderr: "" },
+          : defaultExecResult(cmd),
       ),
     );
 
@@ -172,7 +196,7 @@ describe("PluginUpdateProcessor health check & rollback", () => {
       Promise.resolve(
         cmd.includes("--action=snapshot")
           ? { code: 1, stdout: "", stderr: "disk full" }
-          : { code: 0, stdout: "{}", stderr: "" },
+          : defaultExecResult(cmd),
       ),
     );
 

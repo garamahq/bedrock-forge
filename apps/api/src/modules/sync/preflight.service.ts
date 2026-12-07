@@ -54,6 +54,8 @@ interface RemoteProbeResult {
   gitDirtyCount: number | null;
   hasComposer?: boolean;
   hasComposerJson?: boolean;
+  unreachableRepos?: string[];
+  diskDrifts?: string[];
 }
 
 @Injectable()
@@ -332,6 +334,39 @@ export class PreflightService {
           summary: `Composer and composer.json verified on both ${sourceEnv?.type ?? "source"} and ${targetEnv.type}.`,
         });
       }
+
+      const unreachableHosts = Array.from(
+        new Set([
+          ...(targetProbe.unreachableRepos ?? []),
+          ...(sourceProbe?.unreachableRepos ?? []),
+        ]),
+      );
+      if (unreachableHosts.length > 0) {
+        checks.push({
+          id: "composer-repos",
+          title: "Composer repository reachability",
+          status: "warn",
+          summary: `Unreachable custom Composer repository host(s): ${unreachableHosts.join(", ")}.`,
+          detail:
+            "Standard packages (WP Core / WPackagist) will attempt temporary custom-repo bypass, while custom packages from offline repositories will fail until replaced or migrated.",
+        });
+      }
+
+      const driftDetails: string[] = [];
+      for (const drift of targetProbe.diskDrifts ?? []) {
+        driftDetails.push(`${targetEnv.type}: ${drift}`);
+      }
+      for (const drift of sourceProbe?.diskDrifts ?? []) {
+        driftDetails.push(`${sourceEnv?.type ?? "source"}: ${drift}`);
+      }
+      if (driftDetails.length > 0) {
+        checks.push({
+          id: "disk-drift",
+          title: "Lockfile vs disk alignment",
+          status: "warn",
+          summary: `Disk version differs from composer.lock (${driftDetails.join("; ")}).`,
+        });
+      }
     }
 
     // 7. Git working tree cleanliness on target (warns if uncommitted changes would be overwritten)
@@ -443,17 +478,57 @@ export class PreflightService {
       const executor = createRemoteExecutor(sshConfig);
       const cleanRoot = rootPath.replace(/\/+$/, "") || "/";
       const qRoot = shellQuote(cleanRoot);
+      const composerPreflightPhp = [
+        "<?php",
+        "$root = $argv[1] ?? ''; $wpVer = trim((string) ($argv[2] ?? ''));",
+        "$cdir = file_exists($root . '/composer.json') ? $root : (file_exists(dirname($root) . '/composer.json') ? dirname($root) : '');",
+        "if ($cdir === '') exit(0);",
+        "$json = @json_decode((string) @file_get_contents($cdir . '/composer.json'), true);",
+        "if (is_array($json) && !empty($json['repositories']) && is_array($json['repositories'])) {",
+        "  $std = ['repo.packagist.org', 'wpackagist.org', 'packagist.org', 'github.com', 'gitlab.com', 'bitbucket.org', 'codeload.github.com'];",
+        "  $bad = [];",
+        "  foreach ($json['repositories'] as $repo) {",
+        "    if (!is_array($repo) || empty($repo['url']) || !is_string($repo['url'])) continue;",
+        "    $host = parse_url($repo['url'], PHP_URL_HOST);",
+        "    if (!is_string($host) || $host === '' || in_array(strtolower($host), $std, true)) continue;",
+        "    if (filter_var($host, FILTER_VALIDATE_IP)) continue;",
+        "    if (@gethostbyname($host) === $host) $bad[] = $host;",
+        "  }",
+        "  if ($bad) echo 'UNREACHABLE_REPOS=' . implode(',', array_values(array_unique($bad))) . \"\\n\";",
+        "}",
+        "if ($wpVer !== '' && file_exists($cdir . '/composer.lock')) {",
+        "  $lock = @json_decode((string) @file_get_contents($cdir . '/composer.lock'), true);",
+        "  if (is_array($lock) && !empty($lock['packages']) && is_array($lock['packages'])) {",
+        "    foreach ($lock['packages'] as $pkg) {",
+        "      $name = $pkg['name'] ?? '';",
+        "      if ($name === 'roots/wordpress' || $name === 'johnpbloch/wordpress-core') {",
+        "        $lv = ltrim((string) ($pkg['version'] ?? ''), 'v');",
+        "        if ($lv !== '' && $lv !== $wpVer) echo 'DISK_DRIFT=' . $name . ':' . $wpVer . '!=' . $lv . \"\\n\";",
+        "        break;",
+        "      }",
+        "    }",
+        "  }",
+        "}",
+      ].join(" ");
+      const composerPreflightB64 = Buffer.from(
+        composerPreflightPhp,
+        "utf8",
+      ).toString("base64");
 
       const script = [
         `if [ -d ${qRoot} ]; then echo "DIR_EXISTS=1"; else echo "DIR_EXISTS=0"; fi`,
         `if [ -w ${qRoot} ]; then echo "DIR_WRITABLE=1"; else echo "DIR_WRITABLE=0"; fi`,
         `df -Pk ${qRoot} 2>/dev/null | awk 'NR==2 {print "FREE_KB=" $4}'`,
         `du -sk ${qRoot} 2>/dev/null | awk '{print "USED_KB=" $1}'`,
-        `php -r 'echo "PHP_VER=" . PHP_VERSION . "\\n";' 2>/dev/null || true`,
-        `for vf in ${qRoot}/web/wp/wp-includes/version.php ${qRoot}/wp/wp-includes/version.php ${qRoot}/wp-includes/version.php; do if [ -f "$vf" ]; then grep -E "^\\$wp_version\\s*=" "$vf" | head -n1 | sed -E "s/.*['\\"]([^'\\"]+)['\\"].*/WP_VER=\\1/"; break; fi; done`,
-        `if [ -d ${qRoot}/.git ]; then echo "GIT_DIRTY=$(git -C ${qRoot} status --porcelain 2>/dev/null | wc -l | tr -d ' ')"; fi`,
+        `SITE_PHP=$(command -v php 2>/dev/null || echo php)`,
+        `VHOST_DOM=$(echo ${qRoot} | sed -nE 's#.*/home/([^/]+)/public_html.*#\\1#p')`,
+        `if [ -n "$VHOST_DOM" ] && [ -f "/usr/local/lsws/conf/vhosts/$VHOST_DOM/vhost.conf" ]; then VPHP=$(grep -oE '/usr/local/lsws/lsphp[0-9]+/bin/(ls)?php' "/usr/local/lsws/conf/vhosts/$VHOST_DOM/vhost.conf" 2>/dev/null | head -1 | sed 's#/bin/lsphp$#/bin/php#'); [ -x "$VPHP" ] && SITE_PHP="$VPHP"; fi`,
+        `if [ "$SITE_PHP" = "/usr/bin/php" ] || [ "$SITE_PHP" = "php" ]; then LSPHP_FB=$(ls /usr/local/lsws/lsphp*/bin/php 2>/dev/null | grep -E 'lsphp(7|8[0-4])' | sort -Vr | head -1); [ -z "$LSPHP_FB" ] && LSPHP_FB=$(ls /usr/local/lsws/lsphp*/bin/php 2>/dev/null | sort -Vr | head -1); [ -x "$LSPHP_FB" ] && SITE_PHP="$LSPHP_FB"; fi`,
+        `"$SITE_PHP" -r 'echo "PHP_VER=" . PHP_VERSION . "\\n";' 2>/dev/null || true`,
+        `WP_VER_VAL=""; for vf in ${qRoot}/web/wp/wp-includes/version.php ${qRoot}/wp/wp-includes/version.php ${qRoot}/wp-includes/version.php; do if [ -f "$vf" ]; then WP_VER_VAL=$(grep -E "^\\$wp_version\\s*=" "$vf" | head -n1 | sed -E "s/.*['\\"]([^'\\"]+)['\\"].*/\\1/"); echo "WP_VER=$WP_VER_VAL"; break; fi; done`,
+        `if [ -d ${qRoot}/.git ]; then echo "GIT_DIRTY=$(git -c safe.directory='*' -C ${qRoot} status --porcelain 2>/dev/null | wc -l | tr -d ' ')"; fi`,
         `command -v composer >/dev/null 2>&1 && echo "HAS_COMPOSER=1" || echo "HAS_COMPOSER=0"`,
-        `if [ -f ${qRoot}/composer.json ] || [ -f ${qRoot}/../composer.json ]; then echo "HAS_COMPOSER_JSON=1"; else echo "HAS_COMPOSER_JSON=0"; fi`,
+        `if [ -f ${qRoot}/composer.json ] || [ -f ${qRoot}/../composer.json ]; then echo "HAS_COMPOSER_JSON=1"; echo ${shellQuote(composerPreflightB64)} | base64 -d | "$SITE_PHP" -- ${qRoot} "$WP_VER_VAL" 2>/dev/null || true; else echo "HAS_COMPOSER_JSON=0"; fi`,
       ].join("; ");
 
       const res = await executor.execute(script, { timeout: 15_000 });
@@ -464,6 +539,15 @@ export class PreflightService {
           kv.set(line.slice(0, idx).trim(), line.slice(idx + 1).trim());
         }
       }
+
+      const unreachableRaw = kv.get("UNREACHABLE_REPOS") ?? "";
+      const unreachableRepos = unreachableRaw
+        ? unreachableRaw.split(",").map((s) => s.trim()).filter(Boolean)
+        : [];
+      const diskDriftRaw = kv.get("DISK_DRIFT") ?? "";
+      const diskDrifts = diskDriftRaw
+        ? diskDriftRaw.split(",").map((s) => s.trim()).filter(Boolean)
+        : [];
 
       return {
         reachable: res.code === 0 || kv.has("DIR_EXISTS"),
@@ -477,6 +561,8 @@ export class PreflightService {
         gitDirtyCount: kv.has("GIT_DIRTY") ? Number(kv.get("GIT_DIRTY")) : null,
         hasComposer: kv.get("HAS_COMPOSER") === "1",
         hasComposerJson: kv.get("HAS_COMPOSER_JSON") === "1",
+        unreachableRepos,
+        diskDrifts,
       };
     } catch (err) {
       this.logger.warn(

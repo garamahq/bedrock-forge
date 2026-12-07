@@ -14,6 +14,7 @@ import {
   buildWpCliPrefix,
   WpCliBuilder,
   ComposerCommandBuilder,
+  resolveSitePhpBinary,
 } from "./processor-utils";
 import { RemoteExecutorService } from "@bedrock-forge/remote-executor";
 
@@ -487,5 +488,93 @@ describe("buildMysqlCliCommand & verifyRemoteMysqlAuth (#138)", () => {
     expect(result.error).toContain("Access denied");
     expect(executed.some((c) => c.startsWith("HOME=/nonexistent mysql "))).toBe(true);
     expect(executed.some((c) => c.includes("rm -f "))).toBe(true);
+  });
+});
+
+describe("resolveSitePhpBinary extension & lsphp fallback ordering", () => {
+  it("skips candidates missing curl or zip extensions and picks the first compliant PHP binary", async () => {
+    const mockExecutor = {
+      execute: jest.fn().mockImplementation((cmd: string) => {
+        if (cmd.includes("vhost.conf")) {
+          return Promise.resolve({
+            code: 0,
+            stdout: "/usr/local/lsws/lsphp83/bin/php\n",
+            stderr: "",
+          });
+        }
+        if (cmd.includes("[ -f '/usr/local/lsws/lsphp83/bin/php' ]")) {
+          return Promise.resolve({ code: 0, stdout: "yes\n", stderr: "" });
+        }
+        if (cmd.includes("ls /usr/local/lsws/lsphp*/bin/php")) {
+          return Promise.resolve({
+            code: 0,
+            stdout:
+              "/usr/local/lsws/lsphp85/bin/php\n/usr/local/lsws/lsphp84/bin/php\n/usr/local/lsws/lsphp83/bin/php\n",
+            stderr: "",
+          });
+        }
+        if (cmd.includes("command -v php")) {
+          return Promise.resolve({ code: 0, stdout: "/usr/bin/php\n", stderr: "" });
+        }
+        if (cmd.includes("[ -x ")) {
+          return Promise.resolve({ code: 0, stdout: "yes\n", stderr: "" });
+        }
+        // Simulate lsphp83 missing zip while lsphp84 passes curl+zip
+        if (cmd.includes("'/usr/local/lsws/lsphp83/bin/php' -r ")) {
+          return Promise.resolve({ code: 1, stdout: "", stderr: "" });
+        }
+        if (cmd.includes("'/usr/local/lsws/lsphp84/bin/php' -r ")) {
+          expect(cmd).toContain("curl");
+          expect(cmd).toContain("zip");
+          return Promise.resolve({ code: 0, stdout: "", stderr: "" });
+        }
+        return Promise.resolve({ code: 1, stdout: "", stderr: "" });
+      }),
+    } as any;
+
+    const bin = await resolveSitePhpBinary(
+      mockExecutor,
+      "/home/ct.staging.ly/public_html",
+      ["json", "curl", "zip"],
+    );
+    expect(bin).toBe("/usr/local/lsws/lsphp84/bin/php");
+  });
+
+  it("prefers stable lsphp84/lsphp83 over bleeding-edge lsphp85 when vhost.conf has no match", async () => {
+    const probedOrder: string[] = [];
+    const mockExecutor = {
+      execute: jest.fn().mockImplementation((cmd: string) => {
+        if (cmd.includes("vhost.conf")) {
+          return Promise.resolve({ code: 1, stdout: "", stderr: "" });
+        }
+        if (cmd.includes("ls /usr/local/lsws/lsphp*/bin/php")) {
+          return Promise.resolve({
+            code: 0,
+            stdout:
+              "/usr/local/lsws/lsphp85/bin/php\n/usr/local/lsws/lsphp84/bin/php\n/usr/local/lsws/lsphp83/bin/php\n",
+            stderr: "",
+          });
+        }
+        if (cmd.includes("command -v php")) {
+          return Promise.resolve({ code: 1, stdout: "", stderr: "" });
+        }
+        if (cmd.includes("[ -x ")) {
+          return Promise.resolve({ code: 0, stdout: "no\n", stderr: "" });
+        }
+        if (cmd.includes(" -r ")) {
+          probedOrder.push(cmd);
+          return Promise.resolve({ code: 0, stdout: "", stderr: "" });
+        }
+        return Promise.resolve({ code: 0, stdout: "", stderr: "" });
+      }),
+    } as any;
+
+    const bin = await resolveSitePhpBinary(mockExecutor, "/var/www/custom", [
+      "json",
+      "curl",
+      "zip",
+    ]);
+    expect(bin).toBe("/usr/local/lsws/lsphp84/bin/php");
+    expect(probedOrder[0]).toContain("lsphp84");
   });
 });

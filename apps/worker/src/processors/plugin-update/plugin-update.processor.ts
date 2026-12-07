@@ -13,7 +13,11 @@ import {
   removeBullScheduler,
 } from "@bedrock-forge/shared";
 import { ConfigService } from "@nestjs/config";
-import { shellQuote, pushRemoteScript } from "../../utils/processor-utils";
+import {
+  shellQuote,
+  pushRemoteScript,
+  resolveSitePhpBinary,
+} from "../../utils/processor-utils";
 import { runPreflightSafetyBackup } from "../../utils/preflight-backup";
 import { acquireEnvLock, type EnvLockHandle } from "../../utils/env-lock";
 import {
@@ -235,10 +239,16 @@ export class PluginUpdateProcessor extends WorkerHost {
 
       await job.updateProgress(20);
 
+      const phpBin = await resolveSitePhpBinary(executor, env.root_path, [
+        "json",
+        "curl",
+        "zip",
+      ]);
+
       const snapshotDir = `/tmp/bf_composer_snapshot_${String(job.id).replace(/[^A-Za-z0-9_-]/g, "_")}`;
       const runManager = (args: string, timeoutMs: number) =>
         executor.execute(
-          `php ${shellQuote(remoteScript)} ${args} --docroot=${shellQuote(env.root_path)}`,
+          `${shellQuote(phpBin)} ${shellQuote(remoteScript)} ${args} --docroot=${shellQuote(env.root_path)}`,
           { timeout: timeoutMs },
         );
 
@@ -294,7 +304,7 @@ export class PluginUpdateProcessor extends WorkerHost {
       });
 
       const composerCmd =
-        `php ${shellQuote(remoteScript)} --action=update-all` +
+        `${shellQuote(phpBin)} ${shellQuote(remoteScript)} --action=update-all` +
         ` --docroot=${shellQuote(env.root_path)}`;
       const composerStart = Date.now();
       const result = await executor.execute(

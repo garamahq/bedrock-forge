@@ -273,4 +273,56 @@ describe("PreflightService", () => {
     expect(report.checks.find((c) => c.id === "backup")?.status).toBe("pass");
     expect(report.checks.find((c) => c.id === "composer")?.status).toBe("pass");
   });
+
+  it("surfaces warnings on sync:updates preflight for unreachable Composer repositories and disk drifts", async () => {
+    const { svc, repo } = setup();
+    repo.findEnvironmentById
+      .mockResolvedValueOnce(makeEnv(2, "staging", 22, null))
+      .mockResolvedValueOnce(makeEnv(1, "development", 11));
+
+    svc.probes.set(11, {
+      reachable: true,
+      dirExists: true,
+      dirWritable: true,
+      freeBytes: 20 * 1024 * 1024 * 1024,
+      usedBytes: 200 * 1024 * 1024,
+      phpVersion: "8.2.0",
+      wpVersion: "6.9",
+      gitDirtyCount: 0,
+      hasComposer: true,
+      hasComposerJson: true,
+      unreachableRepos: ["packeton.lamah.ly"],
+      diskDrifts: [],
+    } as never);
+    svc.probes.set(22, {
+      reachable: true,
+      dirExists: true,
+      dirWritable: true,
+      freeBytes: 20 * 1024 * 1024 * 1024,
+      usedBytes: 200 * 1024 * 1024,
+      phpVersion: "8.2.0",
+      wpVersion: "6.7.1",
+      gitDirtyCount: 0,
+      hasComposer: true,
+      hasComposerJson: true,
+      unreachableRepos: ["packeton.lamah.ly"],
+      diskDrifts: ["roots/wordpress:6.7.1!=6.9"],
+    } as never);
+
+    const report = await svc.runPreflight({
+      operation: "sync:updates" as never,
+      sourceEnvironmentId: 1,
+      targetEnvironmentId: 2,
+      updatesMode: "selective",
+      includeCore: false,
+    } as never);
+
+    expect(report.overall).toBe("warn");
+    const repoCheck = report.checks.find((c) => c.id === "composer-repos");
+    expect(repoCheck?.status).toBe("warn");
+    expect(repoCheck?.summary).toContain("packeton.lamah.ly");
+    const driftCheck = report.checks.find((c) => c.id === "disk-drift");
+    expect(driftCheck?.status).toBe("warn");
+    expect(driftCheck?.summary).toContain("roots/wordpress:6.7.1!=6.9");
+  });
 });

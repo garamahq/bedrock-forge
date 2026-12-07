@@ -2,11 +2,17 @@ import {
   Injectable,
   NotFoundException,
   BadRequestException,
+  ConflictException,
 } from "@nestjs/common";
 import { InjectQueue } from "@nestjs/bullmq";
 import { Queue } from "bullmq";
 import { createRemoteExecutor } from "@bedrock-forge/remote-executor";
-import { QUEUES, JOB_TYPES } from "@bedrock-forge/shared";
+import {
+  QUEUES,
+  JOB_TYPES,
+  WpCliBuilder,
+  resolveBestEffortPhpBinary,
+} from "@bedrock-forge/shared";
 import { WpActionsRepository } from "./wp-actions.repository";
 import { ServersService } from "../servers/servers.service";
 import { JobOrchestratorService } from "../job-executions/job-orchestrator.service";
@@ -98,6 +104,11 @@ export class WpActionsService {
 
   async enqueueCoreUpdate(envId: number, dto?: WpCoreUpdateDto) {
     const env = await this.requireEnv(envId);
+    if (await this.repo.hasActiveCoreUpdateJob(env.id)) {
+      throw new ConflictException(
+        "A WordPress Core update job is already queued or running for this environment.",
+      );
+    }
     const result = await this.jobOrchestrator.enqueue({
       queue: this.wpActionsQueue,
       queueName: QUEUES.WP_ACTIONS,
@@ -148,8 +159,13 @@ export class WpActionsService {
       content: readFileSync(join(scriptsPath, "wp-debug.php")),
     });
     try {
+      const docroot = env.root_path ?? "";
+      const phpBin = await resolveBestEffortPhpBinary(executor, docroot, [
+        "json",
+      ]);
+      const phpCmd = phpBin === "php" ? "php" : shellQuote(phpBin);
       const result = await executor.execute(
-        `php ${remoteScript} --docroot=${shellQuote(env.root_path ?? "")} --action=status`,
+        `${phpCmd} ${remoteScript} --docroot=${shellQuote(docroot)} --action=status`,
         { timeout: 10_000 },
       );
       const parsed = safeJsonParse(result.stdout);
@@ -172,8 +188,13 @@ export class WpActionsService {
     try {
       const type = query.type ?? "debug";
       const lines = query.lines ?? 100;
+      const docroot = env.root_path ?? "";
+      const phpBin = await resolveBestEffortPhpBinary(executor, docroot, [
+        "json",
+      ]);
+      const phpCmd = phpBin === "php" ? "php" : shellQuote(phpBin);
       const result = await executor.execute(
-        `php ${remoteScript} --docroot=${shellQuote(env.root_path ?? "")} --type=${shellQuote(type)} --lines=${lines}`,
+        `${phpCmd} ${remoteScript} --docroot=${shellQuote(docroot)} --type=${shellQuote(type)} --lines=${lines}`,
         { timeout: 15_000 },
       );
       return (
@@ -195,8 +216,13 @@ export class WpActionsService {
       content: readFileSync(join(scriptsPath, "wp-cron.php")),
     });
     try {
+      const docroot = env.root_path ?? "";
+      const phpBin = await resolveBestEffortPhpBinary(executor, docroot, [
+        "json",
+      ]);
+      const phpCmd = phpBin === "php" ? "php" : shellQuote(phpBin);
       const result = await executor.execute(
-        `php ${remoteScript} --docroot=${shellQuote(env.root_path ?? "")}`,
+        `${phpCmd} ${remoteScript} --docroot=${shellQuote(docroot)}`,
         { timeout: 20_000 },
       );
       return (
@@ -215,7 +241,8 @@ export class WpActionsService {
       executor,
       env.root_path ?? "",
     );
-    const cmd = `wp maintenance-mode status --skip-plugins --path=${shellQuote(wpPath)} --allow-root`;
+    const wpCli = await WpCliBuilder.create(executor, wpPath);
+    const cmd = wpCli.buildCommand("maintenance-mode status --skip-plugins");
     const result = await executor.execute(cmd, { timeout: 20_000 });
     const output = `${result.stdout}\n${result.stderr}`.trim();
     if (result.code === 0) {
@@ -258,8 +285,9 @@ export class WpActionsService {
       );
     }
 
+    const wpCli = await WpCliBuilder.create(executor, wpPath);
     const start = Date.now();
-    const cmd = `wp ${cleanCmd} --path=${shellQuote(wpPath)} --allow-root`;
+    const cmd = wpCli.buildCommand(cleanCmd);
     const result = await executor.execute(cmd, { timeout: 35_000 });
     const durationMs = Date.now() - start;
 
@@ -280,7 +308,6 @@ export class WpActionsService {
     );
 
     const parts = [
-      "wp",
       "search-replace",
       shellQuote(dto.search),
       shellQuote(dto.replace),
@@ -303,11 +330,10 @@ export class WpActionsService {
     // `dto.skip_transients` remains accepted on the DTO for backwards compatibility.
 
     parts.push("--report");
-    parts.push(`--path=${shellQuote(wpPath)}`);
-    parts.push("--allow-root");
 
+    const wpCli = await WpCliBuilder.create(executor, wpPath);
     const start = Date.now();
-    const cmd = parts.join(" ");
+    const cmd = wpCli.buildCommand(parts.join(" "));
     const result = await executor.execute(cmd, { timeout: 60_000 });
     const durationMs = Date.now() - start;
 
@@ -334,8 +360,9 @@ export class WpActionsService {
     const filename = `db-snapshot-${timestamp}.sql`;
     const targetPath = `${snapshotDir}/${filename}`;
 
+    const wpCli = await WpCliBuilder.create(executor, wpPath);
     const start = Date.now();
-    const cmd = `mkdir -p ${shellQuote(snapshotDir)} && wp db export ${shellQuote(targetPath)} --path=${shellQuote(wpPath)} --allow-root`;
+    const cmd = `mkdir -p ${shellQuote(snapshotDir)} && ${wpCli.buildCommand(`db export ${shellQuote(targetPath)}`)}`;
     const result = await executor.execute(cmd, { timeout: 60_000 });
     const durationMs = Date.now() - start;
 
