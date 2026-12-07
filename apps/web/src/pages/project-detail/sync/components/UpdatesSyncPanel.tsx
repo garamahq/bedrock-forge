@@ -373,6 +373,41 @@ export function UpdatesSyncPanel({
           />
         )}
 
+        {comparison?.unreachableRepositories &&
+          comparison.unreachableRepositories.length > 0 && (
+            <div className="flex items-start gap-2.5 rounded-xl border border-destructive/35 bg-destructive/10 p-3 text-xs text-foreground">
+              <AlertTriangle className="h-4 w-4 text-destructive shrink-0 mt-0.5" />
+              <div>
+                <span className="font-medium">
+                  Unreachable custom Composer repository host(s):{" "}
+                  <code className="font-mono">
+                    {comparison.unreachableRepositories.join(", ")}
+                  </code>
+                </span>
+                <p className="text-muted-foreground mt-0.5">
+                  Standard packages (WP Core / WPackagist) will attempt
+                  temporary custom-repo bypass during sync, while custom
+                  packages from these hosts require replacing or removing the
+                  offline repository.
+                </p>
+              </div>
+            </div>
+          )}
+
+        {comparison?.diskDrifts && comparison.diskDrifts.length > 0 && (
+          <div className="flex items-start gap-2.5 rounded-xl border border-warning/35 bg-warning/10 p-3 text-xs text-foreground">
+            <AlertTriangle className="h-4 w-4 text-warning shrink-0 mt-0.5" />
+            <div>
+              <span className="font-medium">
+                Disk vs Composer lockfile drift detected:{" "}
+                <code className="font-mono">
+                  {comparison.diskDrifts.join(" · ")}
+                </code>
+              </span>
+            </div>
+          </div>
+        )}
+
         {comparison?.warnings && comparison.warnings.length > 0 && (
           <div className="space-y-2">
             {comparison.warnings.map((w, idx) => (

@@ -97,4 +97,25 @@ describe("parseErrorExplanation", () => {
     );
     expect(screen.getByText(/JSON Error: Syntax error/)).toBeInTheDocument();
   });
+
+  it("explains wrapped Composer DNS / curl error 6 and identifies the unreachable host", () => {
+    const wrappedErr = new Error(
+      "Composer failed: curl error 6 while downloading https://packeton.lamah.ly/packages.json: Cou\nld not resolve host: packeton.lamah.ly",
+    );
+
+    const parsed = parseErrorExplanation(wrappedErr);
+    expect(parsed.why).toContain("packeton.lamah.ly");
+    expect(parsed.why).toMatch(/DNS|unreachable|offline/i);
+    expect(parsed.suggestion).toMatch(/composer\.json|GitHub|Satis/i);
+  });
+
+  it("explains missing PHP curl or zip extensions for Composer CLI", () => {
+    const extErr = new Error(
+      "Composer update failed: You do not have the PHP curl extension enabled",
+    );
+
+    const parsed = parseErrorExplanation(extErr);
+    expect(parsed.why).toMatch(/curl or zip extension/i);
+    expect(parsed.suggestion).toMatch(/lsphp|php-curl/i);
+  });
 });

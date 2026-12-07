@@ -253,6 +253,23 @@ describe("SSH Execution & Pooling Integration", () => {
       expect(mockClients[1].destroy).toHaveBeenCalled();
     });
 
+    it("immediately evicts and retries when a pooled socket closes before exec channel opens", async () => {
+      const client1 = await pool.getConnection(executorPoolKey, config);
+      const deadClient = mockClients[0];
+      deadClient.exec = jest.fn().mockImplementation(() => {
+        process.nextTick(() => {
+          deadClient.emit("close");
+        });
+      });
+      pool.releaseConnection(executorPoolKey, client1);
+
+      const res = await executor.execute("echo after-close", { timeout: 5000 });
+
+      expect(res.stdout).toBe("success");
+      expect(deadClient.destroy).toHaveBeenCalled();
+      expect(mockClients).toHaveLength(2);
+    });
+
     it("triggers SFTP stall timeout if no data is transferred", async () => {
       const mockSftp = {
         createReadStream: jest.fn().mockImplementation(() => {

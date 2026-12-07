@@ -122,9 +122,25 @@ export function parseErrorExplanation(
   let actionHref: string | undefined = undefined;
 
   const lowerMsg = rawMessage.toLowerCase();
+  const unwrappedMsg = rawMessage.replace(/\r?\n\s*/g, "");
+  const unwrappedLower = unwrappedMsg.toLowerCase();
   const rolledBack =
     lowerMsg.includes("automatically rolled back") ||
     lowerMsg.includes("rolled back target");
+
+  const hostFromDetails =
+    details &&
+    typeof details === "object" &&
+    !Array.isArray(details) &&
+    typeof details.host === "string"
+      ? details.host
+      : undefined;
+  const hostFromMsg =
+    unwrappedMsg.match(
+      /(?:could not resolve host|host\s+|repository\s+host)[:\s]+([a-z0-9.-]+\.[a-z]{2,})/i,
+    )?.[1] ??
+    unwrappedMsg.match(/https?:\/\/([a-z0-9.-]+\.[a-z]{2,})/i)?.[1];
+  const unreachableHost = hostFromDetails ?? hostFromMsg;
 
   const envName =
     details &&
@@ -158,6 +174,26 @@ export function parseErrorExplanation(
       "The post-update health check detected a site error (HTTP 500 or fatal PHP autoloader failure), so Forge automatically restored the target environment to its pre-update Composer snapshot.";
     suggestion =
       "Inspect the Execution Log below to see the exact post-update error, verify the fix on your staging environment, and retry.";
+  } else if (
+    code === "COMPOSER_REPO_UNREACHABLE" ||
+    /curl error (?:6|7|28)|could not resolve host|unreachable.*composer.*repo|http\/2\s+522/i.test(
+      unwrappedLower,
+    )
+  ) {
+    why = unreachableHost
+      ? `Composer could not reach custom repository host "${unreachableHost}" (DNS resolution failed, offline, or timed out).`
+      : "Composer could not reach a custom package repository host (DNS resolution failed, offline, or timed out).";
+    suggestion =
+      "Remove or replace the decommissioned repository in composer.json (for example switching private packages to GitHub VCS repositories or Satis), then re-run Compare.";
+  } else if (
+    /do not have the php curl extension|missing.*(?:curl|zip).*extension|ext-(?:curl|zip)\s+is\s+missing|requires ext-(?:curl|zip)/i.test(
+      unwrappedLower,
+    )
+  ) {
+    why =
+      "The remote PHP CLI binary used to run Composer is missing the required curl or zip extension.";
+    suggestion =
+      "Verify that the environment has a LiteSpeed PHP CLI binary (/usr/local/lsws/lsphpXX/bin/php) with php-curl and php-zip enabled.";
   } else if (
     lowerMsg.includes("could not authenticate") ||
     lowerMsg.includes("authentication required") ||
