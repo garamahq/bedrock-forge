@@ -194,6 +194,14 @@ export function useDeletePagespeed() {
   });
 }
 
+export function useGithubReadiness() {
+  return useQuery({
+    queryKey: ["github-readiness"],
+    queryFn: integrationsApi.getGithubReadiness,
+    staleTime: 30_000,
+  });
+}
+
 export function useGithubStatus() {
   return useQuery({
     queryKey: ["github-status"],
@@ -207,6 +215,7 @@ export function useSaveGithub() {
     mutationFn: integrationsApi.saveGithub,
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["github-status"] });
+      queryClient.invalidateQueries({ queryKey: ["github-readiness"] });
       toast({ title: "GitHub access token saved" });
     },
     onError: (err) =>
@@ -228,6 +237,7 @@ export function useDeleteGithub() {
     mutationFn: integrationsApi.deleteGithub,
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["github-status"] });
+      queryClient.invalidateQueries({ queryKey: ["github-readiness"] });
       toast({ title: "GitHub access token removed" });
     },
     onError: (err) =>

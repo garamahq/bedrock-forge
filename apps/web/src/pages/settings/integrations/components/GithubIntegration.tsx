@@ -20,6 +20,7 @@ import { StatusBadge } from "@/components/ui/status-badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { AlertDialog } from "@/components/ui/alert-dialog";
 import {
   useGithubStatus,
   useSaveGithub,
@@ -34,6 +35,7 @@ export function GithubIntegration() {
   const deleteMutation = useDeleteGithub();
 
   const [token, setToken] = useState("");
+  const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
   const [testResult, setTestResult] = useState<{
     success: boolean;
     message: string;
@@ -44,6 +46,12 @@ export function GithubIntegration() {
     await saveMutation.mutateAsync(token.trim());
     setToken("");
     setTestResult(null);
+    try {
+      const res = await testMutation.mutateAsync();
+      setTestResult({ success: res.success, message: res.message });
+    } catch {
+      // Handled by useTestGithub onError toast
+    }
   }
 
   async function handleTest() {
@@ -53,10 +61,9 @@ export function GithubIntegration() {
   }
 
   async function handleDelete() {
-    if (confirm("Are you sure you want to remove the stored GitHub token?")) {
-      await deleteMutation.mutateAsync();
-      setTestResult(null);
-    }
+    await deleteMutation.mutateAsync();
+    setTestResult(null);
+    setConfirmDeleteOpen(false);
   }
 
   return (
@@ -128,7 +135,7 @@ export function GithubIntegration() {
                   variant="outline"
                   size="sm"
                   className="text-destructive hover:text-destructive hover:bg-destructive/10 border-destructive/20 gap-1.5"
-                  onClick={handleDelete}
+                  onClick={() => setConfirmDeleteOpen(true)}
                   disabled={deleteMutation.isPending}
                 >
                   {deleteMutation.isPending ? (
@@ -205,6 +212,17 @@ export function GithubIntegration() {
           </div>
         </div>
       </CardContent>
+
+      <AlertDialog
+        open={confirmDeleteOpen}
+        onOpenChange={setConfirmDeleteOpen}
+        title="Remove GitHub Token?"
+        description="Private GitHub repositories will no longer be accessible for custom plugin installs or release checks until a new token is configured."
+        confirmLabel="Remove Token"
+        confirmVariant="destructive"
+        onConfirm={() => void handleDelete()}
+        isPending={deleteMutation.isPending}
+      />
     </Card>
   );
 }

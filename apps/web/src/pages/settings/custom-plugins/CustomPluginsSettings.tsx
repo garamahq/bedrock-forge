@@ -1,8 +1,11 @@
 import { useState } from "react";
-import { Github, Plus, RefreshCw, Loader2, Package } from "lucide-react";
+import { Link } from "react-router-dom";
+import { Github, Plus, RefreshCw, Loader2, Package, Key } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { StatusBadge } from "@/components/ui/status-badge";
 import { AlertDialog } from "@/components/ui/alert-dialog";
 import { EmptyState, ErrorState } from "@/components/crud/StateViews";
+import { useGithubReadiness } from "@/pages/settings/integrations/hooks";
 import {
   useCustomPlugins,
   useScanAllPlugins,
@@ -29,6 +32,7 @@ export function CustomPluginsSettings() {
     isError,
     refetch,
   } = useCustomPlugins();
+  const { data: githubReadiness } = useGithubReadiness();
   const scanAllMutation = useScanAllPlugins();
   const createMutation = useCreatePlugin();
   const updateMutation = useUpdatePlugin();
@@ -47,7 +51,22 @@ export function CustomPluginsSettings() {
             environments.
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <Button size="sm" variant="outline" asChild className="gap-1.5">
+            <Link to="/settings/integrations?subtab=github">
+              <Key className="h-3.5 w-3.5" />
+              <span>GitHub Token</span>
+              {githubReadiness && (
+                <StatusBadge
+                  status={githubReadiness.configured ? "ready" : "warning"}
+                  label={
+                    githubReadiness.configured ? "Configured" : "Not set"
+                  }
+                  className="text-[10px]"
+                />
+              )}
+            </Link>
+          </Button>
           <Button
             size="sm"
             variant="outline"

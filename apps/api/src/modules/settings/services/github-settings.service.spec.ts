@@ -90,4 +90,18 @@ describe("GithubSettingsService", () => {
       data: { login: "lamah-dev", name: "Lamah" },
     });
   });
+
+  it("returns boolean readiness without exposing tokenPreview", async () => {
+    repo.findByKey.mockResolvedValue({
+      key: "GITHUB_API_TOKEN",
+      value: "enc:ghp_secret",
+    });
+
+    const configuredRes = await (service as any).getGithubReadiness();
+    expect(configuredRes).toEqual({ configured: true });
+
+    repo.findByKey.mockResolvedValue(null);
+    const unconfiguredRes = await (service as any).getGithubReadiness();
+    expect(unconfiguredRes).toEqual({ configured: false });
+  });
 });

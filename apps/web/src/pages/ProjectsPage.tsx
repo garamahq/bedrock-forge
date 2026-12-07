@@ -101,6 +101,7 @@ interface Project {
   support_package: { id: number; name: string } | null;
   _count: { environments: number };
   environments: ProjectEnvironment[];
+  github_repo?: string | null;
 }
 
 const projectSchema = z.object({
@@ -113,6 +114,7 @@ const projectSchema = z.object({
     .positive("Client is required"),
   hosting_package_id: z.coerce.number().optional(),
   support_package_id: z.coerce.number().optional(),
+  github_repo: z.string().max(255).optional(),
 });
 type ProjectForm = z.infer<typeof projectSchema>;
 
@@ -238,6 +240,7 @@ export function ProjectFormDialog({
       client_id: initial?.client.id ?? undefined,
       hosting_package_id: initial?.hosting_package?.id ?? undefined,
       support_package_id: initial?.support_package?.id ?? undefined,
+      github_repo: initial?.github_repo ?? "",
     },
   });
 
@@ -248,6 +251,7 @@ export function ProjectFormDialog({
         client_id: data.client_id,
         hosting_package_id: data.hosting_package_id || undefined,
         support_package_id: data.support_package_id || undefined,
+        github_repo: data.github_repo?.trim() || undefined,
       };
       if (initial) {
         await api.put(`/projects/${initial.id}`, {
@@ -384,6 +388,21 @@ export function ProjectFormDialog({
               </Select>
             </div>
           )}
+
+          <div className="space-y-1">
+            <Label htmlFor="p-github-repo">
+              GitHub Repository{" "}
+              <span className="text-muted-foreground font-normal">
+                (optional)
+              </span>
+            </Label>
+            <Input
+              id="p-github-repo"
+              {...register("github_repo")}
+              placeholder="owner/repo or https://github.com/owner/repo"
+              className="font-mono text-xs"
+            />
+          </div>
 
           <DialogFooter>
             {errors.root && (
@@ -1470,6 +1489,21 @@ export function ProjectsPage() {
               this browser.
             </p>
           </div>
+          <div className="space-y-1">
+            <Label htmlFor="p-github-repo">
+              GitHub Repository{" "}
+              <span className="text-muted-foreground font-normal">
+                (optional)
+              </span>
+            </Label>
+            <Input
+              id="p-github-repo"
+              {...register("github_repo")}
+              placeholder="owner/repo or https://github.com/owner/repo"
+              className="font-mono text-xs"
+            />
+          </div>
+
           <DialogFooter>
             <Button
               type="button"

@@ -179,6 +179,12 @@ export class SettingsController {
 
   // ── GitHub Personal Access Token ────────────────────────────────────────
 
+  @Get("github/status")
+  @Roles(ROLES.MANAGER)
+  async getGithubReadiness(): Promise<{ configured: boolean }> {
+    return this.github.getGithubReadiness();
+  }
+
   @Get("github") async getGithub(): Promise<GithubConfigResponse> {
     return this.github.getGithubConfig();
   }

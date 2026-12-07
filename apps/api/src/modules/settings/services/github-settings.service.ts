@@ -48,6 +48,14 @@ export class GithubSettingsService {
     };
   }
 
+  async getGithubReadiness(): Promise<{ configured: boolean }> {
+    const setting = await this.repo.findByKey(GITHUB_TOKEN_KEY);
+    const envToken = this.config.get<string>(GITHUB_TOKEN_KEY);
+    return {
+      configured: Boolean(setting?.value || envToken),
+    };
+  }
+
   async setGithubToken(token: string): Promise<void> {
     const encrypted = this.enc.encrypt(token.trim());
     await this.repo.upsert(GITHUB_TOKEN_KEY, encrypted);

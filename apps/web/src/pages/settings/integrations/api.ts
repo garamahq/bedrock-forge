@@ -60,6 +60,9 @@ export const integrationsApi = {
 
   deletePagespeed: () => api.delete("/settings/pagespeed"),
 
+  getGithubReadiness: () =>
+    api.get<{ configured: boolean }>("/settings/github/status"),
+
   getGithubStatus: () => api.get<GithubStatus>("/settings/github"),
 
   saveGithub: (token: string) => api.put("/settings/github", { token }),
