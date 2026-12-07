@@ -2,6 +2,8 @@ import {
   checkSiteHealth,
   findFatalMarker,
   normaliseSiteUrl,
+  probeRemoteHealthOverSsh,
+  shouldRollbackOnHealthDegradation,
 } from "./site-health";
 
 function fakeFetch(status: number, body = ""): typeof fetch {
@@ -58,6 +60,7 @@ describe("site-health", () => {
       fetchImpl: fakeFetch(500),
     });
     expect(res.healthy).toBe(false);
+    expect(res.failureKind).toBe("http_5xx");
     expect(res.reason).toBe("HTTP 500");
   });
 
@@ -69,16 +72,18 @@ describe("site-health", () => {
       ),
     });
     expect(res.healthy).toBe(false);
+    expect(res.failureKind).toBe("fatal_marker");
     expect(res.reason).toContain("Fatal error marker");
   });
 
-  it("reports network failures as unhealthy", async () => {
+  it("reports network failures as unhealthy with network failureKind", async () => {
     const fetchImpl = jest
       .fn()
       .mockRejectedValue(new Error("ECONNREFUSED")) as unknown as typeof fetch;
     const res = await checkSiteHealth("https://example.com", { fetchImpl });
     expect(res.healthy).toBe(false);
     expect(res.status).toBeNull();
+    expect(res.failureKind).toBe("network");
     expect(res.reason).toContain("ECONNREFUSED");
   });
 
@@ -86,6 +91,97 @@ describe("site-health", () => {
     const fetchImpl = jest.fn() as unknown as typeof fetch;
     const res = await checkSiteHealth("", { fetchImpl });
     expect(res.healthy).toBe(false);
+    expect(res.failureKind).toBe("invalid_url");
     expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
+  describe("probeRemoteHealthOverSsh", () => {
+    it("detects local loopback HTTP 200 as healthy when external network fails", async () => {
+      const exec = {
+        execute: jest.fn().mockResolvedValue({
+          code: 0,
+          stdout: "AUTOLOAD_OK\nHTTP_STATUS=200\n<html>Ok</html>",
+          stderr: "",
+        }),
+      };
+
+      const res = await probeRemoteHealthOverSsh(
+        exec,
+        "/var/www/site",
+        "https://staging.example.com",
+      );
+
+      expect(res.healthy).toBe(true);
+      expect(res.source).toBe("ssh_loopback");
+      expect(res.status).toBe(200);
+    });
+
+    it("detects local loopback 500 or PHP fatal bootstrap failure", async () => {
+      const exec = {
+        execute: jest.fn().mockResolvedValue({
+          code: 0,
+          stdout: "AUTOLOAD_FATAL:Class Not Found\nHTTP_STATUS=500\n",
+          stderr: "",
+        }),
+      };
+
+      const res = await probeRemoteHealthOverSsh(
+        exec,
+        "/var/www/site",
+        "https://staging.example.com",
+      );
+
+      expect(res.healthy).toBe(false);
+      expect(res.failureKind).toBe("bootstrap_fatal");
+    });
+
+    it("skips curl --resolve for unsafe hostnames and falls back safely", async () => {
+      const exec = {
+        execute: jest.fn().mockResolvedValue({
+          code: 0,
+          stdout: "AUTOLOAD_OK\n",
+          stderr: "",
+        }),
+      };
+
+      const res = await probeRemoteHealthOverSsh(
+        exec,
+        "/var/www/site",
+        "https://bad;rm-rf.example.com",
+      );
+
+      expect(res.healthy).toBe(true);
+      expect(res.source).toBe("wp_bootstrap");
+      expect(exec.execute).toHaveBeenCalledWith(
+        expect.not.stringContaining("--resolve"),
+        expect.any(Object),
+      );
+    });
+  });
+
+  describe("shouldRollbackOnHealthDegradation", () => {
+    it("rolls back when healthy baseline degrades to unhealthy post-update", () => {
+      const decision = shouldRollbackOnHealthDegradation(
+        { healthy: true, url: "https://a", status: 200, durationMs: 10, source: "ssh_loopback" },
+        { healthy: false, url: "https://a", status: 500, durationMs: 12, failureKind: "http_5xx", source: "ssh_loopback", reason: "HTTP 500" },
+      );
+      expect(decision.rollback).toBe(true);
+    });
+
+    it("rolls back when pre-broken site suffers a new bootstrap_fatal error", () => {
+      const decision = shouldRollbackOnHealthDegradation(
+        { healthy: false, url: "https://a", status: 500, durationMs: 10, failureKind: "http_5xx", source: "external" },
+        { healthy: false, url: "https://a", status: 500, durationMs: 12, failureKind: "bootstrap_fatal", source: "wp_bootstrap", reason: "Fatal" },
+      );
+      expect(decision.rollback).toBe(true);
+    });
+
+    it("does not roll back on unchanged pre-existing http_5xx", () => {
+      const decision = shouldRollbackOnHealthDegradation(
+        { healthy: false, url: "https://a", status: 500, durationMs: 10, failureKind: "http_5xx", source: "external" },
+        { healthy: false, url: "https://a", status: 500, durationMs: 12, failureKind: "http_5xx", source: "external" },
+      );
+      expect(decision.rollback).toBe(false);
+    });
   });
 });

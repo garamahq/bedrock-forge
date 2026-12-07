@@ -1,11 +1,12 @@
 import { Processor, WorkerHost, InjectQueue } from "@nestjs/bullmq";
-import { Logger } from "@nestjs/common";
-import { DelayedError, Job, Queue } from "bullmq";
+import { Logger, Optional } from "@nestjs/common";
+import { DelayedError, Job, Queue, UnrecoverableError } from "bullmq";
 import { mkdir, rm, mkdtemp, stat } from "fs/promises";
 import { acquireEnvLock, type EnvLockHandle } from "../../utils/env-lock";
 import { createReadStream } from "fs";
 import { join } from "path";
 import { tmpdir } from "os";
+import { Prisma } from "@prisma/client";
 import { PrismaService } from "../../prisma/prisma.service";
 import { SshKeyService } from "../../services/ssh-key.service";
 import { StepTracker } from "../../services/step-tracker";
@@ -15,6 +16,7 @@ import {
   JOB_TYPES,
   SyncClonePayloadSchema,
   SyncPushPayloadSchema,
+  SyncUpdatesPayloadSchema,
 } from "@bedrock-forge/shared";
 import {
   shellQuote,
@@ -32,6 +34,10 @@ import {
 } from "./services/protected-cpt.service";
 import { SyncDbService } from "./services/sync-db.service";
 import { SyncFilesService } from "./services/sync-files.service";
+import {
+  SyncUpdatesService,
+  type SyncUpdatesExecutionResult,
+} from "./services/sync-updates.service";
 import {
   checkSiteHealth,
   describeHealth,
@@ -59,6 +65,7 @@ export class SyncProcessor extends WorkerHost {
     private readonly syncDb: SyncDbService,
     private readonly syncFiles: SyncFilesService,
     @InjectQueue(QUEUES.SYNC) private readonly syncQueue: Queue,
+    @Optional() private readonly syncUpdates?: SyncUpdatesService,
   ) {
     super();
   }
@@ -70,46 +77,67 @@ export class SyncProcessor extends WorkerHost {
     };
 
     let envLock: EnvLockHandle | null = null;
-    if (typeof targetEnvironmentId === "number") {
-      const client = (await this.syncQueue.client) as unknown as {
-        set?: unknown;
-      };
-      if (typeof client?.set === "function") {
-        envLock = await acquireEnvLock(
-          this.syncQueue,
-          targetEnvironmentId,
-          String(job.id ?? jobExecutionId),
-        );
-        if (!envLock) {
-          this.logger.warn(
-            `[${job.id}] Deferring ${job.name} — env lock already held (env=${targetEnvironmentId})`,
-          );
-          await job.moveToDelayed(Date.now() + 30 * 1_000, job.token);
-          throw new DelayedError();
-        }
-      }
-    }
-
-    const tracker = await StepTracker.start(
-      this.prisma,
-      jobExecutionId,
-      this.logger,
-      job,
-    );
+    let tracker: StepTracker | null = null;
 
     try {
+      if (typeof targetEnvironmentId === "number") {
+        const client = (await this.syncQueue.client) as unknown as {
+          set?: unknown;
+        };
+        if (typeof client?.set === "function") {
+          envLock = await acquireEnvLock(
+            this.syncQueue,
+            targetEnvironmentId,
+            String(job.id ?? jobExecutionId),
+          );
+          if (!envLock) {
+            this.logger.warn(
+              `[${job.id}] Deferring ${job.name} — env lock already held (env=${targetEnvironmentId})`,
+            );
+            await job.moveToDelayed(Date.now() + 30 * 1_000, job.token);
+            throw new DelayedError();
+          }
+        }
+      }
+
+      tracker = await StepTracker.start(
+        this.prisma,
+        jobExecutionId,
+        this.logger,
+        job,
+      );
+
+      let completionOutput: Prisma.InputJsonValue | undefined;
       if (job.name === JOB_TYPES.SYNC_CLONE) {
         await this.processClone(job, tracker);
+      } else if (job.name === JOB_TYPES.SYNC_UPDATES) {
+        const summary = await this.processUpdatesSync(job, tracker);
+        completionOutput = {
+          mode: summary.mode,
+          includeCore: summary.includeCore,
+          updatedPackages: summary.updatedPackages,
+          updatedCustomPlugins: summary.updatedCustomPlugins,
+          updatedCustomThemes: summary.updatedCustomThemes,
+          rolledBack: summary.rolledBack,
+        };
       } else {
         await this.processPush(job, tracker);
       }
 
-      await tracker.complete();
+      await tracker.complete(
+        completionOutput ? { executionLog: completionOutput } : undefined,
+      );
     } catch (err: unknown) {
       if (err instanceof DelayedError) {
         throw err;
       }
-      await tracker.fail(err, "Sync process");
+      if (tracker) {
+        await tracker.fail(err, "Sync process").catch(() => {});
+      }
+      if (isUnrecoverableSyncError(err)) {
+        const msg = err instanceof Error ? err.message : String(err);
+        throw new UnrecoverableError(msg);
+      }
       throw err;
     } finally {
       if (envLock) {
@@ -698,6 +726,56 @@ export class SyncProcessor extends WorkerHost {
           ? `URL changed: ${sourceUrl} → ${targetUrl}`
           : "Database cloned successfully",
     });
+  }
+
+  // ── Updates Sync (Bedrock Composer + Extensions) ────────────────────────────
+
+  private async processUpdatesSync(
+    job: Job,
+    tracker: StepTracker,
+  ): Promise<SyncUpdatesExecutionResult> {
+    if (!this.syncUpdates) {
+      throw new Error("SyncUpdatesService is not configured on SyncProcessor.");
+    }
+
+    const { sourceEnvironmentId, targetEnvironmentId, mode } =
+      SyncUpdatesPayloadSchema.parse(job.data);
+
+    await tracker.track({
+      step: "Updates sync started",
+      level: "info",
+      detail: `source env ${sourceEnvironmentId} → target env ${targetEnvironmentId}, mode=${mode}`,
+    });
+
+    const [sourceEnv, targetEnv] = await Promise.all([
+      this.prisma.environment.findUniqueOrThrow({
+        where: { id: BigInt(sourceEnvironmentId) },
+        include: { server: true, project: true },
+      }),
+      this.prisma.environment.findUniqueOrThrow({
+        where: { id: BigInt(targetEnvironmentId) },
+        include: { server: true, project: true },
+      }),
+    ]);
+
+    const [sourceExecutor, targetExecutor] = await Promise.all([
+      createRemoteExecutor(await this.sshKey.getSshConfig(sourceEnv.server)),
+      createRemoteExecutor(await this.sshKey.getSshConfig(targetEnv.server)),
+    ]);
+
+    await tracker.updateProgress({ value: 5, step: "Connected to servers" });
+
+    const summary = await this.syncUpdates.executeUpdatesSync(
+      job,
+      sourceEnv,
+      targetEnv,
+      sourceExecutor,
+      targetExecutor,
+      tracker,
+    );
+
+    await tracker.updateProgress({ value: 100, step: "Updates sync complete" });
+    return summary;
   }
 
   // ── Push ────────────────────────────────────────────────────────────────────
@@ -1754,4 +1832,25 @@ export class SyncProcessor extends WorkerHost {
       detail: describeHealth(post),
     });
   }
+}
+
+function isUnrecoverableSyncError(err: unknown): boolean {
+  if (err instanceof UnrecoverableError) {
+    return true;
+  }
+  if (
+    err &&
+    typeof err === "object" &&
+    "code" in err &&
+    (err as { code?: unknown }).code === "P2025"
+  ) {
+    return true;
+  }
+  const msg = err instanceof Error ? err.message : String(err);
+  return (
+    /automatically rolled back Target/i.test(msg) ||
+    /composer\.json contains invalid JSON/i.test(msg) ||
+    /composer\.json failed validation/i.test(msg) ||
+    /does not have composer\.json/i.test(msg)
+  );
 }

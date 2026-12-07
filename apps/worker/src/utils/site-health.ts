@@ -9,12 +9,33 @@
  * reachable so they never trigger an unnecessary rollback.
  */
 
+export type SiteHealthFailureKind =
+  | "http_5xx"
+  | "fatal_marker"
+  | "network"
+  | "invalid_url"
+  | "bootstrap_fatal";
+
+export type HybridHealthSource = "external" | "ssh_loopback" | "wp_bootstrap";
+
 export interface SiteHealthResult {
   healthy: boolean;
   url: string;
   status: number | null;
   durationMs: number;
   reason?: string;
+  failureKind?: SiteHealthFailureKind;
+}
+
+export interface HybridHealthResult extends SiteHealthResult {
+  source: HybridHealthSource;
+}
+
+export interface RemoteCommandExecutor {
+  execute(
+    cmd: string,
+    opts?: { timeout?: number },
+  ): Promise<{ code: number; stdout: string; stderr: string }>;
 }
 
 export interface SiteHealthOptions {
@@ -79,6 +100,7 @@ export async function checkSiteHealth(
       status: null,
       durationMs: 0,
       reason: "Invalid site URL",
+      failureKind: "invalid_url",
     };
   }
 
@@ -113,6 +135,7 @@ export async function checkSiteHealth(
         status: res.status,
         durationMs,
         reason: `HTTP ${res.status}`,
+        failureKind: "http_5xx",
       };
     }
 
@@ -124,6 +147,7 @@ export async function checkSiteHealth(
         status: res.status,
         durationMs,
         reason: `Fatal error marker found: "${marker}"`,
+        failureKind: "fatal_marker",
       };
     }
 
@@ -138,10 +162,166 @@ export async function checkSiteHealth(
       reason: aborted
         ? "Request timed out"
         : `Request failed: ${err instanceof Error ? err.message : String(err)}`,
+      failureKind: "network",
     };
   } finally {
     clearTimeout(timer);
   }
+}
+
+const SAFE_LOOPBACK_HOST_RE = /^[a-z0-9.-]+$/i;
+
+function quoteShellArg(value: string): string {
+  return `'${value.replace(/'/g, `'\\''`)}'`;
+}
+
+export async function probeRemoteHealthOverSsh(
+  executor: RemoteCommandExecutor,
+  rootPath: string,
+  rawUrl: string,
+): Promise<HybridHealthResult> {
+  const started = Date.now();
+  const cleanRoot = rootPath.replace(/\/+$/, "") || "/";
+  const normalised = normaliseSiteUrl(rawUrl);
+
+  let loopbackArg = "";
+  let curlUrl = "";
+  if (normalised) {
+    try {
+      const parsed = new URL(normalised);
+      if (SAFE_LOOPBACK_HOST_RE.test(parsed.hostname)) {
+        const port = parsed.port || (parsed.protocol === "https:" ? "443" : "80");
+        loopbackArg = `--resolve ${quoteShellArg(`${parsed.hostname}:${port}:127.0.0.1`)}`;
+        curlUrl = quoteShellArg(parsed.toString());
+      }
+    } catch {
+      // Ignore malformed URL for loopback probe
+    }
+  }
+
+  const qRoot = quoteShellArg(cleanRoot);
+  const autoloadCheck =
+    `for af in ${qRoot}/vendor/autoload.php ${qRoot}/../vendor/autoload.php; do ` +
+    `if [ -f "$af" ]; then php -r 'try { require $argv[1]; echo "AUTOLOAD_OK\\n"; } catch (Throwable $e) { echo "AUTOLOAD_FATAL:" . $e->getMessage() . "\\n"; }' "$af" 2>&1; break; fi; done`;
+
+  const curlCmd =
+    loopbackArg && curlUrl
+      ? `command -v curl >/dev/null 2>&1 && curl -sk --max-time 8 ${loopbackArg} -w "\\nHTTP_STATUS=%{http_code}\\n" ${curlUrl} 2>/dev/null | tail -c 65536 || true`
+      : "true";
+
+  try {
+    const res = await executor.execute(`${autoloadCheck}; ${curlCmd}`, {
+      timeout: 15_000,
+    });
+    const stdout = res.stdout ?? "";
+    const durationMs = Date.now() - started;
+
+    const fatalMatch = stdout.match(/AUTOLOAD_FATAL:([^\r\n]+)/);
+    if (fatalMatch) {
+      return {
+        healthy: false,
+        url: normalised ?? rawUrl,
+        status: null,
+        durationMs,
+        reason: `Autoloader bootstrap error: ${fatalMatch[1].trim()}`,
+        failureKind: "bootstrap_fatal",
+        source: "wp_bootstrap",
+      };
+    }
+    if (
+      stdout.includes("PHP Fatal error:") ||
+      stdout.includes("Parse error: syntax error")
+    ) {
+      return {
+        healthy: false,
+        url: normalised ?? rawUrl,
+        status: null,
+        durationMs,
+        reason: "PHP fatal error during autoload check",
+        failureKind: "bootstrap_fatal",
+        source: "wp_bootstrap",
+      };
+    }
+
+    const statusMatch = stdout.match(/HTTP_STATUS=(\d{3})/);
+    if (statusMatch) {
+      const status = Number(statusMatch[1]);
+      if (status >= 500) {
+        return {
+          healthy: false,
+          url: normalised ?? rawUrl,
+          status,
+          durationMs,
+          reason: `Loopback HTTP ${status}`,
+          failureKind: "http_5xx",
+          source: "ssh_loopback",
+        };
+      }
+      if (status > 0) {
+        const marker = findFatalMarker(stdout);
+        if (marker) {
+          return {
+            healthy: false,
+            url: normalised ?? rawUrl,
+            status,
+            durationMs,
+            reason: `Loopback fatal error marker found: "${marker}"`,
+            failureKind: "fatal_marker",
+            source: "ssh_loopback",
+          };
+        }
+        return {
+          healthy: true,
+          url: normalised ?? rawUrl,
+          status,
+          durationMs,
+          source: "ssh_loopback",
+        };
+      }
+    }
+
+    return {
+      healthy: true,
+      url: normalised ?? rawUrl,
+      status: null,
+      durationMs,
+      source: "wp_bootstrap",
+    };
+  } catch (err) {
+    return {
+      healthy: false,
+      url: normalised ?? rawUrl,
+      status: null,
+      durationMs: Date.now() - started,
+      reason: `SSH health probe error: ${err instanceof Error ? err.message : String(err)}`,
+      failureKind: "network",
+      source: "ssh_loopback",
+    };
+  }
+}
+
+export function shouldRollbackOnHealthDegradation(
+  baseline: HybridHealthResult | null,
+  post: HybridHealthResult | null,
+): { rollback: boolean; reason?: string } {
+  if (!post) {
+    return { rollback: false };
+  }
+  if (post.failureKind === "bootstrap_fatal") {
+    return {
+      rollback: true,
+      reason: post.reason ?? "Composer autoloader / PHP bootstrap failed",
+    };
+  }
+  if (baseline && baseline.healthy && !post.healthy) {
+    if (post.failureKind !== "network" || baseline.source === "external") {
+      return {
+        rollback: true,
+        reason: post.reason ?? "Target site became unhealthy after update",
+      };
+    }
+  }
+  return { rollback: false };
 }
 
 export function describeHealth(result: SiteHealthResult): string {

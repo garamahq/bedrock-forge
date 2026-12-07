@@ -214,4 +214,46 @@ describe("WpActionsProcessor - processCoreCheck & processCoreUpdate", () => {
       }),
     );
   });
+
+  it("updates WordPress core via Composer on Bedrock when roots/wordpress is declared", async () => {
+    const executedCmds: string[] = [];
+    executor.execute.mockImplementation(async (cmd: string) => {
+      executedCmds.push(cmd);
+      if (cmd.includes("for cf in")) {
+        return {
+          code: 0,
+          stdout:
+            'FILE:/var/www/site/composer.json\n{"require":{"roots/wordpress":"^6.7"}}\n',
+          stderr: "",
+        };
+      }
+      if (cmd.includes("composer update")) {
+        return { code: 0, stdout: "Upgrading roots/wordpress", stderr: "" };
+      }
+      if (cmd.includes("core update-db")) {
+        return { code: 0, stdout: "DB updated", stderr: "" };
+      }
+      if (cmd.includes("core version")) {
+        return { code: 0, stdout: "6.7.2\n", stderr: "" };
+      }
+      return { code: 0, stdout: "", stderr: "" };
+    });
+
+    const job = {
+      id: "job-update-bedrock",
+      name: JOB_TYPES.WP_CORE_UPDATE,
+      data: { environmentId: 3, jobExecutionId: 103 },
+      updateProgress: jest.fn(),
+    } as any;
+
+    const result = await processor.process(job);
+
+    expect(
+      executedCmds.some((c) => c.includes("composer update 'roots/wordpress'")),
+    ).toBe(true);
+    expect(executedCmds.some((c) => c.includes("core update --skip-plugins"))).toBe(
+      false,
+    );
+    expect(result).toMatchObject({ updated: true, new_version: "6.7.2" });
+  });
 });

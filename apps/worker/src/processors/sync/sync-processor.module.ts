@@ -7,6 +7,7 @@ import { LayoutDetectorService } from "./services/layout-detector.service";
 import { ProtectedCptService } from "./services/protected-cpt.service";
 import { SyncDbService } from "./services/sync-db.service";
 import { SyncFilesService } from "./services/sync-files.service";
+import { SyncUpdatesService } from "./services/sync-updates.service";
 
 @Module({
   imports: [BullModule.registerQueue({ name: QUEUES.SYNC })],
@@ -17,6 +18,7 @@ import { SyncFilesService } from "./services/sync-files.service";
     ProtectedCptService,
     SyncDbService,
     SyncFilesService,
+    SyncUpdatesService,
   ],
 })
 export class SyncProcessorModule {}

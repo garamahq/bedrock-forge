@@ -52,6 +52,8 @@ interface RemoteProbeResult {
   phpVersion: string;
   wpVersion: string;
   gitDirtyCount: number | null;
+  hasComposer?: boolean;
+  hasComposerJson?: boolean;
 }
 
 @Injectable()
@@ -71,7 +73,9 @@ export class PreflightService {
   ): Promise<PreflightReport> {
     const started = Date.now();
     const isSync =
-      dto.operation === "sync:clone" || dto.operation === "sync:push";
+      dto.operation === "sync:clone" ||
+      dto.operation === "sync:push" ||
+      dto.operation === "sync:updates";
 
     if (isSync && !dto.sourceEnvironmentId) {
       throw new BadRequestException(
@@ -141,6 +145,8 @@ export class PreflightService {
     const needsDbBackup =
       dto.operation === "sync:clone" ||
       (dto.operation === "sync:push" && scope !== "files") ||
+      (dto.operation === "sync:updates" &&
+        (dto.updatesMode === "lockfile" || dto.includeCore === true)) ||
       dto.operation === "plugin:update";
     const latestBackup = await this.repo.findLatestCompletedBackup(targetEnv.id);
 
@@ -188,7 +194,10 @@ export class PreflightService {
         id: "backup",
         title: "Safety backup",
         status: "pass",
-        summary: "Files-only operation preserves .env, wp-config.php, and database.",
+        summary:
+          dto.operation === "sync:updates"
+            ? "Plugin/theme updates preserve .env, database, and uploads; automatic Composer snapshot will run."
+            : "Files-only operation preserves .env, wp-config.php, and database.",
       });
     }
 
@@ -297,6 +306,34 @@ export class PreflightService {
       }
     }
 
+    // 6.5 Composer availability & Bedrock manifest check for updates sync
+    if (dto.operation === "sync:updates" && targetProbe.reachable) {
+      const targetMissingComposer = targetProbe.hasComposer === false;
+      const targetMissingJson = targetProbe.hasComposerJson === false;
+      const sourceMissingJson =
+        sourceProbe?.reachable && sourceProbe.hasComposerJson === false;
+
+      if (targetMissingComposer || targetMissingJson || sourceMissingJson) {
+        checks.push({
+          id: "composer",
+          title: "Bedrock Composer readiness",
+          status: "block",
+          summary: targetMissingComposer
+            ? `Composer binary not found on ${targetEnv.server.name}.`
+            : targetMissingJson
+              ? `composer.json not found on target (${targetEnv.type}).`
+              : `composer.json not found on source (${sourceEnv?.type ?? "source"}).`,
+        });
+      } else {
+        checks.push({
+          id: "composer",
+          title: "Bedrock Composer readiness",
+          status: "pass",
+          summary: `Composer and composer.json verified on both ${sourceEnv?.type ?? "source"} and ${targetEnv.type}.`,
+        });
+      }
+    }
+
     // 7. Git working tree cleanliness on target (warns if uncommitted changes would be overwritten)
     if (
       targetProbe.reachable &&
@@ -341,17 +378,26 @@ export class PreflightService {
         protections.push(`${targetEnv.sql_protection_queries.length} post-import SQL rule(s)`);
       }
       const isProd = targetEnv.type.toLowerCase() === "production";
+      const opSummary =
+        dto.operation === "sync:updates"
+          ? isProd
+            ? `Promoting Composer updates (${dto.updatesMode ?? "selective"}) to PRODUCTION (${targetEnv.url}).`
+            : `Promoting Composer updates (${dto.updatesMode ?? "selective"}) from ${sourceEnv?.type ?? "source"} → ${targetEnv.type}.`
+          : isProd
+            ? `Overwriting PRODUCTION (${targetEnv.url}) with ${scope}.`
+            : `Syncing ${scope} from ${sourceEnv?.type ?? "source"} → ${targetEnv.type}.`;
+      const opDetail =
+        dto.operation === "sync:updates"
+          ? "Database tables, uploads, and .env are preserved; pre-update Composer snapshot rollback is enabled."
+          : protections.length > 0
+            ? `Preserved on target: ${protections.join(", ")}.`
+            : "Config files (.env, wp-config.php, .htaccess) are excluded from file sync.";
       checks.push({
         id: "impact",
         title: "Impact & protections",
         status: isProd ? "warn" : "pass",
-        summary: isProd
-          ? `Overwriting PRODUCTION (${targetEnv.url}) with ${scope}.`
-          : `Syncing ${scope} from ${sourceEnv?.type ?? "source"} → ${targetEnv.type}.`,
-        detail:
-          protections.length > 0
-            ? `Preserved on target: ${protections.join(", ")}.`
-            : "Config files (.env, wp-config.php, .htaccess) are excluded from file sync.",
+        summary: opSummary,
+        detail: opDetail,
       });
     }
 
@@ -406,6 +452,8 @@ export class PreflightService {
         `php -r 'echo "PHP_VER=" . PHP_VERSION . "\\n";' 2>/dev/null || true`,
         `for vf in ${qRoot}/web/wp/wp-includes/version.php ${qRoot}/wp/wp-includes/version.php ${qRoot}/wp-includes/version.php; do if [ -f "$vf" ]; then grep -E "^\\$wp_version\\s*=" "$vf" | head -n1 | sed -E "s/.*['\\"]([^'\\"]+)['\\"].*/WP_VER=\\1/"; break; fi; done`,
         `if [ -d ${qRoot}/.git ]; then echo "GIT_DIRTY=$(git -C ${qRoot} status --porcelain 2>/dev/null | wc -l | tr -d ' ')"; fi`,
+        `command -v composer >/dev/null 2>&1 && echo "HAS_COMPOSER=1" || echo "HAS_COMPOSER=0"`,
+        `if [ -f ${qRoot}/composer.json ] || [ -f ${qRoot}/../composer.json ]; then echo "HAS_COMPOSER_JSON=1"; else echo "HAS_COMPOSER_JSON=0"; fi`,
       ].join("; ");
 
       const res = await executor.execute(script, { timeout: 15_000 });
@@ -427,6 +475,8 @@ export class PreflightService {
         phpVersion: kv.get("PHP_VER") ?? "",
         wpVersion: kv.get("WP_VER") ?? "",
         gitDirtyCount: kv.has("GIT_DIRTY") ? Number(kv.get("GIT_DIRTY")) : null,
+        hasComposer: kv.get("HAS_COMPOSER") === "1",
+        hasComposerJson: kv.get("HAS_COMPOSER_JSON") === "1",
       };
     } catch (err) {
       this.logger.warn(

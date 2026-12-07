@@ -15,7 +15,7 @@ import {
   SYNC_JOB_OPTIONS,
 } from "@bedrock-forge/shared";
 import { Prisma } from "@prisma/client";
-import { SyncCloneDto, SyncPushDto } from "./dto/sync.dto";
+import { SyncCloneDto, SyncPushDto, SyncUpdatesDto } from "./dto/sync.dto";
 import { SyncRepository } from "./sync.repository";
 import { JobOrchestratorService } from "../job-executions/job-orchestrator.service";
 
@@ -46,7 +46,7 @@ export class SyncService {
 
   private async enqueueSyncAtomically(
     jobType: string,
-    payload: SyncCloneDto | SyncPushDto,
+    payload: SyncCloneDto | SyncPushDto | SyncUpdatesDto,
   ) {
     if (typeof this.repo.createJobExecutionIfIdle === "function") {
       const bullJobId = randomUUID();
@@ -169,6 +169,69 @@ export class SyncService {
     this.assertCanSkipSafetyBackup(dto.skipSafetyBackup, actorRoles);
 
     return this.enqueueSyncAtomically(JOB_TYPES.SYNC_PUSH, dto);
+  }
+
+  async enqueueUpdatesSync(
+    dto: SyncUpdatesDto,
+    actorRoles?: readonly string[],
+  ): Promise<SyncEnqueueResult> {
+    this.assertDistinctEnvironments(
+      dto.sourceEnvironmentId,
+      dto.targetEnvironmentId,
+    );
+
+    const includeCore = dto.includeCore ?? false;
+    const pluginSlugs = dto.pluginSlugs ?? [];
+    const themeSlugs = dto.themeSlugs ?? [];
+
+    if (
+      dto.mode === "selective" &&
+      !includeCore &&
+      pluginSlugs.length === 0 &&
+      themeSlugs.length === 0
+    ) {
+      throw new BadRequestException(
+        "Selective updates sync requires WordPress Core or at least one plugin or theme.",
+      );
+    }
+
+    const mayRunCoreDbUpgrade = dto.mode === "lockfile" || includeCore;
+    if (dto.skipSafetyBackup) {
+      this.assertCanSkipSafetyBackup(dto.skipSafetyBackup, actorRoles);
+    }
+
+    const targetEnv = await this.repo.findEnvironmentById(
+      dto.targetEnvironmentId,
+    );
+    if (targetEnv.project.status === "archived") {
+      throw new BadRequestException(
+        "Project is archived — mutating operations are disabled.",
+      );
+    }
+
+    if (
+      mayRunCoreDbUpgrade &&
+      !dto.skipSafetyBackup &&
+      !targetEnv.google_drive_folder_id
+    ) {
+      throw new BadRequestException(
+        "Target environment has no Google Drive folder configured. " +
+          "A DB safety backup is required when WordPress Core may be updated unless an administrator enables skipSafetyBackup.",
+      );
+    }
+
+    const normalized: SyncUpdatesDto = {
+      sourceEnvironmentId: dto.sourceEnvironmentId,
+      targetEnvironmentId: dto.targetEnvironmentId,
+      mode: dto.mode,
+      includeCore,
+      pluginSlugs,
+      themeSlugs,
+      skipSafetyBackup: Boolean(dto.skipSafetyBackup),
+      removeTargetOnly: Boolean(dto.removeTargetOnly),
+    };
+
+    return this.enqueueSyncAtomically(JOB_TYPES.SYNC_UPDATES, normalized);
   }
 
   async cancelJobExecution(id: number) {

@@ -609,22 +609,100 @@ export class WpActionsProcessor extends WorkerHost {
       await job.updateProgress(20);
       const wpPath = await this.resolveWpPath(executor, env.root_path ?? "");
       const wpCli = await WpCliBuilder.create(executor, wpPath);
-      // Step 1: Update core files
-      const updateCmd = wpCli.buildCommand("core update --skip-plugins");
+      // Step 1: Update core files (via Composer on Bedrock when roots/wordpress is managed, else wp core update)
+      const cleanRoot = (env.root_path ?? "").replace(/\/+$/, "");
+      let composerDir: string | null = null;
+      let corePkgName: string | null = null;
+
+      if (cleanRoot) {
+        const probeCmd =
+          `for cf in ${shellQuote(`${cleanRoot}/composer.json`)} ${shellQuote(`${dirname(cleanRoot)}/composer.json`)}; do ` +
+          `if [ -f "$cf" ]; then echo "FILE:$cf"; cat "$cf"; break; fi; done`;
+        const probeRes = await executor
+          .execute(probeCmd, { timeout: 10_000 })
+          .catch(() => null);
+        const stdout = probeRes?.stdout ?? "";
+        const fileLine = stdout
+          .split(/\r?\n/)
+          .find((l) => l.startsWith("FILE:"));
+        if (fileLine) {
+          const jsonText = stdout.slice(stdout.indexOf("\n") + 1);
+          try {
+            const parsed = JSON.parse(jsonText) as {
+              require?: Record<string, string>;
+            };
+            const req = parsed.require ?? {};
+            if (req["roots/wordpress"]) {
+              composerDir = dirname(fileLine.slice(5).trim());
+              corePkgName = "roots/wordpress";
+            } else if (req["johnpbloch/wordpress-core"]) {
+              composerDir = dirname(fileLine.slice(5).trim());
+              corePkgName = "johnpbloch/wordpress-core";
+            }
+          } catch {
+            // Invalid composer.json — fall back to standard wp core update
+          }
+        }
+      }
+
+      let updateCmd: string;
+      let updateResult: { code: number; stdout: string; stderr: string };
       const t0 = Date.now();
-      const updateResult = await executor.execute(updateCmd, {
-        timeout: 5 * 60_000,
-      });
-      await tracker.trackCommand(
-        "wp core update",
-        updateCmd,
-        updateResult,
-        Date.now() - t0,
-      );
-      if (updateResult.code !== 0) {
-        throw new Error(
-          `wp core update failed (exit ${updateResult.code}): ${updateResult.stderr}`,
+
+      if (composerDir && corePkgName) {
+        await tracker.track({
+          step: `Updating Bedrock Core via Composer (${corePkgName})`,
+          level: "info",
+          detail: composerDir,
+        });
+        const snapDir = `/tmp/bf_core_snap_${String(job.id ?? Date.now()).replace(/[^A-Za-z0-9_-]/g, "_")}`;
+        updateCmd =
+          `mkdir -p ${shellQuote(snapDir)} && ` +
+          `cp ${shellQuote(`${composerDir}/composer.json`)} ${shellQuote(`${snapDir}/composer.json`)} && ` +
+          `( [ -f ${shellQuote(`${composerDir}/composer.lock`)} ] && cp ${shellQuote(`${composerDir}/composer.lock`)} ${shellQuote(`${snapDir}/composer.lock`)} || true ) && ` +
+          `( cd ${shellQuote(composerDir)} && COMPOSER_ALLOW_SUPERUSER=1 COMPOSER_NO_INTERACTION=1 COMPOSER_PROCESS_TIMEOUT=300 ` +
+          `composer update ${shellQuote(corePkgName)} --with-all-dependencies --no-dev --prefer-dist --optimize-autoloader 2>&1 )`;
+        updateResult = await executor.execute(updateCmd, {
+          timeout: 5 * 60_000,
+        });
+        await tracker.trackCommand(
+          `composer update ${corePkgName}`,
+          updateCmd,
+          updateResult,
+          Date.now() - t0,
         );
+        if (updateResult.code !== 0) {
+          await executor
+            .execute(
+              `cp ${shellQuote(`${snapDir}/composer.json`)} ${shellQuote(`${composerDir}/composer.json`)} && ` +
+                `( [ -f ${shellQuote(`${snapDir}/composer.lock`)} ] && cp ${shellQuote(`${snapDir}/composer.lock`)} ${shellQuote(`${composerDir}/composer.lock`)} || rm -f ${shellQuote(`${composerDir}/composer.lock`)} ) && ` +
+                `rm -rf ${shellQuote(snapDir)}`,
+              { timeout: 15_000 },
+            )
+            .catch(() => {});
+          throw new Error(
+            `Composer core update (${corePkgName}) failed (exit ${updateResult.code}): ${updateResult.stderr || updateResult.stdout}`,
+          );
+        }
+        await executor
+          .execute(`rm -rf ${shellQuote(snapDir)}`, { timeout: 10_000 })
+          .catch(() => {});
+      } else {
+        updateCmd = wpCli.buildCommand("core update --skip-plugins");
+        updateResult = await executor.execute(updateCmd, {
+          timeout: 5 * 60_000,
+        });
+        await tracker.trackCommand(
+          "wp core update",
+          updateCmd,
+          updateResult,
+          Date.now() - t0,
+        );
+        if (updateResult.code !== 0) {
+          throw new Error(
+            `wp core update failed (exit ${updateResult.code}): ${updateResult.stderr}`,
+          );
+        }
       }
       await job.updateProgress(70);
       // Step 2: Run DB schema upgrades

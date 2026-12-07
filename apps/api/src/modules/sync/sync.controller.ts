@@ -19,10 +19,13 @@ import {
 import { ROLES } from "@bedrock-forge/shared";
 import { SyncService } from "./sync.service";
 import { PreflightService } from "./preflight.service";
+import { SyncUpdatesService } from "./sync-updates.service";
 import {
   PreflightCheckDto,
   SyncCloneDto,
   SyncPushDto,
+  SyncUpdatesDto,
+  UpdatesCompareDto,
 } from "./dto/sync.dto";
 
 @Controller("sync")
@@ -32,6 +35,7 @@ export class SyncController {
   constructor(
     private readonly svc: SyncService,
     private readonly preflight: PreflightService,
+    private readonly syncUpdates: SyncUpdatesService,
   ) {}
 
   @Post("preflight")
@@ -42,6 +46,22 @@ export class SyncController {
     @CurrentUser() user: AuthenticatedUser,
   ) {
     return this.preflight.runPreflight(dto, user.roles);
+  }
+
+  @Post("updates/compare")
+  @HttpCode(HttpStatus.OK)
+  @Throttle({ default: { ttl: 60_000, limit: 20 } })
+  compareUpdates(@Body() dto: UpdatesCompareDto) {
+    return this.syncUpdates.compareEnvironments(dto);
+  }
+
+  @Post("updates/push")
+  @Throttle({ default: { ttl: 60_000, limit: 5 } })
+  enqueueUpdatesSync(
+    @Body() dto: SyncUpdatesDto,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.svc.enqueueUpdatesSync(dto, user.roles);
   }
 
   @Post("clone")
