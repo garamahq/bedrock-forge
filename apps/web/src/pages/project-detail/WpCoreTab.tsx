@@ -14,6 +14,7 @@ import { toast } from "@/hooks/use-toast";
 import { showEnhancedErrorToast } from "@/lib/error-explanation";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { StatusBadge } from "@/components/ui/status-badge";
 import {
   Card,
   CardContent,
@@ -56,6 +57,22 @@ interface WpJobLog<T> {
   completed_at?: string | null;
 }
 
+function isValidCoreStatus(val: unknown): val is WpCoreStatus {
+  if (!val || typeof val !== "object" || Array.isArray(val)) return false;
+  const candidate = val as Record<string, unknown>;
+  return (
+    typeof candidate.current_version === "string" &&
+    candidate.current_version.trim().length > 0 &&
+    Array.isArray(candidate.updates)
+  );
+}
+
+function isValidCoreUpdateResult(val: unknown): val is WpCoreUpdateResult {
+  if (!val || typeof val !== "object" || Array.isArray(val)) return false;
+  const candidate = val as Record<string, unknown>;
+  return typeof candidate.updated === "boolean";
+}
+
 export function WpCoreTab({ environments }: { environments: Environment[] }) {
   const defaultEnvId =
     environments.find((e) => e.type === "production")?.id ??
@@ -87,6 +104,7 @@ export function WpCoreTab({ environments }: { environments: Environment[] }) {
       );
     }
   }, [selectedEnvId, setSearchParams]);
+
   const [coreStatus, setCoreStatus] = useState<WpCoreStatus | null>(null);
   const [updateResult, setUpdateResult] = useState<WpCoreUpdateResult | null>(
     null,
@@ -100,6 +118,40 @@ export function WpCoreTab({ environments }: { environments: Environment[] }) {
   const updateJobIdRef = useRef<string | null>(null);
   const checkExecIdRef = useRef<number | null>(null);
   const updateExecIdRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    setCoreStatus(null);
+    setUpdateResult(null);
+    setCheckJobId(null);
+    setUpdateJobId(null);
+    setCheckExecId(null);
+    setUpdateExecId(null);
+    checkJobIdRef.current = null;
+    updateJobIdRef.current = null;
+    checkExecIdRef.current = null;
+    updateExecIdRef.current = null;
+  }, [selectedEnvId]);
+
+  // Pre-load the latest completed wp:core-check execution for this environment
+  const { data: latestCheckHistory } = useQuery<{
+    data: Array<{ id: number; execution_log?: unknown; completed_at?: string | null }>;
+  }>({
+    queryKey: ["wp-core-latest-check", selectedEnvId],
+    queryFn: () =>
+      api.get(
+        `/job-executions?environment_id=${selectedEnvId}&job_type=wp:core-check&status=completed&limit=1`,
+      ),
+    enabled: !!selectedEnvId,
+    staleTime: 15_000,
+    retry: false,
+  });
+
+  useEffect(() => {
+    const latest = latestCheckHistory?.data?.[0];
+    if (latest && isValidCoreStatus(latest.execution_log) && !coreStatus) {
+      setCoreStatus(latest.execution_log);
+    }
+  }, [latestCheckHistory, coreStatus]);
 
   useSubscribeEnvironment(selectedEnvId);
 
@@ -122,19 +174,18 @@ export function WpCoreTab({ environments }: { environments: Environment[] }) {
       checkExecIdRef.current = null;
 
       if (execId) {
-        // execution_log is the result object directly (not a step array)
         api
-          .get<{ execution_log: WpCoreStatus | null }>(
-            `/job-executions/${execId}/log`,
-          )
+          .get<{ execution_log: unknown }>(`/job-executions/${execId}/log`)
           .then((res) => {
-            if (res?.execution_log) {
+            if (isValidCoreStatus(res?.execution_log)) {
               setCoreStatus(res.execution_log);
             } else {
-              toast({
-                title: "No result from core check",
-                variant: "destructive",
-              });
+              showEnhancedErrorToast(
+                new Error(
+                  "Core check returned an incomplete or unrecognized payload. Please retry Check Version.",
+                ),
+                "Could not read core version",
+              );
             }
           })
           .catch((err) =>
@@ -153,14 +204,11 @@ export function WpCoreTab({ environments }: { environments: Environment[] }) {
       updateExecIdRef.current = null;
 
       if (execId) {
-        // execution_log is the result object directly
         api
-          .get<{ execution_log: WpCoreUpdateResult | null }>(
-            `/job-executions/${execId}/log`,
-          )
+          .get<{ execution_log: unknown }>(`/job-executions/${execId}/log`)
           .then((res) => {
             const result = res?.execution_log;
-            if (result) {
+            if (isValidCoreUpdateResult(result)) {
               setUpdateResult(result);
               setCoreStatus((prev) =>
                 prev && result.new_version
@@ -177,10 +225,10 @@ export function WpCoreTab({ environments }: { environments: Environment[] }) {
                   : "WordPress already up to date",
               });
             } else {
-              toast({
-                title: "No result from core update",
-                variant: "destructive",
-              });
+              showEnhancedErrorToast(
+                new Error("No structured result returned from core update"),
+                "Core update result unavailable",
+              );
             }
           })
           .catch((err) =>
@@ -262,7 +310,7 @@ export function WpCoreTab({ environments }: { environments: Environment[] }) {
   const isUpdating = !!updateJobId || updateMutation.isPending;
   const isBusy = isChecking || isUpdating;
 
-  const { data: checkJobLog } = useQuery<WpJobLog<WpCoreStatus>>({
+  const { data: checkJobLog } = useQuery<WpJobLog<unknown>>({
     queryKey: ["wp-core-check-job", checkExecId],
     queryFn: () => api.get(`/job-executions/${checkExecId}/log`),
     enabled: checkExecId !== null && !!checkJobId,
@@ -270,7 +318,7 @@ export function WpCoreTab({ environments }: { environments: Environment[] }) {
     staleTime: 0,
   });
 
-  const { data: updateJobLog } = useQuery<WpJobLog<WpCoreUpdateResult>>({
+  const { data: updateJobLog } = useQuery<WpJobLog<unknown>>({
     queryKey: ["wp-core-update-job", updateExecId],
     queryFn: () => api.get(`/job-executions/${updateExecId}/log`),
     enabled: updateExecId !== null && !!updateJobId,
@@ -285,8 +333,15 @@ export function WpCoreTab({ environments }: { environments: Environment[] }) {
       setCheckExecId(null);
       checkJobIdRef.current = null;
       checkExecIdRef.current = null;
-      if (checkJobLog.execution_log) {
+      if (isValidCoreStatus(checkJobLog.execution_log)) {
         setCoreStatus(checkJobLog.execution_log);
+      } else {
+        showEnhancedErrorToast(
+          new Error(
+            "Core check completed without valid version telemetry. Please re-run Check Version.",
+          ),
+          "Incomplete core check output",
+        );
       }
     } else if (
       checkJobLog.status === "failed" ||
@@ -301,7 +356,7 @@ export function WpCoreTab({ environments }: { environments: Environment[] }) {
         "Core check failed",
       );
     }
-  }, [checkJobLog?.status, checkJobLog?.last_error]);
+  }, [checkJobLog?.status, checkJobLog?.last_error, checkJobLog?.execution_log]);
 
   useEffect(() => {
     if (!updateJobLog) return;
@@ -310,7 +365,7 @@ export function WpCoreTab({ environments }: { environments: Environment[] }) {
       setUpdateExecId(null);
       updateJobIdRef.current = null;
       updateExecIdRef.current = null;
-      if (updateJobLog.execution_log) {
+      if (isValidCoreUpdateResult(updateJobLog.execution_log)) {
         const result = updateJobLog.execution_log;
         setUpdateResult(result);
         setCoreStatus((prev) =>
@@ -332,7 +387,11 @@ export function WpCoreTab({ environments }: { environments: Environment[] }) {
         "Core update failed",
       );
     }
-  }, [updateJobLog?.status, updateJobLog?.last_error]);
+  }, [
+    updateJobLog?.status,
+    updateJobLog?.last_error,
+    updateJobLog?.execution_log,
+  ]);
 
   const hasUpdate = coreStatus != null && (coreStatus.updates?.length ?? 0) > 0;
   const latestVersion = coreStatus?.updates?.[0]?.version ?? null;
@@ -345,7 +404,7 @@ export function WpCoreTab({ environments }: { environments: Environment[] }) {
           value={String(selectedEnvId ?? "")}
           onValueChange={(v) => setSelectedEnvId(Number(v))}
         >
-          <SelectTrigger className="w-44">
+          <SelectTrigger className="w-52">
             <SelectValue placeholder="Select environment" />
           </SelectTrigger>
           <SelectContent>
@@ -396,7 +455,7 @@ export function WpCoreTab({ environments }: { environments: Environment[] }) {
       {isChecking && !coreStatus && (
         <Card>
           <CardContent className="py-8 flex flex-col items-center gap-2 text-muted-foreground">
-            <Loader2 className="h-6 w-6 animate-spin" />
+            <Loader2 className="h-6 w-6 animate-spin text-primary" />
             <p className="text-sm">Checking WordPress core version…</p>
           </CardContent>
         </Card>
@@ -412,12 +471,21 @@ export function WpCoreTab({ environments }: { environments: Environment[] }) {
           }
         >
           <CardHeader className="pb-2">
-            <CardTitle className="text-base flex items-center gap-2">
-              <Cpu className="h-4 w-4" />
-              WordPress Core
-            </CardTitle>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <CardTitle className="text-base flex items-center gap-2">
+                <Cpu className="h-4 w-4 text-primary" />
+                WordPress Core
+              </CardTitle>
+              <StatusBadge
+                status={hasUpdate ? "warning" : "ready"}
+                label={hasUpdate ? "Update available" : "Up to date"}
+                showDot
+                className="text-xs"
+              />
+            </div>
             <CardDescription>
-              Installed version and update availability across Bedrock & standard environments
+              Installed version and update availability across Bedrock &amp;
+              standard environments
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-3">
@@ -425,17 +493,30 @@ export function WpCoreTab({ environments }: { environments: Environment[] }) {
               <span className="text-sm text-muted-foreground">
                 Installed version
               </span>
-              <Badge variant="secondary" className="font-mono text-sm">
-                {coreStatus.current_version || "Detection in progress"}
+              <Badge variant="secondary" className="font-mono text-sm tabular-nums">
+                {coreStatus.current_version}
               </Badge>
             </div>
 
             {hasUpdate ? (
-              <div className="flex items-center gap-2 text-warning">
-                <AlertTriangle className="h-4 w-4 shrink-0" />
-                <span className="text-sm font-medium">
-                  Update available: {latestVersion}
-                </span>
+              <div className="space-y-2">
+                <div className="flex items-center gap-2 text-warning">
+                  <AlertTriangle className="h-4 w-4 shrink-0" />
+                  <span className="text-sm font-medium tabular-nums">
+                    Update available: {latestVersion}
+                  </span>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  {coreStatus.updates.map((upd) => (
+                    <Badge
+                      key={`${upd.version}-${upd.update_type}`}
+                      variant="outline"
+                      className="font-mono text-xs tabular-nums border-warning/40"
+                    >
+                      v{upd.version} · {upd.update_type}
+                    </Badge>
+                  ))}
+                </div>
               </div>
             ) : (
               <div className="flex items-center gap-2 text-success">
@@ -460,7 +541,7 @@ export function WpCoreTab({ environments }: { environments: Environment[] }) {
           </CardHeader>
           <CardContent className="space-y-2">
             {updateResult.updated ? (
-              <p className="text-sm text-success">
+              <p className="text-sm text-success tabular-nums">
                 WordPress updated to <strong>{updateResult.new_version}</strong>
               </p>
             ) : (

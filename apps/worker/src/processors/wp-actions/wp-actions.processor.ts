@@ -509,7 +509,7 @@ export class WpActionsProcessor extends WorkerHost {
 
       let currentVersion = "";
       const versionResult = await executor.execute(
-        wpCli.buildCommand("core version --skip-plugins"),
+        wpCli.buildCommand("core version --skip-plugins --skip-themes"),
         { timeout: 30_000 },
       );
 
@@ -567,7 +567,9 @@ export class WpActionsProcessor extends WorkerHost {
       let updates: unknown[] = [];
       try {
         const checkResult = await executor.execute(
-          wpCli.buildCommand("core check-update --format=json --skip-plugins"),
+          wpCli.buildCommand(
+            "core check-update --format=json --skip-plugins --skip-themes",
+          ),
           { timeout: 30_000 },
         );
         updates = parseWpUpdatesJson(checkResult.stdout) as unknown[];
@@ -577,13 +579,13 @@ export class WpActionsProcessor extends WorkerHost {
       }
 
       const result = { current_version: currentVersion, updates };
-      await job.updateProgress(100);
-      await tracker.complete({ executionLog: result as object });
       await tracker.track({
         step: "WP Core check complete",
         level: "info",
         detail: `version=${currentVersion} updates=${updates.length}`,
       });
+      await job.updateProgress(100);
+      await tracker.complete({ executionLog: result as object });
       return result;
     } catch (err: unknown) {
       await tracker.fail(err, "wp:core-check");
@@ -688,7 +690,9 @@ export class WpActionsProcessor extends WorkerHost {
           .execute(`rm -rf ${shellQuote(snapDir)}`, { timeout: 10_000 })
           .catch(() => {});
       } else {
-        updateCmd = wpCli.buildCommand("core update --skip-plugins");
+        updateCmd = wpCli.buildCommand(
+          "core update --skip-plugins --skip-themes",
+        );
         updateResult = await executor.execute(updateCmd, {
           timeout: 5 * 60_000,
         });
@@ -706,7 +710,9 @@ export class WpActionsProcessor extends WorkerHost {
       }
       await job.updateProgress(70);
       // Step 2: Run DB schema upgrades
-      const dbUpdateCmd = wpCli.buildCommand("core update-db --skip-plugins");
+      const dbUpdateCmd = wpCli.buildCommand(
+        "core update-db --skip-plugins --skip-themes",
+      );
       const t1 = Date.now();
       const dbUpdateResult = await executor.execute(dbUpdateCmd, {
         timeout: 60_000,
@@ -724,7 +730,7 @@ export class WpActionsProcessor extends WorkerHost {
       }
       // Fetch the final version
       const versionResult = await executor.execute(
-        wpCli.buildCommand("core version --skip-plugins"),
+        wpCli.buildCommand("core version --skip-plugins --skip-themes"),
         { timeout: 15_000 },
       );
       if (versionResult.code !== 0) {
@@ -739,13 +745,13 @@ export class WpActionsProcessor extends WorkerHost {
         update_output: updateResult.stdout,
         db_update_output: dbUpdateResult.stdout,
       };
-      await job.updateProgress(100);
-      await tracker.complete({ executionLog: result as object });
       await tracker.track({
         step: "WP Core update complete",
         level: "info",
         detail: `version=${newVersion}`,
       });
+      await job.updateProgress(100);
+      await tracker.complete({ executionLog: result as object });
       return result;
     } catch (err: unknown) {
       await tracker.fail(err, "wp:core-update");

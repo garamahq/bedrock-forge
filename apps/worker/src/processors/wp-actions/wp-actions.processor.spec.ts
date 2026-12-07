@@ -184,9 +184,20 @@ describe("WpActionsProcessor - processCoreCheck & processCoreUpdate", () => {
         where: { id: BigInt(101), status: { in: ["queued", "active"] } },
         data: expect.objectContaining({
           status: "completed",
+          execution_log: {
+            current_version: "6.4.3",
+            updates: [{ version: "6.5", update_type: "major" }],
+          },
         }),
       }),
     );
+    // Regression guard: tracker.track() must NEVER be called after tracker.complete(),
+    // otherwise flush() overwrites execution_log with the step array and breaks WpCoreTab.
+    const updateManyOrder = prisma.jobExecution.updateMany.mock.invocationCallOrder[0];
+    const lastUpdateOrder = Math.max(
+      ...prisma.jobExecution.update.mock.invocationCallOrder,
+    );
+    expect(lastUpdateOrder).toBeLessThan(updateManyOrder);
   });
 
   it("performs wp core-update successfully and cleans final version", async () => {
@@ -210,9 +221,20 @@ describe("WpActionsProcessor - processCoreCheck & processCoreUpdate", () => {
         where: { id: BigInt(102), status: { in: ["queued", "active"] } },
         data: expect.objectContaining({
           status: "completed",
+          execution_log: {
+            updated: true,
+            new_version: "6.4.3",
+            update_output: "WordPress updated successfully\n",
+            db_update_output: "Database updated successfully\n",
+          },
         }),
       }),
     );
+    const updateManyOrder = prisma.jobExecution.updateMany.mock.invocationCallOrder[0];
+    const lastUpdateOrder = Math.max(
+      ...prisma.jobExecution.update.mock.invocationCallOrder,
+    );
+    expect(lastUpdateOrder).toBeLessThan(updateManyOrder);
   });
 
   it("updates WordPress core via Composer on Bedrock when roots/wordpress is declared", async () => {
