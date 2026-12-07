@@ -349,7 +349,7 @@ export class EnvironmentsService {
     // 2. Disable/clear monitor and cron schedules
     await this.repo.disableEnvironmentSchedules(BigInt(id));
 
-    // 3. Unregister repeatable jobs from BullMQ
+    // 3. Unregister repeatable jobs from BullMQ and release any stale env lock
     for (const monitor of monitors) {
       await this.monitorsService.unregisterRepeatable(monitor);
     }
@@ -360,6 +360,16 @@ export class EnvironmentsService {
       await this.pluginUpdateSchedulesService.removeRepeatableJob(
         Number(pus.id),
       );
+    }
+    try {
+      const redisClient = (await this.projectsQueue?.client) as unknown as {
+        del?: (key: string) => Promise<unknown>;
+      } | null;
+      if (typeof redisClient?.del === "function") {
+        await redisClient.del(`forge:env-lock:${id}`).catch(() => undefined);
+      }
+    } catch {
+      // Non-fatal lock cleanup
     }
 
     // 4. Create job execution for decommissioning tracking
@@ -807,6 +817,21 @@ export class EnvironmentsService {
     const env = await this.repo.findById(BigInt(id));
     if (!env) throw new NotFoundException(`Environment ${id} not found`);
 
+    const envDeploySource = (env as { git_deploy_source?: string | null })
+      .git_deploy_source;
+    const useLatestRelease =
+      dto.useLatestRelease ??
+      (Boolean(dto.releaseTag) || envDeploySource === "latest_release");
+    const releaseTag = dto.releaseTag?.trim() || undefined;
+    if (
+      releaseTag &&
+      (releaseTag.startsWith("-") ||
+        releaseTag.includes("..") ||
+        !/^[A-Za-z0-9._/@-]+$/.test(releaseTag))
+    ) {
+      throw new BadRequestException("Invalid Git release tag");
+    }
+
     const jobExecution = await this.repo.createJobExecution({
       queue_name: QUEUES.PROJECTS,
       bull_job_id: "0",
@@ -818,6 +843,8 @@ export class EnvironmentsService {
         environmentId: id,
         branch: dto.branch || env.git_branch || "main",
         commitSha: dto.commitSha,
+        useLatestRelease,
+        ...(releaseTag ? { releaseTag } : {}),
         runComposer: dto.runComposer ?? true,
         updateDb: dto.updateDb ?? true,
         flushCache: dto.flushCache ?? true,
@@ -831,6 +858,8 @@ export class EnvironmentsService {
         jobExecutionId: Number(jobExecution.id),
         branch: dto.branch || env.git_branch || "main",
         commitSha: dto.commitSha,
+        useLatestRelease,
+        ...(releaseTag ? { releaseTag } : {}),
         runComposer: dto.runComposer ?? true,
         updateDb: dto.updateDb ?? true,
         flushCache: dto.flushCache ?? true,
@@ -921,8 +950,111 @@ export class EnvironmentsService {
     }
 
     const configuredBranch = env.git_branch || "main";
+    const deploySource =
+      (env as { git_deploy_source?: string | null }).git_deploy_source ===
+      "latest_release"
+        ? "latest_release"
+        : "branch";
 
-    // Reject non-push GitHub events (e.g. delete, create, release) (#93)
+    if (deploySource === "latest_release") {
+      if (options.event === "release") {
+        const action =
+          typeof options.body?.action === "string" ? options.body.action : "";
+        const releaseObj =
+          options.body?.release && typeof options.body.release === "object"
+            ? (options.body.release as Record<string, unknown>)
+            : null;
+        const isDraft = releaseObj?.draft === true;
+        const isPrerelease = releaseObj?.prerelease === true;
+        const tagName =
+          typeof releaseObj?.tag_name === "string"
+            ? releaseObj.tag_name.trim()
+            : "";
+
+        if (action !== "published" && action !== "released") {
+          return {
+            status: "skipped",
+            reason: `Ignoring release action "${action || "unknown"}" — only published releases trigger deployment`,
+            event: options.event,
+            deploySource,
+          };
+        }
+        if (isDraft || isPrerelease || !tagName) {
+          return {
+            status: "skipped",
+            reason: "Ignoring draft, prerelease, or untagged GitHub release",
+            event: options.event,
+            deploySource,
+          };
+        }
+        if (
+          tagName.startsWith("-") ||
+          tagName.includes("..") ||
+          !/^[A-Za-z0-9._/@-]+$/.test(tagName)
+        ) {
+          throw new BadRequestException("Invalid release tag_name in webhook");
+        }
+        return this.deployGit(id, {
+          releaseTag: tagName,
+          useLatestRelease: true,
+        });
+      }
+
+      if (options.event && options.event !== "push") {
+        return {
+          status: "skipped",
+          reason: `Ignoring GitHub event "${options.event}" in latest_release mode`,
+          event: options.event,
+          deploySource,
+        };
+      }
+
+      const afterSha =
+        typeof options.body?.after === "string" ? options.body.after : undefined;
+      if (
+        options.body?.deleted === true ||
+        (afterSha !== undefined && /^0{40}$/.test(afterSha))
+      ) {
+        return {
+          status: "skipped",
+          reason: "Ignoring tag deletion push event",
+          deploySource,
+        };
+      }
+
+      const ref =
+        typeof options.body?.ref === "string" ? options.body.ref : undefined;
+      if (options.event === "push") {
+        if (!ref || !ref.startsWith("refs/tags/")) {
+          return {
+            status: "skipped",
+            reason: `Ref "${ref ?? "missing"}" is not a tag push in latest_release mode`,
+            ref,
+            deploySource,
+          };
+        }
+        const tagName = ref.slice("refs/tags/".length).trim();
+        if (
+          !tagName ||
+          tagName.startsWith("-") ||
+          tagName.includes("..") ||
+          !/^[A-Za-z0-9._/@-]+$/.test(tagName)
+        ) {
+          throw new BadRequestException("Invalid tag ref in webhook payload");
+        }
+        const commitSha =
+          afterSha && !/^0{40}$/.test(afterSha) ? afterSha : undefined;
+        return this.deployGit(id, {
+          releaseTag: tagName,
+          commitSha,
+          useLatestRelease: true,
+        });
+      }
+
+      return this.deployGit(id, { useLatestRelease: true });
+    }
+
+    // Branch mode: reject non-push GitHub events (e.g. delete, create, release) (#93)
     if (options.event && options.event !== "push") {
       return {
         status: "skipped",

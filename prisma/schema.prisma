@@ -262,6 +262,7 @@ model Environment {
   multisite_url     String?  // Primary site URL used for WP-CLI --url flag on multisite
   git_remote_url    String?
   git_branch        String?  @default("main")
+  git_deploy_source String   @default("branch")
   git_current_commit String?
   git_last_deployed_at DateTime? @db.Timestamptz()
   deploy_webhook_token String?

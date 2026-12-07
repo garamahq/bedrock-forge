@@ -10,21 +10,21 @@ import {
   Copy,
   Check,
   ExternalLink,
-  Shield,
   Clock,
   Terminal,
-  AlertCircle,
-  CheckCircle2,
   Loader2,
   Settings2,
   Key,
+  Tag,
 } from "lucide-react";
 import { api } from "@/lib/api-client";
 import { toast } from "@/hooks/use-toast";
+import { showEnhancedErrorToast } from "@/lib/error-explanation";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
+import { StatusBadge } from "@/components/ui/status-badge";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
   Card,
@@ -64,6 +64,7 @@ interface Environment {
   root_path?: string;
   git_remote_url?: string | null;
   git_branch?: string | null;
+  git_deploy_source?: "branch" | "latest_release" | string | null;
   git_current_commit?: string | null;
   git_last_deployed_at?: string | null;
   has_deploy_webhook_token?: boolean;
@@ -109,7 +110,11 @@ export function GitDeployTab({
   }, [selectedEnvId]);
 
   // Form states for manual deploy
+  const [deploySource, setDeploySource] = useState<"branch" | "latest_release">(
+    "branch",
+  );
   const [deployBranch, setDeployBranch] = useState("");
+  const [releaseTag, setReleaseTag] = useState("");
   const [commitSha, setCommitSha] = useState("");
   const [runComposer, setRunComposer] = useState(true);
   const [updateDb, setUpdateDb] = useState(true);
@@ -118,6 +123,9 @@ export function GitDeployTab({
   // Settings form states
   const [editRemoteUrl, setEditRemoteUrl] = useState("");
   const [editBranch, setEditBranch] = useState("");
+  const [editDeploySource, setEditDeploySource] = useState<
+    "branch" | "latest_release"
+  >("branch");
 
   const selectedEnv =
     environments.find((e) => e.id === selectedEnvId) || environments[0];
@@ -163,20 +171,28 @@ export function GitDeployTab({
     });
   };
 
-  // Sync default branch when environment changes
+  // Sync default branch and deploy source when environment changes
   React.useEffect(() => {
     if (selectedEnv) {
+      const mode =
+        selectedEnv.git_deploy_source === "latest_release"
+          ? "latest_release"
+          : "branch";
+      setDeploySource(mode);
       setDeployBranch(selectedEnv.git_branch || "main");
+      setReleaseTag("");
       setEditRemoteUrl(
         selectedEnv.git_remote_url ||
           (defaultRepo ? `https://github.com/${defaultRepo}.git` : ""),
       );
       setEditBranch(selectedEnv.git_branch || "main");
+      setEditDeploySource(mode);
     }
   }, [
     selectedEnv?.id,
     selectedEnv?.git_branch,
     selectedEnv?.git_remote_url,
+    selectedEnv?.git_deploy_source,
     defaultRepo,
   ]);
 
@@ -189,8 +205,13 @@ export function GitDeployTab({
         jobExecutionId: number;
         jobId: string;
       }>(`/projects/${projectId}/environments/${selectedEnv.id}/deploy`, {
-        branch: deployBranch || undefined,
+        branch: deploySource === "branch" ? deployBranch || undefined : undefined,
         commitSha: commitSha.trim() || undefined,
+        useLatestRelease: deploySource === "latest_release",
+        releaseTag:
+          deploySource === "latest_release" && releaseTag.trim()
+            ? releaseTag.trim()
+            : undefined,
         runComposer,
         updateDb,
         flushCache,
@@ -205,13 +226,10 @@ export function GitDeployTab({
         description: `Deployment job #${data.jobId} is in progress.`,
       });
       queryClient.invalidateQueries({ queryKey: ["projects", projectId] });
+      queryClient.invalidateQueries({ queryKey: ["project", projectId] });
     },
     onError: (err) => {
-      toast({
-        title: "Deployment Failed to Queue",
-        description: err.message,
-        variant: "destructive",
-      });
+      showEnhancedErrorToast(err, "Deployment Failed to Queue");
     },
   });
 
@@ -224,6 +242,7 @@ export function GitDeployTab({
         {
           git_remote_url: editRemoteUrl.trim() || undefined,
           git_branch: editBranch.trim() || undefined,
+          git_deploy_source: editDeploySource,
         },
       );
     },
@@ -234,13 +253,10 @@ export function GitDeployTab({
       });
       setSettingsOpen(false);
       queryClient.invalidateQueries({ queryKey: ["projects", projectId] });
+      queryClient.invalidateQueries({ queryKey: ["project", projectId] });
     },
     onError: (err) => {
-      toast({
-        title: "Failed to Update Settings",
-        description: err.message,
-        variant: "destructive",
-      });
+      showEnhancedErrorToast(err, "Failed to Update Settings");
     },
   });
 
@@ -261,13 +277,10 @@ export function GitDeployTab({
           "Copy the token now and add it as your GitHub webhook secret.",
       });
       queryClient.invalidateQueries({ queryKey: ["projects", projectId] });
+      queryClient.invalidateQueries({ queryKey: ["project", projectId] });
     },
     onError: (err) => {
-      toast({
-        title: "Failed to Generate Token",
-        description: err.message,
-        variant: "destructive",
-      });
+      showEnhancedErrorToast(err, "Failed to Generate Token");
     },
   });
 
@@ -354,13 +367,19 @@ export function GitDeployTab({
         {/* Card 1: Repository Overview */}
         <Card className="border-border/50 shadow-sm flex flex-col justify-between">
           <CardHeader className="pb-3">
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between gap-2">
               <CardTitle className="text-sm font-semibold flex items-center gap-2">
-                <GitBranch className="h-4 w-4 text-primary" />
+                {selectedEnv.git_deploy_source === "latest_release" ? (
+                  <Tag className="h-4 w-4 text-primary" />
+                ) : (
+                  <GitBranch className="h-4 w-4 text-primary" />
+                )}
                 Repository
               </CardTitle>
-              <Badge variant="outline" className="text-xs font-mono capitalize">
-                {selectedEnv.git_branch || "main"}
+              <Badge variant="outline" className="text-xs font-mono">
+                {selectedEnv.git_deploy_source === "latest_release"
+                  ? "Latest Release"
+                  : selectedEnv.git_branch || "main"}
               </Badge>
             </div>
             <CardDescription className="text-xs">
@@ -369,7 +388,7 @@ export function GitDeployTab({
           </CardHeader>
           <CardContent className="space-y-4 pt-1 text-xs">
             <div className="rounded-lg bg-muted/40 p-3 border border-border/40 space-y-2">
-              <div className="flex items-center justify-between">
+              <div className="flex items-center justify-between gap-2">
                 <span className="text-muted-foreground">Remote URL:</span>
                 {effectiveRepo ? (
                   <a
@@ -379,7 +398,7 @@ export function GitDeployTab({
                     className="font-mono text-primary flex items-center gap-1 hover:underline truncate max-w-[180px]"
                   >
                     {effectiveRepo}
-                    <ExternalLink className="h-3 w-3 inline" />
+                    <ExternalLink className="h-3 w-3 inline shrink-0" />
                   </a>
                 ) : (
                   <span className="text-muted-foreground italic">
@@ -387,13 +406,15 @@ export function GitDeployTab({
                   </span>
                 )}
               </div>
-              <div className="flex items-center justify-between">
-                <span className="text-muted-foreground">Active Branch:</span>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-muted-foreground">Deploy Source:</span>
                 <span className="font-mono font-medium">
-                  {selectedEnv.git_branch || "main"}
+                  {selectedEnv.git_deploy_source === "latest_release"
+                    ? "Latest Release / Tag"
+                    : `Branch (${selectedEnv.git_branch || "main"})`}
                 </span>
               </div>
-              <div className="flex items-center justify-between">
+              <div className="flex items-center justify-between gap-2">
                 <span className="text-muted-foreground">Root Path:</span>
                 <span className="font-mono truncate max-w-[180px]">
                   {selectedEnv.root_path || "N/A"}
@@ -409,7 +430,7 @@ export function GitDeployTab({
                   Deployed Commit:
                 </span>
                 {selectedEnv.git_current_commit ? (
-                  <span className="font-mono font-semibold text-primary bg-primary/10 px-2 py-0.5 rounded">
+                  <span className="font-mono font-semibold tabular-nums text-primary bg-primary/10 px-2 py-0.5 rounded">
                     {selectedEnv.git_current_commit.slice(0, 7)}
                   </span>
                 ) : (
@@ -421,7 +442,7 @@ export function GitDeployTab({
                   <Clock className="h-3.5 w-3.5" />
                   Last Deployed:
                 </span>
-                <span className="font-medium text-foreground">
+                <span className="font-medium text-foreground tabular-nums">
                   {selectedEnv.git_last_deployed_at
                     ? new Date(
                         selectedEnv.git_last_deployed_at,
@@ -436,34 +457,90 @@ export function GitDeployTab({
         {/* Card 2: Manual Deploy Action */}
         <Card className="border-border/50 shadow-sm lg:col-span-2">
           <CardHeader className="pb-3">
-            <CardTitle className="text-sm font-semibold flex items-center gap-2">
-              <Rocket className="h-4 w-4 text-primary" />
-              Deploy Code
-            </CardTitle>
-            <CardDescription className="text-xs">
-              Pull latest commits, install dependencies, and apply updates.
-            </CardDescription>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <CardTitle className="text-sm font-semibold flex items-center gap-2">
+                  <Rocket className="h-4 w-4 text-primary" />
+                  Deploy Code
+                </CardTitle>
+                <CardDescription className="text-xs mt-0.5">
+                  {deploySource === "latest_release"
+                    ? "Fetch remote tags and deploy the latest GitHub release (or a specific tag)."
+                    : "Pull latest commits from a branch, install dependencies, and apply updates."}
+                </CardDescription>
+              </div>
+              <div
+                className="inline-flex items-center rounded-lg border border-border/60 bg-muted/40 p-0.5"
+                role="group"
+                aria-label="Deployment source mode"
+              >
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={deploySource === "branch" ? "default" : "ghost"}
+                  className="h-7 px-2.5 text-xs gap-1"
+                  onClick={() => setDeploySource("branch")}
+                >
+                  <GitBranch className="h-3 w-3" />
+                  Branch
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={
+                    deploySource === "latest_release" ? "default" : "ghost"
+                  }
+                  className="h-7 px-2.5 text-xs gap-1"
+                  onClick={() => setDeploySource("latest_release")}
+                >
+                  <Tag className="h-3 w-3" />
+                  Latest Release
+                </Button>
+              </div>
+            </div>
           </CardHeader>
           <CardContent className="space-y-4 pt-1">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div className="space-y-1.5">
-                <Label className="text-xs">Target Branch</Label>
-                <Input
-                  value={deployBranch}
-                  onChange={(e) => setDeployBranch(e.target.value)}
-                  placeholder="e.g. main, develop"
-                  className="h-9 text-xs font-mono"
-                />
-              </div>
+              {deploySource === "latest_release" ? (
+                <div className="space-y-1.5">
+                  <Label htmlFor="deploy-release-tag" className="text-xs">
+                    Release Tag{" "}
+                    <span className="text-muted-foreground text-[10px]">
+                      (blank = latest remote tag)
+                    </span>
+                  </Label>
+                  <Input
+                    id="deploy-release-tag"
+                    value={releaseTag}
+                    onChange={(e) => setReleaseTag(e.target.value)}
+                    placeholder="e.g. v2.4.0 (leave blank for latest)"
+                    className="h-9 text-xs font-mono"
+                  />
+                </div>
+              ) : (
+                <div className="space-y-1.5">
+                  <Label htmlFor="deploy-target-branch" className="text-xs">
+                    Target Branch
+                  </Label>
+                  <Input
+                    id="deploy-target-branch"
+                    value={deployBranch}
+                    onChange={(e) => setDeployBranch(e.target.value)}
+                    placeholder="e.g. main, develop"
+                    className="h-9 text-xs font-mono"
+                  />
+                </div>
+              )}
 
               <div className="space-y-1.5">
-                <Label className="text-xs">
+                <Label htmlFor="deploy-commit-sha" className="text-xs">
                   Specific Commit SHA{" "}
                   <span className="text-muted-foreground text-[10px]">
                     (optional)
                   </span>
                 </Label>
                 <Input
+                  id="deploy-commit-sha"
                   value={commitSha}
                   onChange={(e) => setCommitSha(e.target.value)}
                   placeholder="e.g. 7a8b9c0"
@@ -513,7 +590,9 @@ export function GitDeployTab({
                 ) : (
                   <Rocket className="h-4 w-4" />
                 )}
-                Deploy Now
+                {deploySource === "latest_release" && !releaseTag.trim()
+                  ? "Deploy Latest Release"
+                  : "Deploy Now"}
               </Button>
             </div>
           </CardContent>
@@ -530,13 +609,12 @@ export function GitDeployTab({
                 Deployment Execution #{activeJobExecutionId}
               </span>
               {isDeploying && (
-                <Badge
-                  variant="secondary"
-                  className="gap-1 animate-pulse text-xs"
-                >
-                  <Loader2 className="h-3 w-3 animate-spin" />
-                  In Progress
-                </Badge>
+                <StatusBadge
+                  status="running"
+                  label="In Progress"
+                  pulse
+                  className="text-xs"
+                />
               )}
             </CardTitle>
           </CardHeader>
@@ -549,9 +627,9 @@ export function GitDeployTab({
         </Card>
       )}
 
-      {/* Card 3: GitHub Push Webhook Auto-Deploy */}
+      {/* Card 3: GitHub Webhook Auto-Deploy */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-        <Card className="border-border/50 shadow-sm bg-gradient-to-br from-background to-muted/10">
+        <Card className="border-border/50 shadow-sm">
           <CardHeader className="pb-3">
             <div className="flex items-center justify-between">
               <CardTitle className="text-sm font-semibold flex items-center gap-2">
@@ -576,11 +654,23 @@ export function GitDeployTab({
               </Button>
             </div>
             <CardDescription className="text-xs">
-              Trigger automated deployment when new commits are pushed to{" "}
-              <code className="font-mono text-primary font-medium">
-                {selectedEnv.git_branch || "main"}
-              </code>
-              .
+              {selectedEnv.git_deploy_source === "latest_release" ? (
+                <>
+                  Trigger automated deployment when a published{" "}
+                  <code className="font-mono text-primary font-medium">
+                    GitHub Release
+                  </code>{" "}
+                  or tag push arrives.
+                </>
+              ) : (
+                <>
+                  Trigger automated deployment when new commits are pushed to{" "}
+                  <code className="font-mono text-primary font-medium">
+                    {selectedEnv.git_branch || "main"}
+                  </code>
+                  .
+                </>
+              )}
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-3 pt-1 text-xs">
@@ -664,7 +754,19 @@ export function GitDeployTab({
                       <strong>Secret</strong> field.
                     </li>
                     <li>
-                      Select <strong>Just the push event</strong> and save.
+                      {selectedEnv.git_deploy_source === "latest_release" ? (
+                        <>
+                          Select{" "}
+                          <strong>
+                            Let me select individual events &rarr; Releases
+                          </strong>{" "}
+                          (and optionally tag pushes) and save.
+                        </>
+                      ) : (
+                        <>
+                          Select <strong>Just the push event</strong> and save.
+                        </>
+                      )}
                     </li>
                   </ol>
                 </div>
@@ -688,7 +790,7 @@ export function GitDeployTab({
         </Card>
 
         {/* Card 4: Server Deploy Key (for Private Repositories) */}
-        <Card className="border-border/50 shadow-sm bg-gradient-to-br from-background to-muted/10">
+        <Card className="border-border/50 shadow-sm">
           <CardHeader className="pb-3">
             <div className="flex items-center justify-between">
               <CardTitle className="text-sm font-semibold flex items-center gap-2">
@@ -807,14 +909,39 @@ export function GitDeployTab({
               />
             </div>
             <div className="space-y-1.5">
-              <Label className="text-xs">Default Tracking Branch</Label>
-              <Input
-                value={editBranch}
-                onChange={(e) => setEditBranch(e.target.value)}
-                placeholder="main"
-                className="text-xs font-mono h-9"
-              />
+              <Label className="text-xs">Deployment Source Mode</Label>
+              <Select
+                value={editDeploySource}
+                onValueChange={(v) =>
+                  setEditDeploySource(
+                    v === "latest_release" ? "latest_release" : "branch",
+                  )
+                }
+              >
+                <SelectTrigger className="text-xs h-9">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="branch" className="text-xs">
+                    Branch Push Tracking
+                  </SelectItem>
+                  <SelectItem value="latest_release" className="text-xs">
+                    Latest GitHub Release / Tag
+                  </SelectItem>
+                </SelectContent>
+              </Select>
             </div>
+            {editDeploySource === "branch" && (
+              <div className="space-y-1.5">
+                <Label className="text-xs">Default Tracking Branch</Label>
+                <Input
+                  value={editBranch}
+                  onChange={(e) => setEditBranch(e.target.value)}
+                  placeholder="main"
+                  className="text-xs font-mono h-9"
+                />
+              </div>
+            )}
           </div>
           <DialogFooter>
             <Button
