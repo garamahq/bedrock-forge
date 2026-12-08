@@ -238,6 +238,7 @@ export class SyncUpdatesService {
         targetExecutor,
         targetEnv.root_path,
         targetEnv.url,
+        tgtPrefix.lsphpBin,
       );
       if (baselineHealth) {
         await tracker.track({
@@ -641,7 +642,9 @@ export class SyncUpdatesService {
         );
 
         if (mayRunDbUpdate) {
-          const dbUpdCmd = wpCli.buildCommand("core update-db --skip-plugins");
+          const dbUpdCmd = wpCli.buildCommand(
+            "core update-db --skip-plugins --skip-themes",
+          );
           const dbRes = await targetExecutor.execute(dbUpdCmd, {
             timeout: 60_000,
           });
@@ -659,9 +662,12 @@ export class SyncUpdatesService {
         }
 
         await targetExecutor
-          .execute(wpCli.buildCommand("cache flush --skip-plugins"), {
-            timeout: 20_000,
-          })
+          .execute(
+            wpCli.buildCommand("cache flush --skip-plugins --skip-themes"),
+            {
+              timeout: 20_000,
+            },
+          )
           .catch(() => {});
 
         await fixCyberPanelOwnership(
@@ -688,6 +694,7 @@ export class SyncUpdatesService {
           targetExecutor,
           targetLayout.corePath || targetEnv.root_path,
           targetEnv.url,
+          tgtPrefix.lsphpBin,
         );
         if (postHealth) {
           await tracker.track({
@@ -819,15 +826,21 @@ export class SyncUpdatesService {
     executor: Executor,
     rootPath: string,
     url: string | null | undefined,
+    phpBin?: string | null,
   ): Promise<HybridHealthResult | null> {
     if (!url) return null;
     try {
       const external = await checkSiteHealth(url);
       if (external.failureKind === "network") {
-        return await probeRemoteHealthOverSsh(executor, rootPath, url);
+        return await probeRemoteHealthOverSsh(executor, rootPath, url, phpBin);
       }
       if (!external.healthy && external.failureKind !== "invalid_url") {
-        const sshProbe = await probeRemoteHealthOverSsh(executor, rootPath, url);
+        const sshProbe = await probeRemoteHealthOverSsh(
+          executor,
+          rootPath,
+          url,
+          phpBin,
+        );
         if (sshProbe.failureKind === "bootstrap_fatal") {
           return sshProbe;
         }

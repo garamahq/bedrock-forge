@@ -14,8 +14,14 @@ import {
   pushRemoteScript,
   resolveWpCorePath,
   resolveSitePhpBinary,
+  fixCyberPanelOwnership,
   WpCliBuilder,
 } from "../../utils/processor-utils";
+import {
+  checkSiteHealth,
+  describeHealth,
+  type SiteHealthResult,
+} from "../../utils/site-health";
 import { acquireEnvLockOrDefer, type EnvLockHandle } from "../../utils/env-lock";
 
 const MUTATING_WP_ACTIONS = new Set<string>([
@@ -766,6 +772,17 @@ export class WpActionsProcessor extends WorkerHost {
         }
       }
 
+      const baselineHealth = env.url
+        ? await this.checkHealth(env.url).catch(() => null)
+        : null;
+      if (baselineHealth) {
+        await tracker.track({
+          step: "Pre-update site health check",
+          level: baselineHealth.healthy ? "info" : "warn",
+          detail: describeHealth(baselineHealth),
+        });
+      }
+
       let updateResult: { code: number; stdout: string; stderr: string };
       const t0 = Date.now();
       let snapDir: string | null = null;
@@ -986,6 +1003,27 @@ export class WpActionsProcessor extends WorkerHost {
           );
         }
         const newVersion = parseWpVersion(versionResult.stdout);
+        if (composerDir && env.root_path) {
+          await fixCyberPanelOwnership(executor, env.root_path, tracker, {
+            preserveExecutable: true,
+            preservePrivateFiles: true,
+          }).catch(() => {});
+        }
+        if (env.url) {
+          const postHealth = await this.checkHealth(env.url).catch(() => null);
+          if (postHealth) {
+            await tracker.track({
+              step: "Post-update site health check",
+              level: postHealth.healthy ? "info" : "error",
+              detail: describeHealth(postHealth),
+            });
+            if (baselineHealth?.healthy && !postHealth.healthy) {
+              throw new Error(
+                `WP Core update broke the site (${postHealth.reason ?? describeHealth(postHealth)})`,
+              );
+            }
+          }
+        }
         const result = {
           updated: true,
           new_version: newVersion,
@@ -1158,6 +1196,10 @@ export class WpActionsProcessor extends WorkerHost {
       await tracker.fail(err, "wp:maintenance-mode");
       throw err;
     }
+  }
+
+  protected checkHealth(url: string): Promise<SiteHealthResult> {
+    return checkSiteHealth(url);
   }
 
   private async resolveWpPath(

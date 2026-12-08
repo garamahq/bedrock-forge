@@ -179,6 +179,7 @@ export async function probeRemoteHealthOverSsh(
   executor: RemoteCommandExecutor,
   rootPath: string,
   rawUrl: string,
+  phpBin?: string | null,
 ): Promise<HybridHealthResult> {
   const started = Date.now();
   const cleanRoot = rootPath.replace(/\/+$/, "") || "/";
@@ -200,9 +201,13 @@ export async function probeRemoteHealthOverSsh(
   }
 
   const qRoot = quoteShellArg(cleanRoot);
+  const validPhpBin =
+    phpBin && /^\/[a-zA-Z0-9_.\/-]+$/.test(phpBin.trim())
+      ? quoteShellArg(phpBin.trim())
+      : "php";
   const autoloadCheck =
     `for af in ${qRoot}/vendor/autoload.php ${qRoot}/../vendor/autoload.php; do ` +
-    `if [ -f "$af" ]; then php -r 'try { require $argv[1]; echo "AUTOLOAD_OK\\n"; } catch (Throwable $e) { echo "AUTOLOAD_FATAL:" . $e->getMessage() . "\\n"; }' "$af" 2>&1; break; fi; done`;
+    `if [ -f "$af" ]; then ${validPhpBin} -r 'try { require $argv[1]; echo "AUTOLOAD_OK\\n"; } catch (Throwable $e) { echo "AUTOLOAD_FATAL:" . $e->getMessage() . "\\n"; }' "$af" 2>&1; break; fi; done`;
 
   const curlCmd =
     loopbackArg && curlUrl

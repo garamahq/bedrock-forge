@@ -172,21 +172,38 @@ describe("PluginUpdateProcessor health check & rollback", () => {
     );
   });
 
-  it("restores the snapshot when composer update fails", async () => {
+  it("passes --skip-install=1 during rollback when composer update fails before mutating packages", async () => {
     const prisma = makePrisma();
     const { processor } = makeProcessor(prisma);
     executeMock.mockImplementation((cmd: string) =>
       Promise.resolve(
         cmd.includes("--action=update-all")
-          ? { code: 2, stdout: "", stderr: "conflict" }
+          ? { code: 2, stdout: "", stderr: "Your requirements could not be resolved" }
           : defaultExecResult(cmd),
       ),
     );
 
-    await expect(processor.process(job)).rejects.toThrow(/conflict/);
-    expect(commandsRun().some((c) => c.includes("--action=restore"))).toBe(
-      true,
+    await expect(processor.process(job)).rejects.toThrow(/resolved/);
+    const restoreCmd = commandsRun().find((c) => c.includes("--action=restore"));
+    expect(restoreCmd).toBeDefined();
+    expect(restoreCmd).toContain("--skip-install=1");
+  });
+
+  it("runs full composer install rollback when composer update fails after mutating packages", async () => {
+    const prisma = makePrisma();
+    const { processor } = makeProcessor(prisma);
+    executeMock.mockImplementation((cmd: string) =>
+      Promise.resolve(
+        cmd.includes("--action=update-all")
+          ? { code: 2, stdout: "Package operations: 1 install, 1 update\nUpgrading failed", stderr: "" }
+          : defaultExecResult(cmd),
+      ),
     );
+
+    await expect(processor.process(job)).rejects.toThrow(/Upgrading failed/);
+    const restoreCmd = commandsRun().find((c) => c.includes("--action=restore"));
+    expect(restoreCmd).toBeDefined();
+    expect(restoreCmd).not.toContain("--skip-install=1");
   });
 
   it("aborts before mutating anything when the snapshot fails", async () => {

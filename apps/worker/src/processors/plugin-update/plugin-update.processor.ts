@@ -267,14 +267,20 @@ export class PluginUpdateProcessor extends WorkerHost {
         detail: snapshotDir,
       });
 
-      const rollback = async (reason: string): Promise<void> => {
+      const rollback = async (
+        reason: string,
+        skipComposerInstall = false,
+      ): Promise<void> => {
         await tracker.track({
           step: "Rolling back plugin update",
           level: "warn",
-          detail: reason,
+          detail: skipComposerInstall
+            ? `${reason} (Composer failed before mutating packages — skipping composer install)`
+            : reason,
         });
+        const skipFlag = skipComposerInstall ? " --skip-install=1" : "";
         const restore = await runManager(
-          `--action=restore --snapshot=${shellQuote(snapshotDir)}`,
+          `--action=restore --snapshot=${shellQuote(snapshotDir)}${skipFlag}`,
           10 * 60 * 1000,
         );
         await tracker.track({
@@ -322,9 +328,10 @@ export class PluginUpdateProcessor extends WorkerHost {
       await job.updateProgress(70);
 
       if (result.code !== 0) {
-        // composer-manager restores composer.json/lock itself, but vendor/ may be
-        // half-updated; reinstall from the snapshot to guarantee a consistent tree.
-        await rollback("composer update-all failed");
+        const mutated = didComposerMutatePackages(
+          `${result.stdout}\n${result.stderr}`,
+        );
+        await rollback("composer update-all failed", !mutated);
         await cleanupRemote();
         throw new Error(
           `composer update-all failed: ${result.stderr?.trim() || result.stdout.trim() || "unknown error"}`,
@@ -483,4 +490,10 @@ export class PluginUpdateProcessor extends WorkerHost {
     await this.sleep(HEALTH_RETRY_DELAY_MS);
     return this.checkHealth(url);
   }
+}
+
+export function didComposerMutatePackages(output: string): boolean {
+  return /Package operations:\s*[1-9]|Writing lock file|Upgrading |Installing |Removing /i.test(
+    output,
+  );
 }

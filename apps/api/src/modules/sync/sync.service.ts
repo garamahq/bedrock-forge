@@ -168,6 +168,27 @@ export class SyncService {
     );
     this.assertCanSkipSafetyBackup(dto.skipSafetyBackup, actorRoles);
 
+    const targetEnv = await this.repo.findEnvironmentById(
+      dto.targetEnvironmentId,
+    );
+    if (targetEnv.project.status === "archived") {
+      throw new BadRequestException(
+        "Project is archived — mutating operations are disabled.",
+      );
+    }
+
+    const scope = dto.scope ?? "both";
+    if (
+      scope !== "files" &&
+      !dto.skipSafetyBackup &&
+      !targetEnv.google_drive_folder_id
+    ) {
+      throw new BadRequestException(
+        "Target environment has no Google Drive folder configured. " +
+          "A safety backup is required before database sync unless an administrator enables skipSafetyBackup.",
+      );
+    }
+
     return this.enqueueSyncAtomically(JOB_TYPES.SYNC_PUSH, dto);
   }
 

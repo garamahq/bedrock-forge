@@ -157,6 +157,28 @@ describe("site-health", () => {
         expect.any(Object),
       );
     });
+
+    it("uses provided lsphp binary path instead of bare php when checking vendor/autoload.php", async () => {
+      const exec = {
+        execute: jest.fn().mockResolvedValue({
+          code: 0,
+          stdout: "AUTOLOAD_OK\nHTTP_STATUS=200\n",
+          stderr: "",
+        }),
+      };
+
+      await probeRemoteHealthOverSsh(
+        exec,
+        "/var/www/site",
+        "https://staging.example.com",
+        "/usr/local/lsws/lsphp83/bin/php",
+      );
+
+      expect(exec.execute).toHaveBeenCalledWith(
+        expect.stringContaining("'/usr/local/lsws/lsphp83/bin/php' -r"),
+        expect.any(Object),
+      );
+    });
   });
 
   describe("shouldRollbackOnHealthDegradation", () => {

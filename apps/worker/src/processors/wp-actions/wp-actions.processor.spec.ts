@@ -632,4 +632,53 @@ describe("WpActionsProcessor - processCoreCheck & processCoreUpdate", () => {
       executedCmds.some((c) => c.includes("rm -rf '/tmp/bf_core_snap_job-db-fail'")),
     ).toBe(true);
   });
+
+  it("restores composer snapshot when site health degrades after wp:core-update", async () => {
+    const executedCmds: string[] = [];
+    (prisma.environment.findUniqueOrThrow as jest.Mock).mockResolvedValueOnce({
+      id: BigInt(3),
+      root_path: "/var/www/site",
+      url: "https://site.test",
+      server: { id: BigInt(1), ip_address: "10.0.0.1" },
+    });
+    const healthSpy = jest
+      .spyOn(processor as unknown as { checkHealth: (u: string) => Promise<unknown> }, "checkHealth")
+      .mockResolvedValueOnce({ healthy: true, url: "https://site.test", status: 200, durationMs: 10 })
+      .mockResolvedValueOnce({ healthy: false, url: "https://site.test", status: 500, durationMs: 10, reason: "HTTP 500" });
+
+    executor.execute.mockImplementation(async (cmd: string) => {
+      executedCmds.push(cmd);
+      if (cmd.includes("for cf in")) {
+        return {
+          code: 0,
+          stdout: 'FILE:/var/www/site/composer.json\n{"require":{"roots/wordpress":"^6.7"}}\n',
+          stderr: "",
+        };
+      }
+      if (cmd.includes("composer update")) {
+        return { code: 0, stdout: "Updated", stderr: "" };
+      }
+      if (cmd.includes("core version")) {
+        return { code: 0, stdout: "7.1.5\n", stderr: "" };
+      }
+      return { code: 0, stdout: "", stderr: "" };
+    });
+
+    await expect(
+      processor.process({
+        id: "job-health-fail",
+        name: JOB_TYPES.WP_CORE_UPDATE,
+        data: { environmentId: 3, jobExecutionId: 110 },
+        updateProgress: jest.fn(),
+      } as any),
+    ).rejects.toThrow(/WP Core update broke the site/);
+
+    expect(healthSpy).toHaveBeenCalledTimes(2);
+    expect(
+      executedCmds.some((c) =>
+        c.includes("cp '/tmp/bf_core_snap_job-health-fail/composer.json' '/var/www/site/composer.json'"),
+      ),
+    ).toBe(true);
+    healthSpy.mockRestore();
+  });
 });

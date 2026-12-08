@@ -187,6 +187,11 @@ describe("SyncService", () => {
     });
 
     it("throws BadRequestException when target environment already has an active job", async () => {
+      repo.findEnvironmentById.mockResolvedValue({
+        id: BigInt(2),
+        google_drive_folder_id: "folder-xyz",
+        project: { status: "active" },
+      });
       repo.hasActiveJob.mockResolvedValue(true);
 
       await expect(
@@ -201,7 +206,66 @@ describe("SyncService", () => {
       expect(orchestrator.enqueue).not.toHaveBeenCalled();
     });
 
+    it("throws BadRequestException when target project is archived", async () => {
+      repo.findEnvironmentById.mockResolvedValue({
+        id: BigInt(2),
+        google_drive_folder_id: "folder-xyz",
+        project: { status: "archived" },
+      });
+
+      await expect(
+        svc.enqueuePush({
+          sourceEnvironmentId: 1,
+          targetEnvironmentId: 2,
+          scope: "files",
+        }),
+      ).rejects.toThrow(/archived/i);
+      expect(orchestrator.enqueue).not.toHaveBeenCalled();
+    });
+
+    it("throws BadRequestException when database/both push target lacks google_drive_folder_id", async () => {
+      repo.findEnvironmentById.mockResolvedValue({
+        id: BigInt(2),
+        google_drive_folder_id: null,
+        project: { status: "active" },
+      });
+
+      await expect(
+        svc.enqueuePush({
+          sourceEnvironmentId: 1,
+          targetEnvironmentId: 2,
+          scope: "database",
+        }),
+      ).rejects.toThrow(/Google Drive folder/i);
+      expect(orchestrator.enqueue).not.toHaveBeenCalled();
+    });
+
+    it("allows files-only push without google_drive_folder_id when project is active", async () => {
+      repo.findEnvironmentById.mockResolvedValue({
+        id: BigInt(2),
+        google_drive_folder_id: null,
+        project: { status: "active" },
+      });
+      repo.hasActiveJob.mockResolvedValue(false);
+      orchestrator.enqueue.mockResolvedValue({
+        jobExecutionId: 13,
+        jobId: "bull-push-files",
+      });
+
+      const result = await svc.enqueuePush({
+        sourceEnvironmentId: 1,
+        targetEnvironmentId: 2,
+        scope: "files",
+      });
+      expect(result).toEqual({ jobExecutionId: 13, jobId: "bull-push-files" });
+    });
+
     it("enqueues push job when no active job is running", async () => {
+      repo.findEnvironmentById.mockResolvedValue({
+        id: BigInt(2),
+        google_drive_folder_id: "folder-xyz",
+        project: { status: "active" },
+      });
       repo.hasActiveJob.mockResolvedValue(false);
       orchestrator.enqueue.mockResolvedValue({
         jobExecutionId: 12,

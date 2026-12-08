@@ -27,13 +27,14 @@ if (PHP_VERSION_ID < 70100) {
     exit(1);
 }
 
-$opts       = getopt('', ['docroot:', 'action:', 'package:', 'version:', 'constraint:', 'snapshot:']);
+$opts       = getopt('', ['docroot:', 'action:', 'package:', 'version:', 'constraint:', 'snapshot:', 'skip-install::']);
 $docroot    = $opts['docroot']     ?? null;
 $action     = $opts['action']      ?? null;
 $package    = $opts['package']     ?? null;
 $version    = $opts['version']     ?? null;
 $constraint = $opts['constraint']  ?? null;
 $snapshot   = $opts['snapshot']    ?? null;
+$skipInstall = isset($opts['skip-install']) && ($opts['skip-install'] === '1' || $opts['skip-install'] === 'true' || $opts['skip-install'] === false);
 
 // ─── Validation ───────────────────────────────────────────────────────────────
 
@@ -165,11 +166,21 @@ if ($action === 'restore') {
     $lockPath = $composerDir . '/composer.lock';
     if (is_file($snapshot . '/composer.lock')) {
         copy($snapshot . '/composer.lock', $lockPath);
-        // Reinstall exactly the versions recorded in the snapshot lock file.
-        runComposer('install --no-interaction --prefer-dist');
+        if (!$skipInstall) {
+            // Reinstall exactly the versions recorded in the snapshot lock file.
+            runComposer('install --no-dev --no-interaction --prefer-dist');
+        }
     } else {
         if (file_exists($lockPath)) unlink($lockPath);
-        runComposer('update --no-interaction --prefer-dist');
+        if (!$skipInstall) {
+            runComposer('update --no-dev --no-interaction --prefer-dist');
+        }
+    }
+    if ($skipInstall) {
+        echo json_encode(
+            ['success' => true, 'restored' => true, 'skipped_install' => true],
+            JSON_UNESCAPED_SLASHES
+        );
     }
     exit(0);
 }
