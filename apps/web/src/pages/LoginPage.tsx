@@ -86,22 +86,24 @@ export function LoginPage() {
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-background px-4">
+    <div className="min-h-screen flex items-center justify-center bg-background bf-surface-grid px-4 py-10">
       <div className="w-full max-w-sm">
         {/* Logo */}
         <div className="text-center mb-6">
-          <div className="inline-flex items-center justify-center w-12 h-12 rounded-xl bg-primary text-primary-foreground text-2xl font-bold mb-3">
+          <div className="inline-flex items-center justify-center w-12 h-12 rounded-2xl bg-primary text-primary-foreground text-xl font-bold mb-3 shadow-md shadow-primary/20 ring-1 ring-primary/25">
             B
           </div>
-          <h1 className="text-2xl font-bold tracking-tight">Bedrock Forge</h1>
+          <h1 className="text-2xl font-bold tracking-tight text-foreground">
+            Bedrock Forge
+          </h1>
           <p className="text-muted-foreground text-sm mt-1">
-            WordPress management platform
+            WordPress infrastructure &amp; operations console
           </p>
         </div>
 
-        <Card className="shadow-md">
+        <Card className="border-border/80 shadow-lg shadow-black/5">
           <CardHeader className="pb-4">
-            <CardTitle className="text-lg">
+            <CardTitle className="text-base font-semibold">
               {mfaRequired ? "Two-Factor Authentication" : "Sign in"}
             </CardTitle>
             <CardDescription>

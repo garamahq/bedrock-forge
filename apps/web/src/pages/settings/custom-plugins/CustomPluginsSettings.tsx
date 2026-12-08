@@ -1,8 +1,11 @@
 import { useState } from "react";
-import { Github, Plus, RefreshCw, Loader2, Package } from "lucide-react";
+import { Link } from "react-router-dom";
+import { Github, Plus, RefreshCw, Loader2, Package, Key } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { StatusBadge } from "@/components/ui/status-badge";
 import { AlertDialog } from "@/components/ui/alert-dialog";
 import { EmptyState, ErrorState } from "@/components/crud/StateViews";
+import { useGithubReadiness } from "@/pages/settings/integrations/hooks";
 import {
   useCustomPlugins,
   useScanAllPlugins,
@@ -11,7 +14,7 @@ import {
   useDeletePlugin,
 } from "./hooks";
 import { CustomPlugin, EMPTY_FORM, PluginFormData } from "./types";
-import { PluginFormDialog } from "./components/PluginFormDialog";
+import { CustomPluginFormDialog } from "@/components/CustomPluginFormDialog";
 import { InventoryDialog } from "./components/InventoryDialog";
 import { PluginsTable } from "./components/PluginsTable";
 
@@ -29,6 +32,7 @@ export function CustomPluginsSettings() {
     isError,
     refetch,
   } = useCustomPlugins();
+  const { data: githubReadiness } = useGithubReadiness();
   const scanAllMutation = useScanAllPlugins();
   const createMutation = useCreatePlugin();
   const updateMutation = useUpdatePlugin();
@@ -39,7 +43,7 @@ export function CustomPluginsSettings() {
       <div className="flex items-center justify-between">
         <div className="space-y-1">
           <h2 className="text-xl font-bold flex items-center gap-2">
-            <Github className="h-5 w-5 text-indigo-500" />
+            <Github className="h-5 w-5 text-primary" />
             Plugin Catalog
           </h2>
           <p className="text-sm text-muted-foreground">
@@ -47,7 +51,22 @@ export function CustomPluginsSettings() {
             environments.
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <Button size="sm" variant="outline" asChild className="gap-1.5">
+            <Link to="/settings/integrations?subtab=github">
+              <Key className="h-3.5 w-3.5" />
+              <span>GitHub Token</span>
+              {githubReadiness && (
+                <StatusBadge
+                  status={githubReadiness.configured ? "ready" : "warning"}
+                  label={
+                    githubReadiness.configured ? "Configured" : "Not set"
+                  }
+                  className="text-[10px]"
+                />
+              )}
+            </Link>
+          </Button>
           <Button
             size="sm"
             variant="outline"
@@ -108,7 +127,7 @@ export function CustomPluginsSettings() {
 
       {/* Create dialog */}
       {dialogForm && (
-        <PluginFormDialog
+        <CustomPluginFormDialog
           initial={dialogForm}
           onClose={() => setDialogForm(null)}
           onSave={async (data) => {
@@ -121,7 +140,7 @@ export function CustomPluginsSettings() {
 
       {/* Edit dialog */}
       {editTarget && (
-        <PluginFormDialog
+        <CustomPluginFormDialog
           initial={{
             name: editTarget.name,
             slug: editTarget.slug,

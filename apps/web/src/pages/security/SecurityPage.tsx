@@ -1,9 +1,9 @@
 import React, { useCallback } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { RefreshCw } from "lucide-react";
+import { RefreshCw, Shield } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Tabs, TabsContent } from "@/components/ui/tabs";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   Select,
   SelectContent,
@@ -75,8 +75,12 @@ export function SecurityPage() {
   );
 
   return (
-    <div className="space-y-4">
-      <PageHeader title="Security">
+    <div className="space-y-5">
+      <PageHeader
+        title="Security"
+        description="Posture scans, vulnerability findings, threat watcher telemetry, and configuration drift baselines."
+        icon={<Shield className="h-4 w-4" />}
+      >
         <Button
           variant="outline"
           size="sm"
@@ -93,11 +97,10 @@ export function SecurityPage() {
       <SecurityScanProgress />
 
       <Tabs value={activeTab} onValueChange={handleTabChange}>
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <p className="text-sm text-muted-foreground">Security workspace</p>
+        <div className="md:hidden">
           <Select value={activeTab} onValueChange={handleTabChange}>
             <SelectTrigger
-              className="w-full sm:w-72"
+              className="w-full"
               aria-label="Security area"
             >
               <SelectValue placeholder="Choose a security area" />
@@ -120,7 +123,7 @@ export function SecurityPage() {
               <SelectGroup>
                 <SelectLabel>Findings and baselines</SelectLabel>
                 <SelectItem value="findings">Findings</SelectItem>
-                <SelectItem value="baseline">Baseline & Drift</SelectItem>
+                <SelectItem value="baseline">Baseline &amp; Drift</SelectItem>
               </SelectGroup>
               <SelectGroup>
                 <SelectLabel>Rules and schedules</SelectLabel>
@@ -130,6 +133,20 @@ export function SecurityPage() {
             </SelectContent>
           </Select>
         </div>
+
+        <TabsList aria-label="Security workspace" className="hidden md:flex flex-wrap">
+          <TabsTrigger value="overview" className="text-xs">Overview</TabsTrigger>
+          <TabsTrigger value="incidents" className="text-xs">Incidents</TabsTrigger>
+          <TabsTrigger value="watcher" className="text-xs">Threat Watcher</TabsTrigger>
+          <span aria-hidden="true" className="hidden lg:block h-4 w-px bg-border/80 mx-0.5" />
+          <TabsTrigger value="servers" className="text-xs">Servers</TabsTrigger>
+          <TabsTrigger value="projects" className="text-xs">Projects</TabsTrigger>
+          <TabsTrigger value="findings" className="text-xs">Findings</TabsTrigger>
+          <TabsTrigger value="baseline" className="text-xs">Baseline &amp; Drift</TabsTrigger>
+          <span aria-hidden="true" className="hidden lg:block h-4 w-px bg-border/80 mx-0.5" />
+          <TabsTrigger value="alert-rules" className="text-xs">Alert Rules</TabsTrigger>
+          <TabsTrigger value="schedules" className="text-xs">Schedules</TabsTrigger>
+        </TabsList>
 
         <div className="mt-4">
           <TabsContent value="overview">

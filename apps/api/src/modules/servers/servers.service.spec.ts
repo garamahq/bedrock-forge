@@ -79,4 +79,37 @@ describe("ServersService", () => {
     expect(warnSpy.mock.calls[0][0]).not.toContain("REPLACE_ME");
     expect(warnSpy.mock.calls[0][0]).not.toContain("enc-placeholder");
   });
+
+  it("runs legacy non-PEM reconciliation only once via AppSetting guard", async () => {
+    const repository = {
+      findAllWithEncryptedKeys: jest.fn().mockResolvedValue([]),
+      clearEncryptedKey: jest.fn(),
+    };
+    const encryption = { decrypt: jest.fn() };
+    const settings = {
+      get: jest
+        .fn()
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce({
+          key: "servers_legacy_non_pem_reconciled_v1",
+          value: "true",
+        }),
+      set: jest.fn().mockResolvedValue({}),
+      getDecrypted: jest.fn(),
+    };
+    const service = new ServersService(
+      repository as unknown as ServersRepository,
+      encryption as unknown as EncryptionService,
+      settings as unknown as SettingsService,
+    );
+
+    await service.onModuleInit();
+    await service.onModuleInit();
+
+    expect(repository.findAllWithEncryptedKeys).toHaveBeenCalledTimes(1);
+    expect(settings.set).toHaveBeenCalledWith(
+      "servers_legacy_non_pem_reconciled_v1",
+      "true",
+    );
+  });
 });

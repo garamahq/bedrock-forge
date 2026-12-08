@@ -9,6 +9,8 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge as UiBadge } from "@/components/ui/badge";
+import { StatusBadge } from "@/components/ui/status-badge";
+import { customPluginRepoHref } from "@/pages/project-detail/plugins/utils";
 import { CustomPlugin } from "../types";
 import { useCheckPluginVersions, useUpdateInstalledPlugins } from "../hooks";
 
@@ -84,12 +86,18 @@ export function PluginsTable({
 
                   {/* Repo URL */}
                   <td className="px-5 py-4">
-                    <div className="flex items-center gap-2 group cursor-pointer">
-                      <span className="font-mono text-xs text-muted-foreground max-w-[200px] truncate">
+                    <a
+                      href={customPluginRepoHref(p.repo_url)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 group text-muted-foreground hover:text-primary transition-colors"
+                      title={p.repo_url}
+                    >
+                      <span className="font-mono text-xs max-w-[200px] truncate">
                         {p.repo_url.replace(/^git@github\.com:/, "")}
                       </span>
-                      <ExternalLink className="h-3 w-3 text-muted-foreground opacity-0 group-hover:opacity-100 transition-opacity" />
-                    </div>
+                      <ExternalLink className="h-3 w-3 shrink-0 opacity-70 group-hover:opacity-100 transition-opacity" />
+                    </a>
                   </td>
 
                   {/* Repo path */}
@@ -108,25 +116,30 @@ export function PluginsTable({
                       </span>
                     ) : outdated ? (
                       <div className="space-y-0.5">
-                        <UiBadge
-                          variant="warning"
-                          className="text-[10px] font-semibold"
-                        >
-                          Update available
-                        </UiBadge>
+                        <StatusBadge
+                          status="warning"
+                          label={
+                            p.latest_version
+                              ? `Update: ${p.latest_version}`
+                              : "Update available"
+                          }
+                          className="text-[10px]"
+                        />
                         <p className="text-[10px] text-muted-foreground">
                           {p.inventory_summary!.outdated} site
                           {p.inventory_summary!.outdated !== 1 ? "s" : ""}{" "}
                           behind latest
                         </p>
                       </div>
-                    ) : (p.inventory_summary?.installed ?? 0) > 0 ? (
-                      <UiBadge
-                        variant="success"
-                        className="text-[10px] font-semibold"
-                      >
-                        Up to date
-                      </UiBadge>
+                    ) : (p.inventory_summary?.installed ?? 0) > 0 ||
+                      p.latest_version ? (
+                      <div className="space-y-0.5">
+                        <StatusBadge
+                          status="ready"
+                          label={p.latest_version ?? "Up to date"}
+                          className="text-[10px]"
+                        />
+                      </div>
                     ) : (
                       <span className="text-xs text-muted-foreground italic">
                         Run check to verify
@@ -136,8 +149,8 @@ export function PluginsTable({
 
                   {/* Usage */}
                   <td className="px-5 py-4 text-center">
-                    <div className="inline-flex items-center gap-1.5 px-2 py-1 bg-indigo-50 dark:bg-indigo-950/30 text-indigo-600 dark:text-indigo-400 rounded-full border border-indigo-100 dark:border-indigo-900/30">
-                      <span className="text-xs font-bold">
+                    <div className="inline-flex items-center gap-1.5 px-2 py-1 bg-primary/10 text-primary rounded-full border border-primary/20">
+                      <span className="text-xs font-bold tabular-nums">
                         {p.inventory_summary?.installed ??
                           p._count.environment_plugins}
                       </span>

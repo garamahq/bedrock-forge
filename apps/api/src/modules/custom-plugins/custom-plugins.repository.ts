@@ -94,6 +94,16 @@ export class CustomPluginsRepository {
     });
   }
 
+  updateLatestVersion(id: bigint, latestVersion: string | null) {
+    return this.prisma.customPlugin.update({
+      where: { id },
+      data: {
+        latest_version: latestVersion,
+        version_checked_at: new Date(),
+      },
+    });
+  }
+
   updateLatestVersionForInstallations(
     id: bigint,
     latestVersion: string | null,

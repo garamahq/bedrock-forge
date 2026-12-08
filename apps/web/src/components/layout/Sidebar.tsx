@@ -10,7 +10,6 @@ import {
   type Role,
 } from "@bedrock-forge/shared";
 import { Separator } from "@/components/ui/separator";
-import { Switch } from "@/components/ui/switch";
 import {
   Tooltip,
   TooltipContent,
@@ -100,7 +99,7 @@ function NavItem({
       to={to}
       onClick={onNavigate}
       className={cn(
-        "flex items-center text-sm font-medium transition-all relative group w-full",
+        "flex items-center text-sm font-medium transition-colors relative group w-full",
         collapsed
           ? "justify-center px-0 py-2.5 rounded-lg mx-auto w-10 h-10"
           : "rounded-lg gap-3 px-3 py-2",
@@ -109,6 +108,12 @@ function NavItem({
           : "text-muted-foreground hover:bg-accent/70 hover:text-foreground",
       )}
     >
+      {isActive && !collapsed && (
+        <span
+          aria-hidden="true"
+          className="absolute left-0 top-1.5 bottom-1.5 w-0.5 rounded-r-full bg-primary"
+        />
+      )}
       <Icon
         className={cn(
           "h-4 w-4 shrink-0 transition-transform duration-150 group-hover:scale-105",
@@ -116,9 +121,6 @@ function NavItem({
         )}
       />
       {!collapsed && <span className="truncate">{label}</span>}
-      {isActive && !collapsed && (
-        <span className="ml-auto w-1.5 h-1.5 rounded-full bg-primary" />
-      )}
     </NavLink>
   );
 
@@ -179,13 +181,18 @@ export function SidebarInner({
               collapsed ? "justify-center" : "gap-2.5",
             )}
           >
-            <div className="w-7 h-7 rounded-lg bg-primary text-primary-foreground flex items-center justify-center font-bold text-sm shrink-0">
+            <div className="w-8 h-8 rounded-xl bg-primary text-primary-foreground flex items-center justify-center font-bold text-sm shrink-0 shadow-xs ring-1 ring-primary/25">
               B
             </div>
             {!collapsed && (
-              <span className="font-bold text-base tracking-tight truncate">
-                Bedrock Forge
-              </span>
+              <div className="min-w-0 leading-tight">
+                <span className="font-bold text-sm tracking-tight truncate block text-foreground">
+                  Bedrock Forge
+                </span>
+                <span className="text-[11px] text-muted-foreground truncate block">
+                  Ops Console
+                </span>
+              </div>
             )}
           </div>
         </div>
@@ -215,7 +222,7 @@ export function SidebarInner({
               <div key={group.label ?? "core"}>
                 {gi > 0 && <Separator className="my-2" />}
                 {!collapsed && group.label && (
-                  <p className="px-3 pb-1 pt-2 text-[10px] font-semibold uppercase tracking-widest text-muted-foreground/50 select-none">
+                  <p className="px-3 pb-1.5 pt-2.5 text-[11px] font-semibold tracking-tight text-muted-foreground/75 select-none">
                     {group.label}
                   </p>
                 )}
@@ -236,80 +243,47 @@ export function SidebarInner({
 
         <Separator />
 
-        {/* Dark mode toggle */}
+        {/* Footer: User & Theme */}
         <div
           className={cn(
             "flex items-center py-3 w-full",
-            collapsed ? "justify-center px-0" : "gap-2 px-4",
+            collapsed ? "flex-col gap-2 justify-center px-0" : "gap-2.5 px-3.5",
           )}
         >
-          {collapsed ? (
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <button
-                  type="button"
-                  onClick={toggleDarkMode}
-                  className="flex items-center justify-center w-8 h-8 rounded-md text-muted-foreground hover:bg-accent hover:text-foreground transition-colors"
-                >
-                  {darkMode ? (
-                    <Sun className="h-4 w-4" />
-                  ) : (
-                    <Moon className="h-4 w-4" />
-                  )}
-                </button>
-              </TooltipTrigger>
-              <TooltipContent side="right">
-                {darkMode ? "Light mode" : "Dark mode"}
-              </TooltipContent>
-            </Tooltip>
-          ) : (
-            <>
-              <span className="text-xs text-muted-foreground flex-1">
-                {darkMode ? (
-                  <span className="flex items-center gap-1.5">
-                    <Sun className="h-3 w-3" /> Light mode
-                  </span>
-                ) : (
-                  <span className="flex items-center gap-1.5">
-                    <Moon className="h-3 w-3" /> Dark mode
-                  </span>
-                )}
-              </span>
-              <Switch checked={darkMode} onCheckedChange={toggleDarkMode} />
-            </>
-          )}
-        </div>
-
-        <Separator />
-
-        {/* User info */}
-        <div
-          className={cn(
-            "flex items-center py-3 w-full",
-            collapsed ? "justify-center px-0" : "gap-3 px-4",
-          )}
-        >
-          <div className="w-7 h-7 rounded-full bg-primary/10 text-primary flex items-center justify-center text-xs font-bold shrink-0">
+          <div className="w-7 h-7 rounded-full bg-primary/12 text-primary flex items-center justify-center text-xs font-semibold shrink-0 ring-1 ring-primary/20">
             {initials}
           </div>
           {!collapsed && (
             <div className="min-w-0 flex-1">
-              <p className="text-xs font-medium truncate">
+              <p className="text-xs font-medium truncate text-foreground">
                 {user?.name || user?.email}
               </p>
-              {role && (
-                <p className="text-xs text-muted-foreground capitalize">
-                  {role}
-                </p>
-              )}
+              <p className="text-[11px] text-muted-foreground truncate">
+                {role ? <span className="capitalize">{role}</span> : "Operator"}
+                <span className="opacity-50"> · v{__APP_VERSION__}</span>
+              </p>
             </div>
           )}
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <button
+                type="button"
+                onClick={toggleDarkMode}
+                aria-label={darkMode ? "Switch to light mode" : "Switch to dark mode"}
+                className="flex items-center justify-center w-8 h-8 rounded-lg text-muted-foreground hover:bg-accent hover:text-foreground transition-colors cursor-pointer shrink-0"
+              >
+                {darkMode ? (
+                  <Sun className="h-4 w-4" />
+                ) : (
+                  <Moon className="h-4 w-4" />
+                )}
+              </button>
+            </TooltipTrigger>
+            <TooltipContent side={collapsed ? "right" : "top"}>
+              {darkMode ? "Light mode" : "Dark mode"}
+            </TooltipContent>
+          </Tooltip>
         </div>
-        {!collapsed && (
-          <p className="px-4 pb-3 text-[10px] text-muted-foreground/40 select-none">
-            v{__APP_VERSION__}
-          </p>
-        )}
       </div>
     </TooltipProvider>
   );

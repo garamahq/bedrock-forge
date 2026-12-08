@@ -606,11 +606,16 @@ export interface Project {
 
 // ─── Git Deploy Payloads ───────────────────────────────────────────────────────
 
+export const GitDeploySourceSchema = z.enum(["branch", "latest_release"]);
+export type GitDeploySource = z.infer<typeof GitDeploySourceSchema>;
+
 export const GitDeployPayloadSchema = z.object({
   environmentId: z.number().int().positive(),
   jobExecutionId: z.number().int().positive(),
   branch: z.string().optional(),
   commitSha: z.string().optional(),
+  useLatestRelease: z.boolean().optional(),
+  releaseTag: z.string().optional(),
   runComposer: z.boolean().default(true),
   updateDb: z.boolean().default(true),
   flushCache: z.boolean().default(true),
@@ -664,3 +669,139 @@ export const WpDbExportPayloadSchema = z.object({
   environmentId: z.number().int().positive(),
 });
 export type WpDbExportPayload = z.infer<typeof WpDbExportPayloadSchema>;
+
+// ─── Unified Preflight Checks ─────────────────────────────────────────────────
+
+export const PreflightStatusSchema = z.enum(["pass", "warn", "block"]);
+export type PreflightStatus = z.infer<typeof PreflightStatusSchema>;
+
+export const PreflightOperationSchema = z.enum([
+  "sync:clone",
+  "sync:push",
+  "sync:updates",
+  "plugin:update",
+  "git:deploy",
+]);
+export type PreflightOperation = z.infer<typeof PreflightOperationSchema>;
+
+export const PreflightCheckItemSchema = z.object({
+  id: z.string().min(1),
+  title: z.string().min(1),
+  status: PreflightStatusSchema,
+  summary: z.string(),
+  detail: z.string().optional(),
+});
+export type PreflightCheckItem = z.infer<typeof PreflightCheckItemSchema>;
+
+export const PreflightReportSchema = z.object({
+  operation: PreflightOperationSchema,
+  sourceEnvironmentId: z.number().int().positive().optional(),
+  targetEnvironmentId: z.number().int().positive(),
+  scope: z.enum(["database", "files", "both"]).optional(),
+  overall: PreflightStatusSchema,
+  checkedAt: z.string(),
+  durationMs: z.number().nonnegative(),
+  checks: z.array(PreflightCheckItemSchema),
+});
+export type PreflightReport = z.infer<typeof PreflightReportSchema>;
+
+// ─── Composer Updates Sync (Phase 3) ──────────────────────────────────────────
+
+export const SAFE_EXTENSION_SLUG_RE = /^[a-z0-9][a-z0-9._-]*$/i;
+
+export const UpdatesSyncModeSchema = z.enum(["lockfile", "selective"]);
+export type UpdatesSyncMode = z.infer<typeof UpdatesSyncModeSchema>;
+
+export const ExtensionManagementSchema = z.enum([
+  "composer",
+  "monorepo",
+  "custom",
+]);
+export type ExtensionManagement = z.infer<typeof ExtensionManagementSchema>;
+
+export const VersionDiffStatusSchema = z.enum([
+  "match",
+  "source_newer",
+  "target_newer",
+  "source_only",
+  "target_only",
+  "differs",
+]);
+export type VersionDiffStatus = z.infer<typeof VersionDiffStatusSchema>;
+
+export const UpdatesCompareKindSchema = z.enum(["core", "plugin", "theme"]);
+export type UpdatesCompareKind = z.infer<typeof UpdatesCompareKindSchema>;
+
+export const UpdatesCompareItemSchema = z.object({
+  kind: UpdatesCompareKindSchema,
+  slug: z.string(),
+  name: z.string(),
+  packageName: z.string().nullable(),
+  management: ExtensionManagementSchema,
+  sourceVersion: z.string().nullable(),
+  targetVersion: z.string().nullable(),
+  sourceConstraint: z.string().nullable(),
+  targetConstraint: z.string().nullable(),
+  sourceLockedVersion: z.string().nullable(),
+  targetLockedVersion: z.string().nullable(),
+  sourceLockedRef: z.string().nullable().optional(),
+  targetLockedRef: z.string().nullable().optional(),
+  status: VersionDiffStatusSchema,
+  selectable: z.boolean(),
+});
+export type UpdatesCompareItem = z.infer<typeof UpdatesCompareItemSchema>;
+
+export const UpdatesCompareResponseSchema = z.object({
+  sourceEnvironmentId: z.number().int().positive(),
+  targetEnvironmentId: z.number().int().positive(),
+  sourceIsBedrock: z.boolean(),
+  targetIsBedrock: z.boolean(),
+  composerLockInSync: z.boolean(),
+  comparedAt: z.string(),
+  durationMs: z.number().nonnegative(),
+  core: UpdatesCompareItemSchema,
+  plugins: z.array(UpdatesCompareItemSchema),
+  themes: z.array(UpdatesCompareItemSchema),
+  warnings: z.array(z.string()),
+  unreachableRepositories: z.array(z.string()).optional(),
+  sourceLockfileOutOfDate: z.boolean().optional(),
+  targetLockfileOutOfDate: z.boolean().optional(),
+  diskDrifts: z.array(z.string()).optional(),
+});
+export type UpdatesCompareResponse = z.infer<
+  typeof UpdatesCompareResponseSchema
+>;
+
+export const SyncUpdatesPayloadSchema = z
+  .object({
+    sourceEnvironmentId: z.number().int().positive(),
+    targetEnvironmentId: z.number().int().positive(),
+    jobExecutionId: z.number().int().positive(),
+    mode: UpdatesSyncModeSchema,
+    includeCore: z.boolean().default(false),
+    pluginSlugs: z
+      .array(z.string().regex(SAFE_EXTENSION_SLUG_RE))
+      .default([]),
+    themeSlugs: z
+      .array(z.string().regex(SAFE_EXTENSION_SLUG_RE))
+      .default([]),
+    skipSafetyBackup: z.boolean().default(false).optional(),
+    removeTargetOnly: z.boolean().default(false).optional(),
+  })
+  .refine((d) => d.sourceEnvironmentId !== d.targetEnvironmentId, {
+    message: "Source and target environments must be different",
+    path: ["targetEnvironmentId"],
+  })
+  .refine(
+    (d) =>
+      d.mode === "lockfile" ||
+      d.includeCore ||
+      d.pluginSlugs.length > 0 ||
+      d.themeSlugs.length > 0,
+    {
+      message:
+        "Selective updates sync requires WordPress Core or at least one plugin or theme selected.",
+      path: ["pluginSlugs"],
+    },
+  );
+export type SyncUpdatesPayload = z.infer<typeof SyncUpdatesPayloadSchema>;

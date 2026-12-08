@@ -19,13 +19,15 @@ function fixture(valid = true) {
   writeFileSync(join(site, "web/app/themes/divi/style.css"), "Theme Name: Divi\ncustom=true\n");
   writeFileSync(join(repo, valid ? "secure-guard.php" : "readme.txt"), valid ? "<?php\n/* Plugin Name: Secure Guard */\n" : "invalid\n");
   const git = join(bin, "git");
-  writeFileSync(git, `#!/usr/bin/env bash\nset -e\nif [ "$1" = "clone" ]; then dest="\${@: -1}"; mkdir -p "$dest"; cp -a "$FAKE_GIT_REPO"/. "$dest"/; exit 0; fi\nif [ "$1" = "-C" ]; then echo 0123456789abcdef0123456789abcdef01234567; exit 0; fi\nexit 2\n`);
+  writeFileSync(git, `#!/usr/bin/env bash\nset -e\nif [ "$1" = "clone" ]; then echo "$*" > "$FAKE_GIT_LOG"; dest="\${@: -1}"; mkdir -p "$dest"; cp -a "$FAKE_GIT_REPO"/. "$dest"/; exit 0; fi\nif [ "$1" = "-C" ]; then echo 0123456789abcdef0123456789abcdef01234567; exit 0; fi\nexit 2\n`);
   chmodSync(git, 0o755);
-  return { root, site, repo, env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, FAKE_GIT_REPO: repo } };
+  return { root, site, repo, gitLog: join(root, "git.log"), env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, FAKE_GIT_REPO: repo, FAKE_GIT_LOG: join(root, "git.log") } };
 }
 
-function run(site: string, env: NodeJS.ProcessEnv, action = "add") {
-  return execFileSync("php", [manager, `--action=${action}`, `--docroot=${site}`, "--slug=wp-secure-guard", "--repo-url=https://github.com/satusdev/wp-secure-guard.git", "--repo-path=.", "--type=plugin"], { env, encoding: "utf8" });
+function run(site: string, env: NodeJS.ProcessEnv, action = "add", tag?: string) {
+  const args = [manager, `--action=${action}`, `--docroot=${site}`, "--slug=wp-secure-guard", "--repo-url=https://github.com/satusdev/wp-secure-guard.git", "--repo-path=.", "--type=plugin"];
+  if (tag) args.push(`--tag=${tag}`);
+  return execFileSync("php", args, { env, encoding: "utf8" });
 }
 
 const hasPhp = (() => {
@@ -49,6 +51,25 @@ suite("atomic GitHub extension manager", () => {
       expect(existsSync(join(f.site, "web/app/plugins/wp-secure-guard/secure-guard.php"))).toBe(true);
       expect(JSON.parse(readFileSync(join(f.site, "web/app/plugins/wp-secure-guard/.bedrock-forge-source.json"), "utf8"))).toMatchObject({ repo_url: "https://github.com/satusdev/wp-secure-guard.git" });
     } finally { rmSync(f.root, { recursive: true, force: true }); }
+  });
+
+  it("clones the requested release tag via --branch and records release_tag in metadata", () => {
+    const f = fixture();
+    try {
+      const res = JSON.parse(run(f.site, f.env, "add", "v2.3.0"));
+      expect(res).toMatchObject({ success: true, tag: "v2.3.0" });
+      expect(readFileSync(f.gitLog, "utf8")).toContain("--branch v2.3.0");
+      expect(
+        JSON.parse(
+          readFileSync(
+            join(f.site, "web/app/plugins/wp-secure-guard/.bedrock-forge-source.json"),
+            "utf8",
+          ),
+        ),
+      ).toMatchObject({ release_tag: "v2.3.0" });
+    } finally {
+      rmSync(f.root, { recursive: true, force: true });
+    }
   });
 
   it("restores the previous plugin when staged validation fails", () => {

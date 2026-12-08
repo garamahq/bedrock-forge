@@ -9,8 +9,9 @@ import {
   ExternalLink,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Badge, type BadgeProps } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
-import { toast } from "@/hooks/use-toast";
+import { showEnhancedErrorToast } from "@/lib/error-explanation";
 import {
   Dialog,
   DialogContent,
@@ -51,8 +52,8 @@ export function WpUsersSection({
       );
       setLoginResult(result);
       setLoginDialogOpen(true);
-    } catch {
-      toast({ title: "Failed to create login link", variant: "destructive" });
+    } catch (err) {
+      showEnhancedErrorToast(err, "Failed to create login link");
     } finally {
       setLoadingUserId(null);
     }
@@ -66,15 +67,12 @@ export function WpUsersSection({
     });
   }
 
-  const ROLE_COLORS: Record<string, string> = {
-    administrator:
-      "bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400",
-    editor: "bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-400",
-    author:
-      "bg-purple-100 text-purple-700 dark:bg-purple-900/30 dark:text-purple-400",
-    contributor:
-      "bg-orange-100 text-orange-700 dark:bg-orange-900/30 dark:text-orange-400",
-    subscriber: "bg-gray-100 text-gray-700 dark:bg-gray-800 dark:text-gray-400",
+  const ROLE_VARIANTS: Record<string, NonNullable<BadgeProps["variant"]>> = {
+    administrator: "destructive",
+    editor: "info",
+    author: "default",
+    contributor: "warning",
+    subscriber: "secondary",
   };
 
   return (
@@ -155,12 +153,13 @@ export function WpUsersSection({
                         </div>
                         <div className="flex flex-wrap gap-1 shrink-0">
                           {roles.map((role) => (
-                            <span
+                            <Badge
                               key={role}
-                              className={`px-1.5 py-0.5 rounded text-[10px] font-medium ${ROLE_COLORS[role] ?? "bg-muted text-muted-foreground"}`}
+                              variant={ROLE_VARIANTS[role] ?? "secondary"}
+                              className="px-1.5 py-0 text-[10px] rounded"
                             >
                               {role}
-                            </span>
+                            </Badge>
                           ))}
                         </div>
                       </div>

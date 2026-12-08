@@ -3,6 +3,7 @@ import { XCircle, ChevronUp, ChevronDown } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { ExecutionLogPanel } from "@/components/ui/execution-log-panel";
+import { InlineErrorAlert } from "@/lib/error-explanation";
 import { JobProgress, JobResult } from "../types";
 
 export function JobProgressPanel({
@@ -56,19 +57,22 @@ export function JobProgressPanel({
           </div>
         </>
       )}
-      {jobDone && (
+      {jobDone && jobDone.status === "completed" && (
         <div className="flex items-center gap-2">
-          <Badge
-            variant={jobDone.status === "completed" ? "default" : "destructive"}
-          >
-            {jobDone.status === "completed" ? "Completed" : "Failed"}
-          </Badge>
+          <Badge variant="default">Completed</Badge>
           {jobDone.message && (
             <span className="text-sm text-muted-foreground">
               {jobDone.message}
             </span>
           )}
         </div>
+      )}
+
+      {jobDone && jobDone.status === "failed" && (
+        <InlineErrorAlert
+          error={jobDone.message ?? "Job failed"}
+          title="Operation failed"
+        />
       )}
 
       {jobExecutionId && (

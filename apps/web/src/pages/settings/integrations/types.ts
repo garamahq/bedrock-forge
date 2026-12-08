@@ -23,3 +23,9 @@ export interface PagespeedStatus {
   hasApiKey: boolean;
   apiKeyPreview: string | null;
 }
+
+export interface GithubStatus {
+  configured: boolean;
+  hasToken: boolean;
+  tokenPreview: string | null;
+}

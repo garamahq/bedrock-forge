@@ -194,12 +194,12 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
 
   return (
     <Dialog open={open} onOpenChange={(v) => !v && onClose()}>
-      <DialogContent className="p-0 max-w-2xl gap-0 overflow-hidden">
+      <DialogContent className="p-0 max-w-2xl gap-0 overflow-hidden rounded-xl border-border/80">
         <DialogHeader className="sr-only">
           <DialogTitle>Search</DialogTitle>
         </DialogHeader>
 
-        <div className="flex items-center gap-2 border-b px-4 py-3">
+        <div className="flex items-center gap-2.5 border-b border-border/60 px-4 py-3 bg-muted/20">
           <Search className="h-4 w-4 shrink-0 text-muted-foreground" />
           <input
             ref={inputRef}
@@ -280,7 +280,7 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
             return (
               <div key={`${item.type}-${item.id}`}>
                 {groupLabel && (
-                  <div className="px-4 pb-1 pt-2 text-[10px] font-semibold uppercase tracking-widest text-muted-foreground/60 select-none">
+                  <div className="px-4 pb-1 pt-2.5 text-[11px] font-semibold tracking-tight text-muted-foreground/75 select-none">
                     {groupLabel}
                   </div>
                 )}
@@ -292,10 +292,10 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
                   data-index={i}
                   onClick={() => handleSelect(item)}
                   onMouseEnter={() => setActiveIndex(i)}
-                  className={`w-full flex items-center gap-3 px-4 py-2.5 text-sm text-left transition-colors ${
+                  className={`w-full flex items-center gap-3 px-4 py-2.5 text-sm text-left transition-colors cursor-pointer ${
                     i === activeIndex
-                      ? "bg-accent text-accent-foreground"
-                      : "text-foreground"
+                      ? "bg-primary/10 text-foreground"
+                      : "text-foreground hover:bg-muted/50"
                   }`}
                 >
                   <Icon
@@ -324,15 +324,15 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
           })}
         </div>
 
-        <div className="border-t px-4 py-2 flex items-center gap-4 text-xs text-muted-foreground">
-          <span>
-            <kbd className="font-mono">↑↓</kbd> navigate
+        <div className="border-t border-border/60 bg-muted/25 px-4 py-2 flex items-center gap-4 text-xs text-muted-foreground">
+          <span className="inline-flex items-center gap-1">
+            <kbd className="rounded border border-border/70 bg-card px-1.5 py-0.5 font-mono text-[10px]">↑↓</kbd> navigate
           </span>
-          <span>
-            <kbd className="font-mono">↵</kbd> select
+          <span className="inline-flex items-center gap-1">
+            <kbd className="rounded border border-border/70 bg-card px-1.5 py-0.5 font-mono text-[10px]">↵</kbd> select
           </span>
-          <span>
-            <kbd className="font-mono">Esc</kbd> close
+          <span className="inline-flex items-center gap-1">
+            <kbd className="rounded border border-border/70 bg-card px-1.5 py-0.5 font-mono text-[10px]">Esc</kbd> close
           </span>
         </div>
       </DialogContent>

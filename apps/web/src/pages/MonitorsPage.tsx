@@ -133,7 +133,7 @@ function StatusDot({ status }: { status: number | null }) {
   return (
     <span
       className={`inline-block w-2 h-2 rounded-full ${
-        isHttpStatusWorking(status) ? "bg-green-500" : "bg-red-500"
+        isHttpStatusWorking(status) ? "bg-success" : "bg-destructive"
       }`}
     />
   );
@@ -150,14 +150,14 @@ function SslBadge({ monitor }: { monitor: Monitor }) {
     );
   const color =
     days <= 7
-      ? "text-red-500"
+      ? "text-destructive"
       : days <= 30
-        ? "text-yellow-500"
-        : "text-green-500";
+        ? "text-warning"
+        : "text-success";
   return (
     <span
       title={`SSL: ${days}d remaining${monitor.ssl_issuer ? " · " + monitor.ssl_issuer : ""}`}
-      className={`flex items-center gap-0.5 text-[10px] font-medium ${color}`}
+      className={`flex items-center gap-0.5 text-[10px] font-medium tabular-nums ${color}`}
     >
       <Shield className="h-3 w-3" />
       {days}d
@@ -176,7 +176,7 @@ function DnsBadge({ monitor }: { monitor: Monitor }) {
   return (
     <span title={`DNS: ${monitor.dns_resolves ? "resolves" : "FAILED"}`}>
       <Globe
-        className={`h-3 w-3 ${monitor.dns_resolves ? "text-green-500" : "text-red-500"}`}
+        className={`h-3 w-3 ${monitor.dns_resolves ? "text-success" : "text-destructive"}`}
       />
     </span>
   );
@@ -195,7 +195,7 @@ function KeywordBadge({ monitor }: { monitor: Monitor }) {
       title={`Keyword "${monitor.keyword}": ${monitor.keyword_found ? "found" : "NOT FOUND"}`}
     >
       <Type
-        className={`h-3 w-3 ${monitor.keyword_found ? "text-green-500" : "text-red-500"}`}
+        className={`h-3 w-3 ${monitor.keyword_found ? "text-success" : "text-destructive"}`}
       />
     </span>
   );
@@ -718,12 +718,12 @@ export function MonitorsPage() {
           >
             <StatusDot status={m.last_status} />
             <span
-              className={`text-xs font-medium ${
+              className={`text-xs font-medium tabular-nums ${
                 m.last_status === null
                   ? "text-muted-foreground"
                   : isHttpStatusWorking(m.last_status)
-                    ? "text-green-600 dark:text-green-400"
-                    : "text-red-600 dark:text-red-400"
+                    ? "text-success"
+                    : "text-destructive"
               }`}
             >
               {m.last_status ?? "pending"}
@@ -762,7 +762,7 @@ export function MonitorsPage() {
         const pct = parseFloat(String(m.uptime_pct ?? 0));
         return (
           <span
-            className={`font-mono ${pct >= 99 ? "text-green-600 dark:text-green-400" : pct >= 95 ? "text-yellow-600 dark:text-yellow-400" : "text-red-600 dark:text-red-400"}`}
+            className={`font-mono tabular-nums ${pct >= 99 ? "text-success" : pct >= 95 ? "text-warning" : "text-destructive"}`}
           >
             {pct.toFixed(2)}%
           </span>

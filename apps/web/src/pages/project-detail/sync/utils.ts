@@ -19,5 +19,6 @@ export function durationLabel(
 export function jobTypeLabel(row: JobExecutionRow): string {
   if (row.job_type === "sync:push") return "Push";
   if (row.job_type === "sync:clone") return "Clone";
+  if (row.job_type === "sync:updates") return "Updates";
   return row.environment?.type ?? "\u2014";
 }

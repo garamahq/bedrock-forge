@@ -1,0 +1,124 @@
+import { screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { renderWithProviders } from "@/test/render-with-providers";
+import { ProjectDetailPage } from "./ProjectDetailPage";
+
+const apiMocks = vi.hoisted(() => ({
+  get: vi.fn(),
+  post: vi.fn(),
+  put: vi.fn(),
+  patch: vi.fn(),
+  delete: vi.fn(),
+}));
+
+vi.mock("@/lib/api-client", () => ({ api: apiMocks }));
+vi.mock("@/lib/websocket", () => ({
+  useWebSocketEvent: () => undefined,
+  useSubscribeEnvironment: () => undefined,
+}));
+vi.mock("@/hooks/use-toast", () => ({ toast: vi.fn() }));
+vi.mock("react-router-dom", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("react-router-dom")>();
+  return {
+    ...actual,
+    useParams: () => ({ id: "4" }),
+  };
+});
+
+beforeAll(() => {
+  if (!Element.prototype.hasPointerCapture) {
+    Element.prototype.hasPointerCapture = () => false;
+  }
+  if (!Element.prototype.releasePointerCapture) {
+    Element.prototype.releasePointerCapture = () => undefined;
+  }
+  if (!Element.prototype.scrollIntoView) {
+    Element.prototype.scrollIntoView = () => undefined;
+  }
+});
+
+const mockProject = {
+  id: 4,
+  name: "Alnosd Portal",
+  status: "active",
+  client: { id: 1, name: "Lamah Client" },
+  hosting_package: { id: 1, name: "Managed Pro", price_monthly: 50 },
+  support_package: null,
+  github_repo: "acme/alnosd",
+  created_at: "2026-01-01T00:00:00Z",
+  environments: [
+    {
+      id: 10,
+      type: "staging",
+      url: "https://alnosd.staging.ly",
+      root_path: "/home/alnosd.staging.ly/public_html",
+      google_drive_folder_id: null,
+      git_branch: "main",
+      git_deploy_source: "branch",
+      server: {
+        id: 1,
+        name: "Lamah Staging",
+        ip_address: "10.0.0.2",
+        status: "online",
+      },
+    },
+    {
+      id: 11,
+      type: "production",
+      url: "https://alnosd.org",
+      root_path: "/home/alnosd.org/public_html",
+      google_drive_folder_id: "gdrive-123",
+      git_branch: "main",
+      git_deploy_source: "latest_release",
+      server: {
+        id: 2,
+        name: "Lamah Clients",
+        ip_address: "10.0.0.3",
+        status: "online",
+      },
+    },
+  ],
+};
+
+describe("ProjectDetailPage", () => {
+  beforeEach(() => {
+    apiMocks.get.mockReset();
+    apiMocks.get.mockImplementation(async (path: string) => {
+      if (path === "/projects/4") return mockProject;
+      if (path === "/projects/4/environments") return mockProject.environments;
+      if (path === "/clients?limit=100") return { items: [] };
+      if (path === "/packages/hosting") return [];
+      if (path === "/packages/support") return [];
+      if (path === "/servers?limit=100") return { items: [] };
+      if (path === "/tags") return [];
+      if (path.includes("/wp-actions/maintenance-status")) {
+        return { success: true, enabled: false };
+      }
+      if (path.includes("/git/deploy-key")) {
+        return { publicKey: "ssh-ed25519 AAAA", keyType: "ed25519", isGenerated: false };
+      }
+      if (path.includes("/job-executions") || path.includes("/sync/history")) {
+        return { data: [], total: 0, page: 1, limit: 15, totalPages: 0 };
+      }
+      if (path.includes("/history")) {
+        return { data: [], total: 0, page: 1, limit: 25, totalPages: 0 };
+      }
+      return [];
+    });
+  });
+
+  it("hides EnvironmentQuickBar on project-wide tabs (environments, sync) and shows it on single-env tabs (deploy)", async () => {
+    renderWithProviders(<ProjectDetailPage />);
+
+    expect(await screen.findByText("Alnosd Portal")).toBeVisible();
+    expect(screen.queryByText("Active environment")).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("tab", { name: /Git & Deploy/i }));
+    expect(await screen.findByText("Active environment")).toBeVisible();
+    expect(screen.getAllByText("Latest Release").length).toBeGreaterThan(0);
+
+    await userEvent.click(screen.getByRole("tab", { name: /^Sync$/i }));
+    expect(screen.queryByText("Active environment")).not.toBeInTheDocument();
+  });
+});

@@ -1,5 +1,9 @@
 import { Test } from "@nestjs/testing";
-import { BadRequestException, NotFoundException } from "@nestjs/common";
+import {
+  BadRequestException,
+  ForbiddenException,
+  NotFoundException,
+} from "@nestjs/common";
 import { getQueueToken } from "@nestjs/bullmq";
 import { SyncService } from "./sync.service";
 import { SyncRepository } from "./sync.repository";
@@ -117,26 +121,58 @@ describe("SyncService", () => {
       expect(result).toEqual({ jobExecutionId: 10, jobId: "bull-clone-1" });
     });
 
-    it("enqueues clone job when skipSafetyBackup is true even without GDrive folder", async () => {
+    it("enqueues clone job when an admin sets skipSafetyBackup even without GDrive folder", async () => {
       repo.hasActiveJob.mockResolvedValue(false);
       orchestrator.enqueue.mockResolvedValue({
         jobExecutionId: 11,
         jobId: "bull-clone-2",
       });
 
-      const result = await svc.enqueueClone({
-        sourceEnvironmentId: 1,
-        targetEnvironmentId: 2,
-        skipSafetyBackup: true,
-      });
+      const result = await svc.enqueueClone(
+        {
+          sourceEnvironmentId: 1,
+          targetEnvironmentId: 2,
+          skipSafetyBackup: true,
+        },
+        ["admin"],
+      );
 
       expect(repo.findEnvironmentById).not.toHaveBeenCalled();
       expect(orchestrator.enqueue).toHaveBeenCalled();
       expect(result).toEqual({ jobExecutionId: 11, jobId: "bull-clone-2" });
     });
+
+    it("forbids non-admins from skipping the safety backup", async () => {
+      await expect(
+        svc.enqueueClone(
+          {
+            sourceEnvironmentId: 1,
+            targetEnvironmentId: 2,
+            skipSafetyBackup: true,
+          },
+          ["manager"],
+        ),
+      ).rejects.toThrow(ForbiddenException);
+      expect(orchestrator.enqueue).not.toHaveBeenCalled();
+    });
   });
 
   describe("enqueuePush", () => {
+    it("forbids non-admins from skipping the safety backup", async () => {
+      await expect(
+        svc.enqueuePush(
+          {
+            sourceEnvironmentId: 1,
+            targetEnvironmentId: 2,
+            scope: "database",
+            skipSafetyBackup: true,
+          },
+          ["manager"],
+        ),
+      ).rejects.toThrow(ForbiddenException);
+      expect(orchestrator.enqueue).not.toHaveBeenCalled();
+    });
+
     it("throws BadRequestException when source and target environments are equal (#82)", async () => {
       await expect(
         svc.enqueuePush({
@@ -151,6 +187,11 @@ describe("SyncService", () => {
     });
 
     it("throws BadRequestException when target environment already has an active job", async () => {
+      repo.findEnvironmentById.mockResolvedValue({
+        id: BigInt(2),
+        google_drive_folder_id: "folder-xyz",
+        project: { status: "active" },
+      });
       repo.hasActiveJob.mockResolvedValue(true);
 
       await expect(
@@ -165,7 +206,66 @@ describe("SyncService", () => {
       expect(orchestrator.enqueue).not.toHaveBeenCalled();
     });
 
+    it("throws BadRequestException when target project is archived", async () => {
+      repo.findEnvironmentById.mockResolvedValue({
+        id: BigInt(2),
+        google_drive_folder_id: "folder-xyz",
+        project: { status: "archived" },
+      });
+
+      await expect(
+        svc.enqueuePush({
+          sourceEnvironmentId: 1,
+          targetEnvironmentId: 2,
+          scope: "files",
+        }),
+      ).rejects.toThrow(/archived/i);
+      expect(orchestrator.enqueue).not.toHaveBeenCalled();
+    });
+
+    it("throws BadRequestException when database/both push target lacks google_drive_folder_id", async () => {
+      repo.findEnvironmentById.mockResolvedValue({
+        id: BigInt(2),
+        google_drive_folder_id: null,
+        project: { status: "active" },
+      });
+
+      await expect(
+        svc.enqueuePush({
+          sourceEnvironmentId: 1,
+          targetEnvironmentId: 2,
+          scope: "database",
+        }),
+      ).rejects.toThrow(/Google Drive folder/i);
+      expect(orchestrator.enqueue).not.toHaveBeenCalled();
+    });
+
+    it("allows files-only push without google_drive_folder_id when project is active", async () => {
+      repo.findEnvironmentById.mockResolvedValue({
+        id: BigInt(2),
+        google_drive_folder_id: null,
+        project: { status: "active" },
+      });
+      repo.hasActiveJob.mockResolvedValue(false);
+      orchestrator.enqueue.mockResolvedValue({
+        jobExecutionId: 13,
+        jobId: "bull-push-files",
+      });
+
+      const result = await svc.enqueuePush({
+        sourceEnvironmentId: 1,
+        targetEnvironmentId: 2,
+        scope: "files",
+      });
+      expect(result).toEqual({ jobExecutionId: 13, jobId: "bull-push-files" });
+    });
+
     it("enqueues push job when no active job is running", async () => {
+      repo.findEnvironmentById.mockResolvedValue({
+        id: BigInt(2),
+        google_drive_folder_id: "folder-xyz",
+        project: { status: "active" },
+      });
       repo.hasActiveJob.mockResolvedValue(false);
       orchestrator.enqueue.mockResolvedValue({
         jobExecutionId: 12,

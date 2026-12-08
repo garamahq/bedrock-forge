@@ -726,6 +726,59 @@ describe("EnvironmentsService", () => {
       expect(res).toHaveProperty("jobExecutionId");
     });
 
+    it("triggerDeployWebhook deploys published GitHub release when git_deploy_source is latest_release", async () => {
+      repo.findById.mockResolvedValue({
+        ...mockEnvWithGit,
+        git_deploy_source: "latest_release",
+      });
+      const deploySpy = jest.spyOn(svc, "deployGit");
+
+      const res = await svc.triggerDeployWebhook(1, {
+        token: "secret-token-123456",
+        event: "release",
+        body: {
+          action: "published",
+          release: {
+            tag_name: "v2.4.0",
+            draft: false,
+            prerelease: false,
+          },
+        },
+      });
+
+      expect(res).toHaveProperty("jobExecutionId");
+      expect(deploySpy).toHaveBeenCalledWith(1, {
+        releaseTag: "v2.4.0",
+        useLatestRelease: true,
+      });
+    });
+
+    it("triggerDeployWebhook skips prereleases and branch pushes when git_deploy_source is latest_release", async () => {
+      repo.findById.mockResolvedValue({
+        ...mockEnvWithGit,
+        git_deploy_source: "latest_release",
+      });
+      const deploySpy = jest.spyOn(svc, "deployGit");
+
+      const prerelease = await svc.triggerDeployWebhook(1, {
+        token: "secret-token-123456",
+        event: "release",
+        body: {
+          action: "published",
+          release: { tag_name: "v2.5.0-rc.1", draft: false, prerelease: true },
+        },
+      });
+      expect(prerelease).toMatchObject({ status: "skipped" });
+
+      const branchPush = await svc.triggerDeployWebhook(1, {
+        token: "secret-token-123456",
+        event: "push",
+        body: { ref: "refs/heads/main", after: "deadbeef1234" },
+      });
+      expect(branchPush).toMatchObject({ status: "skipped" });
+      expect(deploySpy).not.toHaveBeenCalled();
+    });
+
     it("getServerDeployKey returns existing server public SSH key", async () => {
       repo.findById.mockResolvedValue(mockEnvWithGit);
       serversService.getServerSshConfig.mockResolvedValue({

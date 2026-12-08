@@ -371,6 +371,7 @@ export class EnvironmentsRepository {
       git_last_deployed_at?: Date;
       git_remote_url?: string;
       git_branch?: string;
+      git_deploy_source?: "branch" | "latest_release";
       deploy_webhook_token?: string;
     },
   ) {

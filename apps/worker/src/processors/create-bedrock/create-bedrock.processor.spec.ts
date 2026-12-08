@@ -755,6 +755,48 @@ describe("CreateBedrockProcessor clone & git deploy safety (#90, #91, #92, #110,
     },
   );
 
+  it("fetches tags and checks out latest release tag when useLatestRelease is true", async () => {
+    prisma.environment.findUniqueOrThrow.mockResolvedValue(makeEnvRecord());
+    const executed: string[] = [];
+    tgtExecutor.execute.mockImplementation(async (cmd: string) => {
+      executed.push(cmd);
+      if (cmd.includes("command -v git") || cmd.includes("test -d") || cmd.includes("test -f")) {
+        return { code: 0, stdout: cmd.includes("test -f") ? "found" : "yes", stderr: "" };
+      }
+      if (cmd.includes("git tag --sort=-v:refname")) {
+        return { code: 0, stdout: "v2.4.1\n", stderr: "" };
+      }
+      if (cmd.includes("git rev-parse HEAD")) {
+        return {
+          code: 0,
+          stdout: "feedface1234567890\nfeedface1234567890\n",
+          stderr: "",
+        };
+      }
+      return { code: 0, stdout: "ok", stderr: "" };
+    });
+
+    await processor.process(
+      makeGitDeployJob({
+        useLatestRelease: true,
+        runComposer: false,
+        updateDb: false,
+        flushCache: false,
+      }),
+    );
+
+    expect(executed.some((c) => c.includes("git fetch --tags"))).toBe(true);
+    expect(executed.some((c) => c.includes("refs/tags/v2.4.1"))).toBe(true);
+    expect(prisma.environment.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: BigInt(42) },
+        data: expect.objectContaining({
+          git_current_commit: "feedface1234567890",
+        }),
+      }),
+    );
+  });
+
   it("fails git deploy if verified HEAD does not match requested commitSha or remote ref (#92)", async () => {
     prisma.environment.findUniqueOrThrow.mockResolvedValue(makeEnvRecord());
     const executed: string[] = [];

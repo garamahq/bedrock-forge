@@ -96,7 +96,7 @@ export function InstalledPluginsInventory() {
       header: "Updates",
       render: (item) =>
         item.update_available ? (
-          <div className="text-xs font-medium text-amber-600 dark:text-amber-400">
+          <div className="text-xs font-medium text-warning">
             {item.latest_version ?? "Available"}
           </div>
         ) : (

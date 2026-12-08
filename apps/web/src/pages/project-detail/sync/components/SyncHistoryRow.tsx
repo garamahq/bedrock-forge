@@ -5,6 +5,10 @@ import {
   ExecutionLogPanel,
   ExpandLogButton,
 } from "@/components/ui/execution-log-panel";
+import {
+  InlineErrorAlert,
+  parseErrorExplanation,
+} from "@/lib/error-explanation";
 import { JobExecutionRow } from "../types";
 import { durationLabel, jobTypeLabel } from "../utils";
 import { StatusIcon } from "./EnvCard";
@@ -20,19 +24,14 @@ export function SyncHistoryRow({
 }) {
   const [expanded, setExpanded] = useState(false);
   const isActive = row.status === "active" || row.status === "pending";
-  const execRejected =
-    row.last_error?.includes("Unable to exec") ||
-    row.last_error?.includes("SSH server rejected the remote command request");
-  const errorLabel = execRejected
-    ? "SSH command rejected — see log"
-    : row.last_error === "Not connected"
-      ? "SSH connection lost — see log"
-      : row.last_error;
-  const errorTitle = execRejected
-    ? "SSH connected, but the server refused to start a remote command. Forge retries this once on another connection. Expand Log to see which sync step failed; the target may be partially updated."
-    : row.last_error === "Not connected"
-      ? "Forge could not use its SSH connection. Expand Log to see the last completed sync step; this older record does not identify whether the source download or target upload failed."
-      : row.last_error;
+  const parsedError =
+    row.status === "failed" && row.last_error
+      ? parseErrorExplanation(row.last_error, "Sync failed")
+      : null;
+  const errorLabel = parsedError?.message ?? row.last_error;
+  const errorTitle = parsedError
+    ? `${parsedError.why}${parsedError.suggestion ? ` — ${parsedError.suggestion}` : ""}`
+    : row.last_error;
 
   return (
     <>
@@ -102,7 +101,13 @@ export function SyncHistoryRow({
       </tr>
       {expanded && (
         <tr className="bg-muted/20 border-b last:border-0">
-          <td colSpan={6} className="px-4 pb-4 pt-2">
+          <td colSpan={6} className="px-4 pb-4 pt-2 space-y-3">
+            {row.status === "failed" && row.last_error && (
+              <InlineErrorAlert
+                error={row.last_error}
+                title="Failure diagnostics"
+              />
+            )}
             <ExecutionLogPanel jobExecutionId={row.id} isActive={isActive} />
           </td>
         </tr>

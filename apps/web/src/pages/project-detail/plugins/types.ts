@@ -40,6 +40,8 @@ export interface CustomPlugin {
   repo_url: string;
   repo_path: string;
   type: string;
+  latest_version?: string | null;
+  version_checked_at?: string | null;
 }
 
 export interface EnvironmentCustomPlugin {

@@ -493,7 +493,7 @@ export function ExecutionLogPanel({
               variant="outline"
               onClick={handleRetry}
               disabled={isActionPending}
-              className="h-7 px-2.5 text-xs gap-1 border-emerald-800 text-emerald-400 hover:bg-emerald-950/20 hover:text-emerald-300"
+              className="h-7 px-2.5 text-xs gap-1 border-success/40 text-success hover:bg-success/10"
             >
               <RefreshCw className="h-3 w-3" />
               Retry Job
@@ -505,7 +505,7 @@ export function ExecutionLogPanel({
               variant="outline"
               onClick={handleRemoveFromQueue}
               disabled={isActionPending}
-              className="h-7 px-2.5 text-xs gap-1 border-rose-800 text-rose-400 hover:bg-rose-950/20 hover:text-rose-300"
+              className="h-7 px-2.5 text-xs gap-1 border-destructive/40 text-destructive hover:bg-destructive/10"
             >
               <Trash2 className="h-3 w-3" />
               Remove from queue

@@ -1,4 +1,5 @@
 import { Injectable } from "@nestjs/common";
+import { JOB_TYPES } from "@bedrock-forge/shared";
 import { PrismaService } from "../../prisma/prisma.service";
 import { Prisma } from "@prisma/client";
 
@@ -48,5 +49,18 @@ export class WpActionsRepository {
     },
   ) {
     return this.prisma.jobExecution.update({ where: { id }, data });
+  }
+
+  hasActiveCoreUpdateJob(envId: bigint): Promise<boolean> {
+    return this.prisma.jobExecution
+      .findFirst({
+        where: {
+          environment_id: envId,
+          job_type: JOB_TYPES.WP_CORE_UPDATE,
+          status: { in: ["queued", "active"] },
+        },
+        select: { id: true },
+      })
+      .then((row) => row !== null);
   }
 }

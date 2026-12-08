@@ -137,7 +137,7 @@ export function DbSnapshotCard({
           <div className="rounded-lg border border-border/50 bg-muted/30 p-3.5 space-y-2.5">
             <div className="flex items-center justify-between flex-wrap gap-2">
               <div className="flex items-center gap-2">
-                <CheckCircle2 className="h-4 w-4 text-green-500 shrink-0" />
+                <CheckCircle2 className="h-4 w-4 text-success shrink-0" />
                 <span className="font-mono text-xs font-semibold text-foreground truncate max-w-xs">
                   {snapshot.filename}
                 </span>

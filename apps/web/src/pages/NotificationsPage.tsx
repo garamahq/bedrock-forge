@@ -603,18 +603,18 @@ export function NotificationsPage() {
       render: (c) =>
         c.type === "google_chat" ? (
           c.has_webhook ? (
-            <CheckCircle2 className="h-4 w-4 text-green-500" />
+            <CheckCircle2 className="h-4 w-4 text-success" />
           ) : (
             <XCircle className="h-4 w-4 text-muted-foreground" />
           )
         ) : c.type === "webhook" ? (
           c.has_webhook_url ? (
-            <CheckCircle2 className="h-4 w-4 text-green-500" />
+            <CheckCircle2 className="h-4 w-4 text-success" />
           ) : (
             <XCircle className="h-4 w-4 text-muted-foreground" />
           )
         ) : c.has_token ? (
-          <CheckCircle2 className="h-4 w-4 text-green-500" />
+          <CheckCircle2 className="h-4 w-4 text-success" />
         ) : (
           <XCircle className="h-4 w-4 text-muted-foreground" />
         ),
@@ -717,7 +717,7 @@ export function NotificationsPage() {
                       </td>
                       <td className="px-4 py-2">
                         {log.status === "sent" ? (
-                          <CheckCircle2 className="h-4 w-4 text-green-500" />
+                          <CheckCircle2 className="h-4 w-4 text-success" />
                         ) : (
                           <XCircle className="h-4 w-4 text-destructive" />
                         )}

@@ -216,10 +216,10 @@ function StatCard({
           <div
             className={`h-2 rounded-full transition-all duration-500 ${
               percent > 90
-                ? "bg-gradient-to-r from-red-500 to-rose-600"
+                ? "bg-destructive"
                 : percent > 75
-                  ? "bg-gradient-to-r from-amber-500 to-orange-500"
-                  : "bg-gradient-to-r from-primary to-indigo-500"
+                  ? "bg-warning"
+                  : "bg-primary"
             }`}
             style={{ width: `${Math.min(percent, 100)}%` }}
           />
@@ -916,7 +916,7 @@ export function ServerDetailPage() {
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
           <div className="flex items-center gap-3 flex-wrap">
-            <h1 className="text-3xl font-bold tracking-tight">{server.name}</h1>
+            <h1 className="text-2xl sm:text-3xl font-bold tracking-tight">{server.name}</h1>
             <Badge
               variant={STATUS_VARIANT[server.status] ?? "secondary"}
               className="text-sm"
@@ -1150,7 +1150,7 @@ export function ServerDetailPage() {
                 {creds.url && (
                   <Button
                     size="sm"
-                    className="gap-1.5 bg-gradient-to-r from-primary to-primary/95 hover:from-primary/95 hover:to-primary/90 text-primary-foreground border-0 transition-all duration-200"
+                    className="gap-1.5"
                     onClick={() => {
                       window.open(creds.url, "_blank", "noopener,noreferrer");
                       setCredsDialogOpen(false);

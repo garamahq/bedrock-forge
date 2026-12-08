@@ -27,12 +27,14 @@ if (PHP_VERSION_ID < 70100) {
     exit(1);
 }
 
-$opts       = getopt('', ['docroot:', 'action:', 'package:', 'version:', 'constraint:']);
+$opts       = getopt('', ['docroot:', 'action:', 'package:', 'version:', 'constraint:', 'snapshot:', 'skip-install::']);
 $docroot    = $opts['docroot']     ?? null;
 $action     = $opts['action']      ?? null;
 $package    = $opts['package']     ?? null;
 $version    = $opts['version']     ?? null;
 $constraint = $opts['constraint']  ?? null;
+$snapshot   = $opts['snapshot']    ?? null;
+$skipInstall = isset($opts['skip-install']) && ($opts['skip-install'] === '1' || $opts['skip-install'] === 'true' || $opts['skip-install'] === false);
 
 // ─── Validation ───────────────────────────────────────────────────────────────
 
@@ -40,9 +42,17 @@ if (!$docroot || !is_dir($docroot)) {
     bail('Invalid or missing --docroot');
 }
 
-$validActions = ['read', 'add', 'remove', 'update', 'update-all', 'change-constraint'];
+$validActions = ['read', 'add', 'remove', 'update', 'update-all', 'change-constraint', 'snapshot', 'restore'];
 if (!$action || !in_array($action, $validActions, true)) {
     bail('Missing or invalid --action. Valid values: ' . implode(', ', $validActions));
+}
+
+// Snapshot directories are created by the worker under /tmp with a fixed prefix.
+// Restricting the pattern prevents the restore action from reading arbitrary paths.
+if (in_array($action, ['snapshot', 'restore'], true)) {
+    if (!$snapshot || !preg_match('#^/tmp/bf_composer_snapshot_[A-Za-z0-9_-]+$#', $snapshot)) {
+        bail('--snapshot must match /tmp/bf_composer_snapshot_<id>');
+    }
 }
 
 if ($package !== null) {
@@ -129,19 +139,67 @@ if ($verCode !== 0) {
     bail('composer binary not found in $PATH');
 }
 
+if ($action === 'snapshot') {
+    if (!is_dir($snapshot) && !mkdir($snapshot, 0700, true)) {
+        bail("Cannot create snapshot directory {$snapshot}");
+    }
+    if (!copy($composerJson, $snapshot . '/composer.json')) {
+        bail('Failed to snapshot composer.json');
+    }
+    $lockPath = $composerDir . '/composer.lock';
+    $hasLock = file_exists($lockPath);
+    if ($hasLock && !copy($lockPath, $snapshot . '/composer.lock')) {
+        bail('Failed to snapshot composer.lock');
+    }
+    echo json_encode(
+        ['success' => true, 'snapshot' => $snapshot, 'has_lock' => $hasLock],
+        JSON_UNESCAPED_SLASHES
+    );
+    exit(0);
+}
+
+if ($action === 'restore') {
+    if (!is_file($snapshot . '/composer.json')) {
+        bail("Snapshot {$snapshot} does not contain composer.json");
+    }
+    copy($snapshot . '/composer.json', $composerJson);
+    $lockPath = $composerDir . '/composer.lock';
+    if (is_file($snapshot . '/composer.lock')) {
+        copy($snapshot . '/composer.lock', $lockPath);
+        if (!$skipInstall) {
+            // Reinstall exactly the versions recorded in the snapshot lock file.
+            runComposer('install --no-dev --no-interaction --prefer-dist');
+        }
+    } else {
+        if (file_exists($lockPath)) unlink($lockPath);
+        if (!$skipInstall) {
+            runComposer('update --no-dev --no-interaction --prefer-dist');
+        }
+    }
+    if ($skipInstall) {
+        echo json_encode(
+            ['success' => true, 'restored' => true, 'skipped_install' => true],
+            JSON_UNESCAPED_SLASHES
+        );
+    }
+    exit(0);
+}
+
 if ($action === 'add') {
     $spec = $version
         ? escapeshellarg($package) . ':' . escapeshellarg($version)
         : escapeshellarg($package);
-    runComposer("require {$spec} --no-interaction --with-dependencies --minimal-changes");
+    runComposer("require {$spec} --no-interaction --with-dependencies --minimal-changes", backupComposerState($composerJson));
 
 } elseif ($action === 'remove') {
-    runComposer('remove ' . escapeshellarg($package) . ' --no-interaction --minimal-changes');
+    runComposer('remove ' . escapeshellarg($package) . ' --no-interaction --minimal-changes', backupComposerState($composerJson));
 
 } elseif ($action === 'update') {
-    runComposer('update ' . escapeshellarg($package) . ' --no-interaction --with-dependencies --minimal-changes');
+    runComposer('update ' . escapeshellarg($package) . ' --no-interaction --with-dependencies --minimal-changes', backupComposerState($composerJson));
 
 } elseif ($action === 'update-all') {
+    // Back up before widening constraints so a failed update leaves composer.json untouched.
+    $backup = backupComposerState($composerJson);
     $content = @json_decode(file_get_contents($composerJson), true) ?: [];
     $require = $content['require'] ?? [];
     $pluginPackages = [];
@@ -165,7 +223,7 @@ if ($action === 'add') {
     }
 
     if ($pluginPackages === []) bail('No Composer-managed plugins found');
-    runComposer('update ' . implode(' ', array_map('escapeshellarg', $pluginPackages)) . ' --no-interaction --with-dependencies --minimal-changes');
+    runComposer('update ' . implode(' ', array_map('escapeshellarg', $pluginPackages)) . ' --no-interaction --with-dependencies --minimal-changes', $backup);
 
 } elseif ($action === 'change-constraint') {
     // Read, modify the constraint for the package, write back, then composer update
@@ -271,56 +329,65 @@ function runComposer(string $args, ?array $backup = null): void
 
     // If composer failed due to an unreachable custom repository host or DNS failure (curl error 6, 7, 28, Could not resolve host)
     if ($exitCode !== 0) {
+        $collapsed = preg_replace('/\r?\n\s*/', '', $output) ?? $output;
+        $spaced = preg_replace('/\s+/', ' ', $output) ?? $output;
         $failedHost = null;
-        if (preg_match('/(?:curl error (?:6|7|28)|Could not resolve host:?\s*([a-zA-Z0-9.-]+)|while downloading https?:\/\/([a-zA-Z0-9.-]+))/i', $output, $m)) {
-            $failedHost = !empty($m[1]) ? $m[1] : (!empty($m[2]) ? $m[2] : null);
+        foreach ([$collapsed, $spaced] as $haystack) {
+            if (preg_match('/while downloading https?:\/\/([a-zA-Z0-9.-]+)\/[^\s]*packages\.json/i', $haystack, $m)) {
+                $failedHost = strtolower($m[1]);
+                break;
+            }
+            if (preg_match('/Could not resolve host:\s*([a-zA-Z0-9.-]+)/i', $haystack, $m)) {
+                $failedHost = strtolower($m[1]);
+                break;
+            }
         }
+        $looksLikeNetworkError = (bool) preg_match('/curl error (?:6|7|28)|could not resolve host|http\/2\s+52[0-9]|packages\.json.*could not be downloaded/i', $collapsed . ' ' . $spaced);
 
-        $composerJsonFile = locateComposerJson(getcwd());
-        if ($composerJsonFile && is_file($composerJsonFile)) {
-            $rawJson = @file_get_contents($composerJsonFile);
-            $parsed = @json_decode($rawJson, true);
-            if (is_array($parsed) && !empty($parsed['repositories'])) {
-                $origRepos = $parsed['repositories'];
-                $filteredRepos = [];
-                $removedCount = 0;
+        if ($failedHost || $looksLikeNetworkError) {
+            $composerJsonFile = locateComposerJson(getcwd());
+            if ($composerJsonFile && is_file($composerJsonFile)) {
+                $rawJson = @file_get_contents($composerJsonFile);
+                $parsed = @json_decode($rawJson, true);
+                if (is_array($parsed) && !empty($parsed['repositories'])) {
+                    $origRepos = $parsed['repositories'];
+                    $filteredRepos = [];
+                    $removedHosts = [];
 
-                foreach ($origRepos as $repoKey => $repoVal) {
-                    $repoUrl = is_array($repoVal) ? ($repoVal['url'] ?? '') : '';
-                    if ($failedHost && strpos($repoUrl, $failedHost) !== false) {
-                        $removedCount++;
-                        continue;
-                    }
-                    if (!$failedHost && $repoUrl) {
-                        $host = parse_url($repoUrl, PHP_URL_HOST);
-                        if ($host && $host !== 'wpackagist.org' && $host !== 'packagist.org' && $host !== 'github.com') {
-                            if (!checkHostResolvable($host)) {
-                                $failedHost = $host;
-                                $removedCount++;
-                                continue;
-                            }
+                    foreach ($origRepos as $repoKey => $repoVal) {
+                        $repoUrl = is_array($repoVal) ? ($repoVal['url'] ?? '') : '';
+                        $host = $repoUrl ? strtolower((string) parse_url($repoUrl, PHP_URL_HOST)) : '';
+                        $isStd = in_array($host, ['wpackagist.org', 'repo.packagist.org', 'packagist.org', 'github.com'], true);
+                        if ($failedHost && $host && !$isStd && $host === $failedHost) {
+                            $removedHosts[] = $host;
+                            continue;
                         }
+                        if (!$failedHost && $host && !$isStd && !checkHostResolvable($host)) {
+                            $removedHosts[] = $host;
+                            continue;
+                        }
+                        $filteredRepos[$repoKey] = $repoVal;
                     }
-                    $filteredRepos[$repoKey] = $repoVal;
-                }
 
-                if ($removedCount > 0) {
-                    $parsed['repositories'] = array_values($filteredRepos);
-                    file_put_contents($composerJsonFile, json_encode($parsed, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) . "\n");
+                    if (!empty($removedHosts)) {
+                        $parsed['repositories'] = array_values($filteredRepos);
+                        file_put_contents($composerJsonFile, json_encode($parsed, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) . "\n");
 
-                    $retryLines = [];
-                    $retryCode = 0;
-                    exec($cmd, $retryLines, $retryCode);
-                    $retryOutput = implode("\n", $retryLines);
+                        $retryLines = [];
+                        $retryCode = 0;
+                        exec($cmd, $retryLines, $retryCode);
+                        $retryOutput = implode("\n", $retryLines);
 
-                    // Restore original repositories array in composer.json so configuration isn't permanently lost
-                    $currJson = @json_decode(@file_get_contents($composerJsonFile), true) ?: [];
-                    $currJson['repositories'] = $origRepos;
-                    file_put_contents($composerJsonFile, json_encode($currJson, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) . "\n");
+                        // Restore original repositories array in composer.json so configuration isn't permanently lost
+                        $currJson = @json_decode(@file_get_contents($composerJsonFile), true) ?: [];
+                        $currJson['repositories'] = $origRepos;
+                        file_put_contents($composerJsonFile, json_encode($currJson, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) . "\n");
 
-                    if ($retryCode === 0) {
-                        $output = $retryOutput . "\n[Bedrock Forge Notice] Unreachable repository ({$failedHost}) was temporarily bypassed during update.\n";
-                        $exitCode = 0;
+                        if ($retryCode === 0) {
+                            $hostSummary = implode(', ', array_unique($removedHosts));
+                            $output = $retryOutput . "\n[Bedrock Forge Notice] Unreachable repository ({$hostSummary}) was temporarily bypassed during update.\n";
+                            $exitCode = 0;
+                        }
                     }
                 }
             }

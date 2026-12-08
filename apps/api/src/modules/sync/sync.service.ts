@@ -2,16 +2,28 @@ import { randomUUID } from "crypto";
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   Injectable,
   NotFoundException,
 } from "@nestjs/common";
 import { InjectQueue } from "@nestjs/bullmq";
 import { Queue } from "bullmq";
-import { QUEUES, JOB_TYPES, SYNC_JOB_OPTIONS } from "@bedrock-forge/shared";
+import {
+  QUEUES,
+  JOB_TYPES,
+  ROLES,
+  SYNC_JOB_OPTIONS,
+} from "@bedrock-forge/shared";
 import { Prisma } from "@prisma/client";
-import { SyncCloneDto, SyncPushDto } from "./dto/sync.dto";
+import { SyncCloneDto, SyncPushDto, SyncUpdatesDto } from "./dto/sync.dto";
 import { SyncRepository } from "./sync.repository";
 import { JobOrchestratorService } from "../job-executions/job-orchestrator.service";
+
+export interface SyncEnqueueResult {
+  jobExecutionId: number;
+  jobId: string | undefined;
+  bullJobId?: string;
+}
 
 @Injectable()
 export class SyncService {
@@ -34,7 +46,7 @@ export class SyncService {
 
   private async enqueueSyncAtomically(
     jobType: string,
-    payload: SyncCloneDto | SyncPushDto,
+    payload: SyncCloneDto | SyncPushDto | SyncUpdatesDto,
   ) {
     if (typeof this.repo.createJobExecutionIfIdle === "function") {
       const bullJobId = randomUUID();
@@ -89,11 +101,32 @@ export class SyncService {
     });
   }
 
-  async enqueueClone(dto: SyncCloneDto) {
+  /**
+   * Skipping the pre-sync safety backup can irreversibly destroy the target
+   * database, so only admins may request it. The request itself is recorded
+   * by the global AuditInterceptor.
+   */
+  private assertCanSkipSafetyBackup(
+    skipSafetyBackup: boolean | undefined,
+    actorRoles: readonly string[] | undefined,
+  ): void {
+    if (!skipSafetyBackup) return;
+    if (!actorRoles?.includes(ROLES.ADMIN)) {
+      throw new ForbiddenException(
+        "Only administrators can skip the safety backup before a sync.",
+      );
+    }
+  }
+
+  async enqueueClone(
+    dto: SyncCloneDto,
+    actorRoles?: readonly string[],
+  ): Promise<SyncEnqueueResult> {
     this.assertDistinctEnvironments(
       dto.sourceEnvironmentId,
       dto.targetEnvironmentId,
     );
+    this.assertCanSkipSafetyBackup(dto.skipSafetyBackup, actorRoles);
 
     if (typeof this.repo.createJobExecutionIfIdle !== "function") {
       const hasActive = await this.repo.hasActiveJob(
@@ -125,13 +158,101 @@ export class SyncService {
     return this.enqueueSyncAtomically(JOB_TYPES.SYNC_CLONE, dto);
   }
 
-  async enqueuePush(dto: SyncPushDto) {
+  async enqueuePush(
+    dto: SyncPushDto,
+    actorRoles?: readonly string[],
+  ): Promise<SyncEnqueueResult> {
+    this.assertDistinctEnvironments(
+      dto.sourceEnvironmentId,
+      dto.targetEnvironmentId,
+    );
+    this.assertCanSkipSafetyBackup(dto.skipSafetyBackup, actorRoles);
+
+    const targetEnv = await this.repo.findEnvironmentById(
+      dto.targetEnvironmentId,
+    );
+    if (targetEnv.project.status === "archived") {
+      throw new BadRequestException(
+        "Project is archived — mutating operations are disabled.",
+      );
+    }
+
+    const scope = dto.scope ?? "both";
+    if (
+      scope !== "files" &&
+      !dto.skipSafetyBackup &&
+      !targetEnv.google_drive_folder_id
+    ) {
+      throw new BadRequestException(
+        "Target environment has no Google Drive folder configured. " +
+          "A safety backup is required before database sync unless an administrator enables skipSafetyBackup.",
+      );
+    }
+
+    return this.enqueueSyncAtomically(JOB_TYPES.SYNC_PUSH, dto);
+  }
+
+  async enqueueUpdatesSync(
+    dto: SyncUpdatesDto,
+    actorRoles?: readonly string[],
+  ): Promise<SyncEnqueueResult> {
     this.assertDistinctEnvironments(
       dto.sourceEnvironmentId,
       dto.targetEnvironmentId,
     );
 
-    return this.enqueueSyncAtomically(JOB_TYPES.SYNC_PUSH, dto);
+    const includeCore = dto.includeCore ?? false;
+    const pluginSlugs = dto.pluginSlugs ?? [];
+    const themeSlugs = dto.themeSlugs ?? [];
+
+    if (
+      dto.mode === "selective" &&
+      !includeCore &&
+      pluginSlugs.length === 0 &&
+      themeSlugs.length === 0
+    ) {
+      throw new BadRequestException(
+        "Selective updates sync requires WordPress Core or at least one plugin or theme.",
+      );
+    }
+
+    const mayRunCoreDbUpgrade = dto.mode === "lockfile" || includeCore;
+    if (dto.skipSafetyBackup) {
+      this.assertCanSkipSafetyBackup(dto.skipSafetyBackup, actorRoles);
+    }
+
+    const targetEnv = await this.repo.findEnvironmentById(
+      dto.targetEnvironmentId,
+    );
+    if (targetEnv.project.status === "archived") {
+      throw new BadRequestException(
+        "Project is archived — mutating operations are disabled.",
+      );
+    }
+
+    if (
+      mayRunCoreDbUpgrade &&
+      !dto.skipSafetyBackup &&
+      !targetEnv.google_drive_folder_id
+    ) {
+      throw new BadRequestException(
+        "Target environment has no Google Drive folder configured. " +
+          "A DB safety backup is required when WordPress Core may be updated unless an administrator enables skipSafetyBackup.",
+      );
+    }
+
+    const normalized: SyncUpdatesDto = {
+      sourceEnvironmentId: dto.sourceEnvironmentId,
+      targetEnvironmentId: dto.targetEnvironmentId,
+      mode: dto.mode,
+      includeCore,
+      pluginSlugs,
+      themeSlugs,
+      skipSafetyBackup: Boolean(dto.skipSafetyBackup),
+      removeTargetOnly: Boolean(dto.removeTargetOnly),
+    };
+
+    return this.enqueueSyncAtomically(JOB_TYPES.SYNC_UPDATES, normalized);
   }
 
   async cancelJobExecution(id: number) {

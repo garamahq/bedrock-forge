@@ -14,6 +14,7 @@ import { api } from "@/lib/api-client";
 import { toast } from "@/hooks/use-toast";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { StatusBadge } from "@/components/ui/status-badge";
 import {
   Card,
   CardContent,
@@ -71,18 +72,18 @@ interface DriftResult {
 }
 
 const STATUS_ICON = {
-  match: <CheckCircle2 className="h-3.5 w-3.5 text-green-500" />,
-  mismatch: <AlertTriangle className="h-3.5 w-3.5 text-amber-500" />,
-  missing: <XCircle className="h-3.5 w-3.5 text-red-500" />,
-  extra: <Info className="h-3.5 w-3.5 text-blue-500" />,
+  match: <CheckCircle2 className="h-3.5 w-3.5 text-success" />,
+  mismatch: <AlertTriangle className="h-3.5 w-3.5 text-warning" />,
+  missing: <XCircle className="h-3.5 w-3.5 text-destructive" />,
+  extra: <Info className="h-3.5 w-3.5 text-info" />,
 };
 
-const STATUS_BADGE_CLASS = {
-  match: "border-green-500 text-green-600",
-  mismatch: "border-amber-500 text-amber-600",
-  missing: "border-red-500 text-red-600",
-  extra: "border-blue-500 text-blue-600",
-};
+const STATUS_VARIANT_MAP = {
+  match: "success",
+  mismatch: "warning",
+  missing: "destructive",
+  extra: "info",
+} as const;
 
 function DiffSummary({ diffs }: { diffs: PluginDiff[] }) {
   const counts = { mismatch: 0, missing: 0, extra: 0, match: 0 };
@@ -90,36 +91,32 @@ function DiffSummary({ diffs }: { diffs: PluginDiff[] }) {
   return (
     <div className="flex items-center gap-2 flex-wrap">
       {counts.mismatch > 0 && (
-        <Badge
-          variant="outline"
-          className="border-amber-500 text-amber-600 text-xs"
-        >
-          {counts.mismatch} mismatch
-        </Badge>
+        <StatusBadge
+          status="warning"
+          label={`${counts.mismatch} mismatch`}
+          className="text-xs"
+        />
       )}
       {counts.missing > 0 && (
-        <Badge
-          variant="outline"
-          className="border-red-500 text-red-600 text-xs"
-        >
-          {counts.missing} missing
-        </Badge>
+        <StatusBadge
+          status="failed"
+          label={`${counts.missing} missing`}
+          className="text-xs"
+        />
       )}
       {counts.extra > 0 && (
-        <Badge
-          variant="outline"
-          className="border-blue-500 text-blue-600 text-xs"
-        >
-          {counts.extra} extra
-        </Badge>
+        <StatusBadge
+          status="info"
+          label={`${counts.extra} extra`}
+          className="text-xs"
+        />
       )}
       {counts.mismatch === 0 && counts.missing === 0 && counts.extra === 0 && (
-        <Badge
-          variant="outline"
-          className="border-green-500 text-green-600 text-xs"
-        >
-          All match
-        </Badge>
+        <StatusBadge
+          status="ready"
+          label="All match"
+          className="text-xs"
+        />
       )}
     </div>
   );
@@ -218,13 +215,15 @@ export function DriftTab({
 
             {baselineEnv && (
               <>
-                <Badge
-                  variant="outline"
-                  className="border-green-500 text-green-600"
-                >
-                  <CheckCircle2 className="h-3 w-3 mr-1" />
-                  {baselineEnv.type} is baseline
-                </Badge>
+                <StatusBadge
+                  status="ready"
+                  label={
+                    <span className="inline-flex items-center gap-1">
+                      <CheckCircle2 className="h-3 w-3" />
+                      {baselineEnv.type} is baseline
+                    </span>
+                  }
+                />
                 {drift?.baselineScannedAt && (
                   <span className="text-xs text-muted-foreground">
                     Scanned{" "}
@@ -385,12 +384,11 @@ export function DriftTab({
                                 <td className="px-3 py-1.5">
                                   <span className="flex items-center gap-1">
                                     {STATUS_ICON[p.status]}
-                                    <Badge
-                                      variant="outline"
-                                      className={`text-[10px] ${STATUS_BADGE_CLASS[p.status]}`}
-                                    >
-                                      {p.status}
-                                    </Badge>
+                                    <StatusBadge
+                                      status={p.status}
+                                      variant={STATUS_VARIANT_MAP[p.status]}
+                                      className="text-[10px]"
+                                    />
                                   </span>
                                 </td>
                               </tr>
@@ -430,10 +428,10 @@ export function DriftTab({
                               className="border-t hover:bg-muted/30"
                             >
                               <td className="px-3 py-1.5 font-mono">{d.key}</td>
-                              <td className="px-3 py-1.5 font-mono text-green-600 dark:text-green-400">
+                              <td className="px-3 py-1.5 font-mono text-success">
                                 {d.baselineValue || "—"}
                               </td>
-                              <td className="px-3 py-1.5 font-mono text-amber-600 dark:text-amber-400">
+                              <td className="px-3 py-1.5 font-mono text-warning">
                                 {d.envValue || "—"}
                               </td>
                             </tr>
@@ -448,7 +446,7 @@ export function DriftTab({
                   envDiff.phpDiffs.length === 0 &&
                   !envDiff.warnWpDebugEnabled && (
                     <p className="text-sm text-muted-foreground py-2 flex items-center gap-2">
-                      <CheckCircle2 className="h-4 w-4 text-green-500" />
+                      <CheckCircle2 className="h-4 w-4 text-success" />
                       No differences found — this environment matches the
                       baseline.
                     </p>

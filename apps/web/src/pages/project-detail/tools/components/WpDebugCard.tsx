@@ -53,7 +53,7 @@ export function WpDebugCard({
         <CardDescription>
           Enable or disable WordPress debug logging.
           {selectedEnv?.type === "production" && (
-            <span className="text-amber-500 ml-1 font-medium">
+            <span className="text-warning ml-1 font-medium">
               ⚠ Production environment — use with caution
             </span>
           )}

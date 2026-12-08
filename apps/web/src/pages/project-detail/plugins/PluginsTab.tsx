@@ -1,6 +1,6 @@
 import { useState, useRef, useEffect, Fragment } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import {
   ScanLine,
   RefreshCw,
@@ -21,12 +21,14 @@ import {
   Terminal,
   XCircle,
   X,
+  Key,
 } from "lucide-react";
 
 import { toast } from "@/hooks/use-toast";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
+import { StatusBadge } from "@/components/ui/status-badge";
 import { Checkbox } from "@/components/ui/checkbox";
 import { BulkActionsBar } from "@/components/ui/bulk-actions-bar";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -49,7 +51,7 @@ import {
 } from "@/components/ui/dialog";
 
 import { Environment, Plugin, CustomCatalogRow } from "./types";
-import { parseScanPlugins, customPluginRepoHref } from "./utils";
+import { parseScanPlugins } from "./utils";
 import {
   usePluginScans,
   useJobExecutionLog,
@@ -67,12 +69,20 @@ import {
   useInstallCustomMutation,
   useCheckVersionsMutation,
   useComposerReadMutation,
+  useCreateCustomPluginMutation,
 } from "./hooks";
+import { useGithubReadiness } from "@/pages/settings/integrations/hooks";
 
 import { AddPluginDialog } from "./components/AddPluginDialog";
 import { ConfirmPluginActionDialog } from "./components/ConfirmPluginActionDialog";
 import { EditConstraintDialog } from "./components/EditConstraintDialog";
 import { PluginUpdateScheduleCard } from "./components/PluginUpdateScheduleCard";
+import { GithubCatalogCard } from "./components/GithubCatalogCard";
+import {
+  CustomPluginFormDialog,
+  CustomPluginFormData,
+  EMPTY_CUSTOM_PLUGIN_FORM,
+} from "@/components/CustomPluginFormDialog";
 
 export function PluginsTab({
   environments,
@@ -92,20 +102,33 @@ export function PluginsTab({
     validInitialEnv,
   );
 
+  // Sync when EnvironmentQuickBar updates ?env= in URL
   useEffect(() => {
-    if (selectedEnvId) {
-      setSearchParams(
-        (prev) => {
-          const next = new URLSearchParams(prev);
-          if (next.get("env") !== String(selectedEnvId)) {
-            next.set("env", String(selectedEnvId));
-          }
-          return next;
-        },
-        { replace: true },
-      );
+    const urlEnvId = envParam ? Number(envParam) : null;
+    if (
+      urlEnvId &&
+      urlEnvId !== selectedEnvId &&
+      environments.some((e) => e.id === urlEnvId)
+    ) {
+      setSelectedEnvId(urlEnvId);
+      setSearch("");
+      if (scanningEnvIdRef.current !== urlEnvId) setScanning(false);
     }
-  }, [selectedEnvId, setSearchParams]);
+  }, [envParam, environments]);
+
+  const handleSelectEnv = (newEnvId: number) => {
+    setSelectedEnvId(newEnvId);
+    setSearch("");
+    if (scanningEnvIdRef.current !== newEnvId) setScanning(false);
+    setSearchParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        next.set("env", String(newEnvId));
+        return next;
+      },
+      { replace: true },
+    );
+  };
 
   const [search, setSearch] = useState("");
   const [pluginFilter, setPluginFilter] = useState<
@@ -137,6 +160,11 @@ export function PluginsTab({
   const [lastJobKind, setLastJobKind] = useState<"action" | "scan">("action");
   const [lastJobError, setLastJobError] = useState<string | null>(null);
   const [showAddDialog, setShowAddDialog] = useState(false);
+  const [registerGithubOpen, setRegisterGithubOpen] = useState(false);
+  const [linkGithubInitial, setLinkGithubInitial] =
+    useState<CustomPluginFormData | null>(null);
+  const createCustomPluginMutation = useCreateCustomPluginMutation();
+  const { data: githubReadiness } = useGithubReadiness();
   const [actionDialogState, setActionDialogState] = useState<{
     open: boolean;
     action:
@@ -768,7 +796,8 @@ export function PluginsTab({
     const scanned = scanPluginBySlug.get(catalog.slug);
     const installedVersion =
       scanned?.version ?? entry?.installed_version ?? null;
-    const latestVersion = entry?.latest_version ?? null;
+    const latestVersion =
+      entry?.latest_version ?? catalog.latest_version ?? null;
     const updateAvailable =
       !!latestVersion &&
       !!installedVersion &&
@@ -822,12 +851,7 @@ export function PluginsTab({
       <div className="flex flex-wrap items-center gap-3">
         <Select
           value={selectedEnvId?.toString()}
-          onValueChange={(v) => {
-            const newEnvId = Number(v);
-            setSelectedEnvId(newEnvId);
-            setSearch("");
-            if (scanningEnvIdRef.current !== newEnvId) setScanning(false);
-          }}
+          onValueChange={(v) => handleSelectEnv(Number(v))}
         >
           <SelectTrigger className="w-56">
             <SelectValue placeholder="Select environment…" />
@@ -893,23 +917,32 @@ export function PluginsTab({
               )}
               Update All
             </Button>
-            {monorepoManaged > 0 && (
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => checkVersionsMutation.mutate()}
-                disabled={!selectedEnvId || checkVersionsMutation.isPending}
-              >
-                {checkVersionsMutation.isPending ? (
-                  <Loader2 className="h-4 w-4 mr-1.5 animate-spin" />
-                ) : (
-                  <RefreshCw className="h-4 w-4 mr-1.5" />
-                )}
-                Check GitHub Versions
-              </Button>
-            )}
           </>
         )}
+
+        <Button
+          size="sm"
+          variant="outline"
+          onClick={() => setRegisterGithubOpen(true)}
+          disabled={isManaging}
+        >
+          <GitBranch className="h-4 w-4 mr-1.5" />
+          GitHub Plugin
+        </Button>
+
+        <Button size="sm" variant="ghost" asChild className="gap-1.5">
+          <Link to="/settings/integrations?subtab=github">
+            <Key className="h-3.5 w-3.5" />
+            <span>GitHub Token</span>
+            {githubReadiness && (
+              <StatusBadge
+                status={githubReadiness.configured ? "ready" : "warning"}
+                label={githubReadiness.configured ? "Ready" : "Not set"}
+                className="text-[10px]"
+              />
+            )}
+          </Link>
+        </Button>
 
         {latestScan && (
           <p className="text-xs text-muted-foreground ml-auto">
@@ -923,38 +956,33 @@ export function PluginsTab({
         <Card className="border border-border/80 bg-card/60 backdrop-blur-sm shadow-sm transition-all duration-300 overflow-hidden">
           <CardHeader className="flex flex-row items-center justify-between space-y-0 py-3 px-4 bg-muted/40 border-b border-border/60">
             <div className="flex items-center gap-2">
-              <Terminal className="h-4 w-4 text-purple-600 dark:text-purple-400 animate-pulse" />
+              <Terminal className="h-4 w-4 text-primary animate-pulse" />
               <CardTitle className="text-xs font-semibold text-foreground uppercase tracking-wider">
                 Execution Progress & Log
               </CardTitle>
             </div>
             <div className="flex items-center gap-2">
               {lastJobStatus === "running" && (
-                <Badge
-                  variant="secondary"
-                  className="bg-purple-100 text-purple-800 dark:bg-purple-900/30 dark:text-purple-400 border border-purple-200 dark:border-purple-800 flex items-center gap-1 font-medium text-[10px]"
-                >
-                  <Loader2 className="h-3 w-3 animate-spin" />
-                  Running
-                </Badge>
+                <StatusBadge
+                  status="running"
+                  showDot
+                  pulse
+                  className="text-[10px]"
+                />
               )}
               {lastJobStatus === "completed" && (
-                <Badge
-                  variant="secondary"
-                  className="bg-emerald-100 text-emerald-800 dark:bg-emerald-900/30 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-800 flex items-center gap-1 font-medium text-[10px]"
-                >
-                  <CheckCircle2 className="h-3 w-3" />
-                  Success
-                </Badge>
+                <StatusBadge
+                  status="completed"
+                  label="Success"
+                  className="text-[10px]"
+                />
               )}
               {lastJobStatus === "failed" && (
-                <Badge
-                  variant="destructive"
-                  className="flex items-center gap-1 font-medium text-[10px]"
-                >
-                  <XCircle className="h-3 w-3" />
-                  Failed
-                </Badge>
+                <StatusBadge
+                  status="failed"
+                  label="Failed"
+                  className="text-[10px]"
+                />
               )}
               <Button
                 variant="ghost"
@@ -970,12 +998,12 @@ export function PluginsTab({
           </CardHeader>
           <CardContent className="p-4 max-h-[350px] overflow-y-auto font-mono text-sm">
             {lastJobStatus === "failed" && lastJobError && (
-              <div className="mb-3 p-3 rounded-lg border border-red-200 dark:border-red-900 bg-red-50/50 dark:bg-red-950/20 text-red-800 dark:text-red-300 flex items-center justify-between gap-3">
+              <div className="mb-3 p-3 rounded-lg border border-destructive/30 bg-destructive/10 text-foreground flex items-center justify-between gap-3">
                 <div className="flex items-start gap-2">
-                  <XCircle className="h-4 w-4 text-red-600 dark:text-red-400 mt-0.5 flex-shrink-0" />
+                  <XCircle className="h-4 w-4 text-destructive mt-0.5 flex-shrink-0" />
                   <div>
-                    <p className="font-semibold text-xs">Operation Failed</p>
-                    <p className="text-xs mt-0.5 font-mono break-all">
+                    <p className="font-semibold text-xs text-destructive">Operation Failed</p>
+                    <p className="text-xs mt-0.5 font-mono break-all text-destructive">
                       {lastJobError}
                     </p>
                   </div>
@@ -983,7 +1011,7 @@ export function PluginsTab({
                 <Button
                   size="sm"
                   variant="outline"
-                  className="h-7 text-xs border-red-300 dark:border-red-800 hover:bg-red-100 dark:hover:bg-red-900/40 flex-shrink-0"
+                  className="h-7 text-xs border-destructive/30 hover:bg-destructive/10 text-destructive flex-shrink-0"
                   onClick={handleResetAndRefresh}
                 >
                   <RotateCcw className="h-3 w-3 mr-1" />
@@ -1025,7 +1053,7 @@ export function PluginsTab({
             composer.json
           </Button>
           {isManaging && (
-            <span className="flex items-center gap-1.5 text-xs text-blue-600 dark:text-blue-400">
+            <span className="flex items-center gap-1.5 text-xs text-info">
               <Loader2 className="h-3 w-3 animate-spin" />
               Running composer…
             </span>
@@ -1071,17 +1099,17 @@ export function PluginsTab({
               {plugins.length} plugins total
             </span>
             {updatesAvailable > 0 ? (
-              <span className="text-sm text-yellow-600 dark:text-yellow-400 font-medium">
+              <span className="text-sm text-warning font-medium">
                 {updatesAvailable} update{updatesAvailable !== 1 ? "s" : ""}{" "}
                 available
               </span>
             ) : plugins.length > 0 ? (
-              <span className="text-sm text-green-600 dark:text-green-400">
+              <span className="text-sm text-success">
                 All up to date
               </span>
             ) : null}
             {scanning && (
-              <span className="flex items-center gap-1.5 text-sm text-blue-600 dark:text-blue-400">
+              <span className="flex items-center gap-1.5 text-sm text-info">
                 <Loader2 className="h-3.5 w-3.5 animate-spin" />
                 Refreshing…
               </span>
@@ -1189,7 +1217,7 @@ export function PluginsTab({
                       className={`ml-1 px-1.5 py-0.5 text-[10px] rounded-full font-bold ${
                         updateFilter === key
                           ? "bg-primary-foreground text-primary"
-                          : "bg-yellow-100 text-yellow-800 dark:bg-yellow-950/40 dark:text-yellow-400"
+                          : "bg-warning/15 text-warning border border-warning/30"
                       }`}
                     >
                       {count}
@@ -1341,31 +1369,21 @@ export function PluginsTab({
                         </td>
                         <td className="px-4 py-3">
                           {p.status === "active" ? (
-                            <Badge
-                              variant="outline"
-                              className="bg-green-50 text-green-700 border-green-200 dark:bg-green-950/30 dark:text-green-400 dark:border-green-800 text-xs font-semibold"
-                            >
-                              Active
-                            </Badge>
+                            <StatusBadge status="online" label="Active" className="text-xs font-semibold" />
                           ) : (
-                            <Badge
-                              variant="outline"
-                              className="bg-gray-50 text-gray-500 border-gray-200 dark:bg-gray-950/30 dark:text-gray-400 dark:border-gray-800 text-xs font-medium"
-                            >
-                              Inactive
-                            </Badge>
+                            <StatusBadge status="inactive" label="Inactive" className="text-xs font-medium" />
                           )}
                         </td>
                         <td className="px-4 py-3">
                           {updateAvailable ? (
-                            <span className="flex items-center gap-1 text-yellow-600 dark:text-yellow-400 text-xs font-medium">
+                            <span className="flex items-center gap-1 text-warning text-xs font-medium">
                               <ArrowUpCircle className="h-3.5 w-3.5 shrink-0" />
                               {customLatest ??
                                 p.latest_version ??
                                 "Update available"}
                             </span>
                           ) : (
-                            <span className="flex items-center gap-1 text-green-600 dark:text-green-400 text-xs">
+                            <span className="flex items-center gap-1 text-success text-xs">
                               <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
                               Up to date
                             </span>
@@ -1390,8 +1408,8 @@ export function PluginsTab({
                               </div>
                             ) : p.managed_by_monorepo ? (
                               <Badge
-                                variant="outline"
-                                className="text-xs gap-1 w-fit bg-purple-50 text-purple-700 border-purple-200 dark:bg-purple-950/30 dark:text-purple-400 dark:border-purple-800"
+                                variant="secondary"
+                                className="text-xs gap-1 w-fit"
                               >
                                 <GitBranch className="h-2.5 w-2.5" />
                                 GitHub
@@ -1465,7 +1483,7 @@ export function PluginsTab({
                                 <Button
                                   size="sm"
                                   variant="ghost"
-                                  className="h-7 px-2 text-xs text-purple-600 hover:text-purple-700 hover:bg-purple-50 dark:hover:bg-purple-950/20"
+                                  className="h-7 px-2 text-xs text-primary hover:text-primary hover:bg-primary/10"
                                   disabled={isManaging}
                                   onClick={() =>
                                     setActionDialogState({
@@ -1478,6 +1496,33 @@ export function PluginsTab({
                                 >
                                   <ArrowUpCircle className="h-3 w-3 mr-1 inline" />{" "}
                                   Migrate
+                                </Button>
+                              )}
+
+                            {/* Link manual plugin to GitHub Release */}
+                            {!p.managed_by_composer &&
+                              !p.managed_by_monorepo &&
+                              !p.is_mu_plugin &&
+                              !customPlugin && (
+                                <Button
+                                  size="sm"
+                                  variant="ghost"
+                                  className="h-7 px-2 text-xs text-primary hover:text-primary hover:bg-primary/10"
+                                  disabled={isManaging}
+                                  onClick={() =>
+                                    setLinkGithubInitial({
+                                      name: p.name,
+                                      slug: p.slug,
+                                      description: p.description ?? "",
+                                      repo_url: "",
+                                      repo_path: ".",
+                                      type: "plugin",
+                                    })
+                                  }
+                                  title="Link this manual plugin to a GitHub repository to track and deploy releases"
+                                >
+                                  <GitBranch className="h-3 w-3 mr-1" />
+                                  Link GitHub
                                 </Button>
                               )}
 
@@ -1513,7 +1558,7 @@ export function PluginsTab({
                                 <Button
                                   size="sm"
                                   variant="ghost"
-                                  className="h-7 px-2 text-xs text-amber-600 hover:text-amber-700 hover:bg-amber-50 dark:hover:bg-amber-950/20"
+                                  className="h-7 px-2 text-xs text-warning hover:text-warning hover:bg-warning/10"
                                   disabled={
                                     isManaging || updateCustomMutation.isPending
                                   }
@@ -1642,7 +1687,7 @@ export function PluginsTab({
                                         Latest Version:
                                       </span>
                                       <span
-                                        className={`font-mono ${p.update_available ? "text-yellow-600 dark:text-yellow-400 font-semibold" : ""}`}
+                                        className={`font-mono ${p.update_available ? "text-warning font-semibold" : ""}`}
                                       >
                                         {p.latest_version}
                                       </span>
@@ -1663,6 +1708,32 @@ export function PluginsTab({
                                       </span>
                                     </>
                                   )}
+
+                                  {!p.managed_by_composer &&
+                                    !p.managed_by_monorepo &&
+                                    !p.is_mu_plugin &&
+                                    !customPlugin && (
+                                      <div className="col-span-2 pt-2">
+                                        <Button
+                                          size="sm"
+                                          variant="outline"
+                                          className="h-7 px-2.5 text-xs gap-1.5"
+                                          onClick={() =>
+                                            setLinkGithubInitial({
+                                              name: p.name,
+                                              slug: p.slug,
+                                              description: p.description ?? "",
+                                              repo_url: "",
+                                              repo_path: ".",
+                                              type: "plugin",
+                                            })
+                                          }
+                                        >
+                                          <GitBranch className="h-3 w-3" />
+                                          Link to GitHub Release
+                                        </Button>
+                                      </div>
+                                    )}
 
                                   {p.composer_constraint && (
                                     <>
@@ -1695,250 +1766,40 @@ export function PluginsTab({
       )}
 
       {/* GitHub catalog management */}
-      {isBedrock && customCatalogError && (
+      {customCatalogError && (
         <ErrorState
           title="Could not load the custom plugin catalog"
           onRetry={() => void refetchCustomCatalog()}
           className="py-8"
         />
       )}
-      {isBedrock && envCustomPluginsError && (
+      {envCustomPluginsError && (
         <ErrorState
           title="Could not load custom plugin status for this environment"
           onRetry={() => void refetchEnvCustomPlugins()}
           className="py-8"
         />
       )}
-      {isBedrock &&
-        !customCatalogError &&
-        !envCustomPluginsError &&
-        customCatalogRows.length > 0 && (
-          <div className="border rounded-lg overflow-hidden">
-            <div className="flex flex-wrap items-center gap-2 px-4 py-2.5 border-b bg-muted/20">
-              <div className="flex items-center gap-2">
-                <GitBranch className="h-4 w-4 text-muted-foreground" />
-                <span className="text-sm font-medium">GitHub Catalog</span>
-                <Badge variant="secondary" className="text-xs">
-                  {customCatalogRows.length}
-                </Badge>
-              </div>
-              <span className="text-xs text-muted-foreground">
-                registered custom plugins for this environment
-              </span>
-              <Button
-                size="sm"
-                variant="ghost"
-                className="h-7 px-2 text-xs gap-1.5 ml-auto"
-                onClick={() => checkVersionsMutation.mutate()}
-                disabled={
-                  !selectedEnvId ||
-                  isManaging ||
-                  checkVersionsMutation.isPending
-                }
-              >
-                {checkVersionsMutation.isPending ? (
-                  <Loader2 className="h-3 w-3 animate-spin" />
-                ) : (
-                  <RefreshCw className="h-3 w-3" />
-                )}
-                Check versions
-              </Button>
-            </div>
-            <div className="overflow-x-auto">
-              <table className="w-full text-sm">
-                <thead className="border-b bg-muted/30">
-                  <tr>
-                    <th className="text-left px-4 py-2.5 font-medium text-xs">
-                      Plugin
-                    </th>
-                    <th className="text-left px-4 py-2.5 font-medium text-xs">
-                      Repository
-                    </th>
-                    <th className="text-left px-4 py-2.5 font-medium text-xs">
-                      Status
-                    </th>
-                    <th className="text-left px-4 py-2.5 font-medium text-xs">
-                      Version
-                    </th>
-                    <th className="text-left px-4 py-2.5 font-medium text-xs">
-                      Update
-                    </th>
-                    <th className="w-64 px-4 py-2.5 font-medium text-xs text-right">
-                      Actions
-                    </th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y">
-                  {customCatalogRows.map((row) => (
-                    <tr key={row.catalog.id} className="hover:bg-muted/10">
-                      <td className="px-4 py-3">
-                        <div className="flex items-center gap-2">
-                          <span className="font-medium">
-                            {row.catalog.name}
-                          </span>
-                          <Badge
-                            variant="outline"
-                            className="text-[10px] capitalize"
-                          >
-                            {row.catalog.type}
-                          </Badge>
-                        </div>
-                        <p className="text-xs text-muted-foreground font-mono">
-                          {row.catalog.slug}
-                        </p>
-                      </td>
-                      <td className="px-4 py-3 text-xs text-muted-foreground">
-                        <a
-                          href={customPluginRepoHref(row.catalog.repo_url)}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1 max-w-72 truncate hover:text-foreground"
-                          title={row.catalog.repo_url}
-                        >
-                          <span className="truncate">
-                            {row.catalog.repo_url}
-                          </span>
-                          <ExternalLink className="h-3 w-3 shrink-0" />
-                        </a>
-                        <p className="font-mono text-[11px] text-muted-foreground/80">
-                          path: {row.catalog.repo_path || "."}
-                        </p>
-                      </td>
-                      <td className="px-4 py-3">
-                        <Badge
-                          variant="outline"
-                          className={
-                            row.statusTone === "success"
-                              ? "text-xs bg-green-50 text-green-700 border-green-200 dark:bg-green-950/30 dark:text-green-400 dark:border-green-800"
-                              : row.statusTone === "warning"
-                                ? "text-xs bg-yellow-50 text-yellow-700 border-yellow-200 dark:bg-yellow-950/30 dark:text-yellow-400 dark:border-yellow-800"
-                                : row.statusTone === "muted"
-                                  ? "text-xs bg-gray-50 text-gray-500 border-gray-200 dark:bg-gray-950/30 dark:text-gray-400 dark:border-gray-800"
-                                  : "text-xs"
-                          }
-                        >
-                          {row.statusLabel}
-                        </Badge>
-                      </td>
-                      <td className="px-4 py-3 text-xs font-mono text-muted-foreground">
-                        {row.installedVersion ?? "—"}
-                      </td>
-                      <td className="px-4 py-3">
-                        {row.updateAvailable ? (
-                          <span className="flex items-center gap-1 text-yellow-600 dark:text-yellow-400 text-xs font-medium">
-                            <ArrowUpCircle className="h-3.5 w-3.5 shrink-0" />
-                            {row.latestVersion}
-                          </span>
-                        ) : row.installedVersion ? (
-                          <span className="flex items-center gap-1 text-green-600 dark:text-green-400 text-xs">
-                            <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
-                            Up to date
-                          </span>
-                        ) : (
-                          <span className="text-xs text-muted-foreground">
-                            —
-                          </span>
-                        )}
-                      </td>
-                      <td className="px-4 py-3 text-right">
-                        <div className="flex flex-wrap items-center justify-end gap-1.5">
-                          {row.scanned &&
-                            row.catalog.type === "plugin" &&
-                            (row.scanned.status === "active" ? (
-                              <Button
-                                size="sm"
-                                variant="ghost"
-                                className="h-7 px-2 text-xs text-muted-foreground hover:bg-muted"
-                                disabled={isManaging}
-                                onClick={() =>
-                                  setActionDialogState({
-                                    open: true,
-                                    action: "deactivate",
-                                    slug: row.catalog.slug,
-                                  })
-                                }
-                              >
-                                Deactivate
-                              </Button>
-                            ) : (
-                              <Button
-                                size="sm"
-                                variant="ghost"
-                                className="h-7 px-2 text-xs text-primary font-medium hover:bg-primary/5"
-                                disabled={isManaging}
-                                onClick={() =>
-                                  setActionDialogState({
-                                    open: true,
-                                    action: "activate",
-                                    slug: row.catalog.slug,
-                                  })
-                                }
-                              >
-                                Activate
-                              </Button>
-                            ))}
-                          {!row.entry && !row.scanned ? (
-                            <Button
-                              size="sm"
-                              variant="ghost"
-                              className="h-7 px-2 text-xs text-primary font-medium hover:bg-primary/5"
-                              disabled={
-                                isManaging || installCustomMutation.isPending
-                              }
-                              onClick={() =>
-                                installCustomMutation.mutate(row.catalog.id)
-                              }
-                            >
-                              <Plus className="h-3 w-3 mr-1" />
-                              Install
-                            </Button>
-                          ) : (
-                            <Button
-                              size="sm"
-                              variant="ghost"
-                              className="h-7 px-2 text-xs hover:bg-muted"
-                              disabled={
-                                isManaging || updateCustomMutation.isPending
-                              }
-                              onClick={() =>
-                                updateCustomMutation.mutate(row.catalog.id)
-                              }
-                              title={
-                                row.scanned
-                                  ? "Refresh from GitHub source"
-                                  : "Install or refresh from GitHub source"
-                              }
-                            >
-                              <RotateCcw className="h-3 w-3 mr-1" />
-                              {row.updateAvailable ? "Update" : "Refresh"}
-                            </Button>
-                          )}
-                          {(row.entry || row.scanned) && (
-                            <Button
-                              size="sm"
-                              variant="ghost"
-                              className="h-7 px-2 text-xs text-destructive hover:text-destructive hover:bg-destructive/5"
-                              disabled={
-                                isManaging || uninstallCustomMutation.isPending
-                              }
-                              onClick={() =>
-                                uninstallCustomMutation.mutate(row.catalog.id)
-                              }
-                              title="Remove custom plugin from this environment"
-                            >
-                              <Trash2 className="h-3 w-3 mr-1" />
-                              Remove
-                            </Button>
-                          )}
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        )}
+      {!customCatalogError && !envCustomPluginsError && (
+        <GithubCatalogCard
+          rows={customCatalogRows}
+          githubTokenConfigured={githubReadiness?.configured}
+          selectedEnvId={selectedEnvId}
+          isManaging={isManaging}
+          isCheckingVersions={checkVersionsMutation.isPending}
+          isInstalling={installCustomMutation.isPending}
+          isUpdating={updateCustomMutation.isPending}
+          isUninstalling={uninstallCustomMutation.isPending}
+          onOpenRegister={() => setRegisterGithubOpen(true)}
+          onCheckVersions={() => checkVersionsMutation.mutate()}
+          onInstall={(id) => installCustomMutation.mutate(id)}
+          onUpdate={(id) => updateCustomMutation.mutate(id)}
+          onUninstall={(id) => uninstallCustomMutation.mutate(id)}
+          onTogglePlugin={(slug, action) =>
+            setActionDialogState({ open: true, action, slug })
+          }
+        />
+      )}
 
       {/* Must-Use Plugins section */}
       {muPlugins.length > 0 && (
@@ -2245,6 +2106,39 @@ export function PluginsTab({
                       }),
                   },
                 ]
+          }
+        />
+      )}
+
+      {(registerGithubOpen || linkGithubInitial) && (
+        <CustomPluginFormDialog
+          initial={linkGithubInitial ?? EMPTY_CUSTOM_PLUGIN_FORM}
+          isLinkMode={!!linkGithubInitial}
+          onClose={() => {
+            setRegisterGithubOpen(false);
+            setLinkGithubInitial(null);
+          }}
+          onSave={async (data) => {
+            await createCustomPluginMutation.mutateAsync(data);
+            setRegisterGithubOpen(false);
+            setLinkGithubInitial(null);
+          }}
+          onSaveAndInstall={
+            selectedEnvId
+              ? async (data) => {
+                  const created =
+                    await createCustomPluginMutation.mutateAsync(data);
+                  setRegisterGithubOpen(false);
+                  setLinkGithubInitial(null);
+                  if (created?.id) {
+                    updateCustomMutation.mutate(created.id);
+                  }
+                }
+              : undefined
+          }
+          isPending={
+            createCustomPluginMutation.isPending ||
+            updateCustomMutation.isPending
           }
         />
       )}

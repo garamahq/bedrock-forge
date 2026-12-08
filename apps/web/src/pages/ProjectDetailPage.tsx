@@ -33,6 +33,7 @@ import { api } from "@/lib/api-client";
 import { useBillingSettings } from "@/hooks/useBillingSettings";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { StatusBadge } from "@/components/ui/status-badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Card, CardHeader, CardContent, CardTitle } from "@/components/ui/card";
@@ -73,8 +74,9 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { useWebSocketEvent, useSubscribeEnvironment } from "@/lib/websocket";
+import { useWebSocketEvent } from "@/lib/websocket";
 import { toast } from "@/hooks/use-toast";
+import { showEnhancedErrorToast } from "@/lib/error-explanation";
 import { ExecutionLogPanel } from "@/components/ui/execution-log-panel";
 
 interface Server {
@@ -93,6 +95,7 @@ interface Environment {
   google_drive_folder_id: string | null;
   git_remote_url?: string | null;
   git_branch?: string | null;
+  git_deploy_source?: "branch" | "latest_release" | string | null;
   git_current_commit?: string | null;
   git_last_deployed_at?: string | null;
   has_deploy_webhook_token?: boolean;
@@ -117,6 +120,17 @@ const VALID_PROJECT_TABS = [
   "security",
   "activity",
 ];
+
+const SINGLE_ENV_TABS = new Set([
+  "deploy",
+  "backups",
+  "plugins",
+  "themes",
+  "wp-core",
+  "tools",
+  "files-config",
+  "security",
+]);
 
 interface Project {
   id: number;
@@ -149,41 +163,37 @@ function ProjectHeader({
     switch (status) {
       case "active":
         return (
-          <Badge
-            variant="success"
-            className="font-semibold shadow-sm text-xs px-2.5 py-1 capitalize inline-flex items-center gap-1.5 border-emerald-500/20 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
-          >
-            <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />
-            Active
-          </Badge>
+          <StatusBadge
+            status="online"
+            label="Active"
+            showDot
+            pulse
+            className="px-2.5 py-1 text-xs"
+          />
         );
       case "inactive":
         return (
-          <Badge
-            variant="warning"
-            className="font-semibold shadow-sm text-xs px-2.5 py-1 capitalize inline-flex items-center gap-1.5 border-amber-500/20 bg-amber-500/10 text-amber-600 dark:text-amber-400"
-          >
-            <span className="h-1.5 w-1.5 rounded-full bg-amber-500" />
-            Inactive
-          </Badge>
+          <StatusBadge
+            status="warning"
+            label="Inactive"
+            showDot
+            className="px-2.5 py-1 text-xs"
+          />
         );
       case "archived":
         return (
-          <Badge
-            variant="secondary"
-            className="font-semibold shadow-sm text-xs px-2.5 py-1 capitalize bg-slate-200 text-slate-700 dark:bg-slate-800 dark:text-slate-300"
-          >
-            Archived
-          </Badge>
+          <StatusBadge
+            status="archived"
+            label="Archived"
+            className="px-2.5 py-1 text-xs"
+          />
         );
       default:
         return (
-          <Badge
-            variant="outline"
-            className="font-semibold text-xs px-2.5 py-1 capitalize"
-          >
-            {status}
-          </Badge>
+          <StatusBadge
+            status={status}
+            className="px-2.5 py-1 text-xs"
+          />
         );
     }
   };
@@ -203,7 +213,7 @@ function ProjectHeader({
       <div className="flex flex-wrap items-start gap-4 justify-between border-b border-border/50 pb-5">
         <div>
           <div className="flex items-center gap-3 flex-wrap">
-            <h1 className="text-2xl sm:text-3xl lg:text-4xl font-extrabold tracking-tight bg-gradient-to-r from-foreground via-foreground/90 to-foreground/70 bg-clip-text text-transparent break-words">
+            <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-foreground break-words">
               {project.name}
             </h1>
             {getStatusBadge(project.status)}
@@ -230,7 +240,7 @@ function ProjectHeader({
             <Button
               variant="default"
               size="sm"
-              className="shadow-sm bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white border-0 transition-all duration-200 hover:shadow-md"
+              className="shadow-sm"
               onClick={onRestore}
             >
               <RotateCcw className="h-3.5 w-3.5 mr-1.5" />
@@ -295,11 +305,7 @@ export function ProjectDetailPage() {
       qc.invalidateQueries({ queryKey: ["projects"] });
     },
     onError: (err) => {
-      toast({
-        title: "Failed to update project",
-        description: err.message,
-        variant: "destructive",
-      });
+      showEnhancedErrorToast(err, "Failed to update project");
     },
   });
 
@@ -338,11 +344,7 @@ export function ProjectDetailPage() {
       }
     },
     onError: (err) => {
-      toast({
-        title: "Archival failed to start",
-        description: err.message || "An unexpected error occurred",
-        variant: "destructive",
-      });
+      showEnhancedErrorToast(err, "Archival failed to start");
     },
   });
 
@@ -369,11 +371,7 @@ export function ProjectDetailPage() {
       }
     },
     onError: (err) => {
-      toast({
-        title: "Restoration failed to start",
-        description: err.message || "An unexpected error occurred",
-        variant: "destructive",
-      });
+      showEnhancedErrorToast(err, "Restoration failed to start");
     },
   });
 
@@ -422,11 +420,10 @@ export function ProjectDetailPage() {
       setJobStatus("failed");
       setJobProgress(null);
       setJobStep(event.error || "An error occurred during execution.");
-      toast({
-        title: "Project action failed",
-        description: event.error ?? "An unexpected error occurred",
-        variant: "destructive",
-      });
+      showEnhancedErrorToast(
+        new Error(event.error ?? "An unexpected error occurred"),
+        "Project action failed",
+      );
     }
   });
 
@@ -555,9 +552,9 @@ export function ProjectDetailPage() {
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2.5 text-sm font-semibold">
               {jobStatus === "failed" ? (
-                <XCircle className="h-5 w-5 text-destructive animate-pulse" />
+                <XCircle className="h-5 w-5 text-destructive" />
               ) : jobStatus === "completed" ? (
-                <CheckCircle2 className="h-5 w-5 text-green-500 animate-bounce" />
+                <CheckCircle2 className="h-5 w-5 text-success" />
               ) : (
                 <Loader2 className="h-5 w-5 animate-spin text-primary" />
               )}
@@ -592,7 +589,7 @@ export function ProjectDetailPage() {
                   jobStatus === "failed"
                     ? "bg-destructive"
                     : jobStatus === "completed"
-                      ? "bg-green-500"
+                      ? "bg-success"
                       : "bg-primary"
                 }`}
                 style={{ width: `${jobProgress ?? 0}%` }}
@@ -600,7 +597,9 @@ export function ProjectDetailPage() {
             </div>
             <div className="flex items-center justify-between text-xs text-muted-foreground mt-1">
               <span>{jobStep || "Initializing..."}</span>
-              <span className="font-semibold">{jobProgress ?? 0}%</span>
+              <span className="font-semibold tabular-nums">
+                {jobProgress ?? 0}%
+              </span>
             </div>
           </div>
 
@@ -616,12 +615,12 @@ export function ProjectDetailPage() {
       )}
 
       {/* Top Details, Notes & Links Grid */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-6 items-stretch">
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-5 items-stretch">
         {/* Info Column */}
-        <div className="flex flex-col gap-4">
+        <div className="flex flex-col gap-3.5">
           {project.hosting_package && (
-            <div className="flex items-center gap-3.5 rounded-xl border bg-card/45 hover:bg-card/85 transition-all duration-200 shadow-sm p-4 backdrop-blur-sm group flex-1">
-              <div className="p-2.5 rounded-xl bg-info/10 text-info border border-info/20 group-hover:scale-105 transition-transform duration-200">
+            <div className="flex items-center gap-3.5 rounded-xl border border-border/60 bg-card hover:border-border transition-colors shadow-2xs p-4 flex-1">
+              <div className="p-2.5 rounded-xl bg-muted/60 text-foreground border border-border/60 shrink-0">
                 <Package className="h-5 w-5" />
               </div>
               <div className="min-w-0 flex-1">
@@ -631,15 +630,15 @@ export function ProjectDetailPage() {
                 <p className="text-sm font-semibold tracking-tight mt-0.5 truncate">
                   {project.hosting_package.name}
                 </p>
-                <p className="text-xs text-muted-foreground/80 mt-0.5">
+                <p className="text-xs text-muted-foreground mt-0.5 tabular-nums">
                   {formatMoney(project.hosting_package.price_monthly)}/mo
                 </p>
               </div>
             </div>
           )}
           {project.support_package && (
-            <div className="flex items-center gap-3.5 rounded-xl border bg-card/45 hover:bg-card/85 transition-all duration-200 shadow-sm p-4 backdrop-blur-sm group flex-1">
-              <div className="p-2.5 rounded-xl bg-emerald-50 text-emerald-600 dark:bg-emerald-950/30 dark:text-emerald-400 border border-emerald-100 dark:border-emerald-900 group-hover:scale-105 transition-transform duration-200">
+            <div className="flex items-center gap-3.5 rounded-xl border border-border/60 bg-card hover:border-border transition-colors shadow-2xs p-4 flex-1">
+              <div className="p-2.5 rounded-xl bg-muted/60 text-foreground border border-border/60 shrink-0">
                 <Shield className="h-5 w-5" />
               </div>
               <div className="min-w-0 flex-1">
@@ -649,30 +648,35 @@ export function ProjectDetailPage() {
                 <p className="text-sm font-semibold tracking-tight mt-0.5 truncate">
                   {project.support_package.name}
                 </p>
-                <p className="text-xs text-muted-foreground/80 mt-0.5">
+                <p className="text-xs text-muted-foreground mt-0.5 tabular-nums">
                   {formatMoney(project.support_package.price_monthly)}/mo
                 </p>
               </div>
             </div>
           )}
-          <div className="flex items-center gap-3.5 rounded-xl border bg-card/45 hover:bg-card/85 transition-all duration-200 shadow-sm p-4 backdrop-blur-sm group flex-1">
-            <div className="p-2.5 rounded-xl bg-purple-50 text-purple-600 dark:bg-purple-950/30 dark:text-purple-400 border border-purple-100 dark:border-purple-900 group-hover:scale-105 transition-transform duration-200">
+          <div className="flex items-center gap-3.5 rounded-xl border border-border/60 bg-card hover:border-border transition-colors shadow-2xs p-4 flex-1">
+            <div className="p-2.5 rounded-xl bg-primary/10 text-primary border border-primary/20 shrink-0">
               <Globe className="h-5 w-5" />
             </div>
             <div className="min-w-0 flex-1">
               <p className="text-xs text-muted-foreground font-medium">
                 Environments
               </p>
-              <p className="text-sm font-semibold tracking-tight mt-0.5">
+              <p className="text-sm font-semibold tracking-tight mt-0.5 tabular-nums">
                 {project.environments.length}{" "}
                 {project.environments.length === 1
                   ? "Environment"
                   : "Environments"}
               </p>
-              <p className="text-xs text-muted-foreground/80 mt-0.5 truncate">
+              <p className="text-xs text-muted-foreground mt-0.5 truncate capitalize">
                 {project.environments.map((e) => e.type).join(", ") ||
                   "None configured"}
               </p>
+              {project.github_repo && (
+                <p className="text-[11px] font-mono text-muted-foreground mt-1 truncate">
+                  {project.github_repo}
+                </p>
+              )}
             </div>
           </div>
         </div>
@@ -696,7 +700,7 @@ export function ProjectDetailPage() {
                 </Button>
               )}
             </CardHeader>
-            <CardContent className="p-5 flex-1 overflow-y-auto min-h-[160px]">
+            <CardContent className="p-4 flex-1 overflow-y-auto min-h-[115px]">
               {isEditingNotes ? (
                 <div className="space-y-3 h-full flex flex-col">
                   <Textarea
@@ -784,7 +788,7 @@ export function ProjectDetailPage() {
                 <Plus className="h-4 w-4 text-muted-foreground" />
               </Button>
             </CardHeader>
-            <CardContent className="p-5 flex-1 overflow-y-auto min-h-[160px]">
+            <CardContent className="p-4 flex-1 overflow-y-auto min-h-[115px]">
               {!project.links || project.links.length === 0 ? (
                 <p className="text-muted-foreground italic text-xs">
                   No quick links or custom info added yet. Click the plus icon
@@ -866,8 +870,8 @@ export function ProjectDetailPage() {
         </div>
       </div>
 
-      {/* Unified Environment Quick Command Bar */}
-      {environments.length > 0 && (
+      {/* Unified Environment Quick Command Bar — only shown on single-environment tabs */}
+      {environments.length > 0 && SINGLE_ENV_TABS.has(currentTab) && (
         <EnvironmentQuickBar
           environments={environments}
           selectedEnvId={currentEnvId}
@@ -937,94 +941,97 @@ export function ProjectDetailPage() {
               </optgroup>
             </select>
           </div>
-          <TabsList aria-label="Project pages" className="hidden md:flex flex-wrap items-center gap-1.5 p-1.5 bg-muted/40 rounded-xl border border-border/50 backdrop-blur-sm">
+          <TabsList
+            aria-label="Project pages"
+            className="hidden md:flex flex-wrap items-center gap-1.5 h-auto p-1.5 bg-muted/50 rounded-xl border border-border/65"
+          >
             <TabsTrigger
               value="environments"
-              className="gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-all data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-sm data-[state=active]:font-semibold shrink-0"
+              className="text-xs px-3 py-1.5 shrink-0 data-[state=active]:text-primary data-[state=active]:ring-primary/25"
             >
-              <Globe className="h-3.5 w-3.5 opacity-70" />
+              <Globe className="h-3.5 w-3.5 opacity-80" />
               Environments
               {environments.length > 0 && (
-                <span className="ml-1 text-[11px] opacity-80 bg-muted-foreground/10 px-1.5 py-0.5 rounded-full font-semibold border border-border/30">
+                <span className="ml-0.5 text-[11px] bg-muted px-1.5 py-0 rounded-full font-semibold tabular-nums border border-border/50">
                   {environments.length}
                 </span>
               )}
             </TabsTrigger>
             <TabsTrigger
               value="deploy"
-              className="gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-all data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-sm data-[state=active]:font-semibold shrink-0"
+              className="text-xs px-3 py-1.5 shrink-0 data-[state=active]:text-primary data-[state=active]:ring-primary/25"
             >
-              <GitBranch className="h-3.5 w-3.5 opacity-70" />
-              Git & Deploy
+              <GitBranch className="h-3.5 w-3.5 opacity-80" />
+              Git &amp; Deploy
             </TabsTrigger>
             <TabsTrigger
               value="backups"
-              className="gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-all data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-sm data-[state=active]:font-semibold shrink-0"
+              className="text-xs px-3 py-1.5 shrink-0 data-[state=active]:text-primary data-[state=active]:ring-primary/25"
             >
-              <History className="h-3.5 w-3.5 opacity-70" />
+              <History className="h-3.5 w-3.5 opacity-80" />
               Backups
             </TabsTrigger>
             <TabsTrigger
-              value="plugins"
-              className="gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-all data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-sm data-[state=active]:font-semibold shrink-0"
-            >
-              <Puzzle className="h-3.5 w-3.5 opacity-70" />
-              Plugins
-            </TabsTrigger>
-            <TabsTrigger
               value="sync"
-              className="gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-all data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-sm data-[state=active]:font-semibold shrink-0"
+              className="text-xs px-3 py-1.5 shrink-0 data-[state=active]:text-primary data-[state=active]:ring-primary/25"
             >
-              <RefreshCw className="h-3.5 w-3.5 opacity-70" />
+              <RefreshCw className="h-3.5 w-3.5 opacity-80" />
               Sync
             </TabsTrigger>
             <TabsTrigger
-              value="tools"
-              className="gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-all data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-sm data-[state=active]:font-semibold shrink-0"
+              value="plugins"
+              className="text-xs px-3 py-1.5 shrink-0 data-[state=active]:text-primary data-[state=active]:ring-primary/25"
             >
-              <Wrench className="h-3.5 w-3.5 opacity-70" />
-              Tools
-            </TabsTrigger>
-            <TabsTrigger
-              value="drift"
-              className="gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-all data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-sm data-[state=active]:font-semibold shrink-0"
-            >
-              <GitCompare className="h-3.5 w-3.5 opacity-70" />
-              Drift
+              <Puzzle className="h-3.5 w-3.5 opacity-80" />
+              Plugins
             </TabsTrigger>
             <TabsTrigger
               value="themes"
-              className="gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-all data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-sm data-[state=active]:font-semibold shrink-0"
+              className="text-xs px-3 py-1.5 shrink-0 data-[state=active]:text-primary data-[state=active]:ring-primary/25"
             >
-              <Palette className="h-3.5 w-3.5 opacity-70" />
+              <Palette className="h-3.5 w-3.5 opacity-80" />
               Themes
             </TabsTrigger>
             <TabsTrigger
-              value="files-config"
-              className="gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-all data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-sm data-[state=active]:font-semibold shrink-0"
-            >
-              <FileCog className="h-3.5 w-3.5 opacity-70" />
-              Files & Config
-            </TabsTrigger>
-            <TabsTrigger
               value="wp-core"
-              className="gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-all data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-sm data-[state=active]:font-semibold shrink-0"
+              className="text-xs px-3 py-1.5 shrink-0 data-[state=active]:text-primary data-[state=active]:ring-primary/25"
             >
-              <Cpu className="h-3.5 w-3.5 opacity-70" />
+              <Cpu className="h-3.5 w-3.5 opacity-80" />
               WP Core
             </TabsTrigger>
             <TabsTrigger
-              value="security"
-              className="gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-all data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-sm data-[state=active]:font-semibold shrink-0"
+              value="tools"
+              className="text-xs px-3 py-1.5 shrink-0 data-[state=active]:text-primary data-[state=active]:ring-primary/25"
             >
-              <Shield className="h-3.5 w-3.5 opacity-70" />
+              <Wrench className="h-3.5 w-3.5 opacity-80" />
+              Tools
+            </TabsTrigger>
+            <TabsTrigger
+              value="files-config"
+              className="text-xs px-3 py-1.5 shrink-0 data-[state=active]:text-primary data-[state=active]:ring-primary/25"
+            >
+              <FileCog className="h-3.5 w-3.5 opacity-80" />
+              Files &amp; Config
+            </TabsTrigger>
+            <TabsTrigger
+              value="security"
+              className="text-xs px-3 py-1.5 shrink-0 data-[state=active]:text-primary data-[state=active]:ring-primary/25"
+            >
+              <Shield className="h-3.5 w-3.5 opacity-80" />
               Security
             </TabsTrigger>
             <TabsTrigger
-              value="activity"
-              className="gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-all data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-sm data-[state=active]:font-semibold shrink-0"
+              value="drift"
+              className="text-xs px-3 py-1.5 shrink-0 data-[state=active]:text-primary data-[state=active]:ring-primary/25"
             >
-              <ListChecks className="h-3.5 w-3.5 opacity-70" />
+              <GitCompare className="h-3.5 w-3.5 opacity-80" />
+              Drift
+            </TabsTrigger>
+            <TabsTrigger
+              value="activity"
+              className="text-xs px-3 py-1.5 shrink-0 data-[state=active]:text-primary data-[state=active]:ring-primary/25"
+            >
+              <ListChecks className="h-3.5 w-3.5 opacity-80" />
               History
             </TabsTrigger>
           </TabsList>

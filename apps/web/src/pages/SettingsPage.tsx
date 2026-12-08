@@ -1,6 +1,7 @@
 import { useState, useEffect } from "react";
-import { useParams, useNavigate } from "react-router-dom";
+import { useParams, useNavigate, useSearchParams } from "react-router-dom";
 import { useAuthStore } from "@/store/auth.store";
+import { PageHeader } from "@/components/crud";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   Key,
@@ -41,39 +42,59 @@ const TAB_ALIASES: Record<string, string> = {
 
 export function SettingsPage() {
   const { tab } = useParams<{ tab?: string }>();
+  const [searchParams] = useSearchParams();
   const navigate = useNavigate();
 
-  const resolveTab = (raw?: string) => {
+  const resolveTab = (raw?: string | null) => {
     if (!raw) return "account";
     const mapped = TAB_ALIASES[raw.toLowerCase()] || raw.toLowerCase();
     return VALID_TABS.includes(mapped) ? mapped : "account";
   };
 
-  const [activeTab, setActiveTab] = useState(() => resolveTab(tab));
+  const queryTab = searchParams.get("tab");
+  const requestedTab = tab ?? queryTab;
+  const [activeTab, setActiveTab] = useState(() => resolveTab(requestedTab));
   const isAdmin = useAuthStore(
     (s) => s.user?.roles?.includes("admin") ?? false,
   );
 
   useEffect(() => {
-    if (tab) {
-      const resolved = resolveTab(tab);
+    if (requestedTab) {
+      const resolved = resolveTab(requestedTab);
       if (resolved !== activeTab) {
         setActiveTab(resolved);
       }
     }
-  }, [tab]);
+  }, [requestedTab]);
 
   const handleTabChange = (newTab: string) => {
     setActiveTab(newTab);
-    navigate(`/settings/${newTab}`, { replace: true });
+    const nextParams = new URLSearchParams(searchParams);
+    nextParams.delete("tab");
+    if (newTab !== "integrations") {
+      nextParams.delete("subtab");
+      nextParams.delete("section");
+    }
+    const qs = nextParams.toString();
+    navigate(`/settings/${newTab}${qs ? `?${qs}` : ""}`, { replace: true });
   };
 
   if (!isAdmin) {
+    const requestedIntegrations = resolveTab(requestedTab) === "integrations";
     return (
       <div className="space-y-6 w-full">
-        <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight bg-gradient-to-r from-foreground via-foreground/90 to-foreground/75 bg-clip-text text-transparent">
-          Settings
-        </h1>
+        <PageHeader
+          title="Settings"
+          description="Manage your account profile, password, and two-factor authentication."
+          icon={<SettingsIcon className="h-4 w-4" />}
+        />
+        {requestedIntegrations && (
+          <div className="rounded-lg border border-warning/30 bg-warning/10 p-4 text-sm text-foreground">
+            Platform integration tokens (such as the GitHub Personal Access Token)
+            can only be configured by an Administrator. Ask an admin to configure
+            the token under Settings → Integrations → GitHub.
+          </div>
+        )}
         <AccountTab />
       </div>
     );
@@ -81,9 +102,11 @@ export function SettingsPage() {
 
   return (
     <div className="space-y-6 w-full">
-      <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight bg-gradient-to-r from-foreground via-foreground/90 to-foreground/75 bg-clip-text text-transparent">
-        Settings
-      </h1>
+      <PageHeader
+        title="Settings"
+        description="Configure platform integrations, automation schedules, custom plugin catalogs, and system backups."
+        icon={<SettingsIcon className="h-4 w-4" />}
+      />
 
       <div className="md:hidden max-w-sm space-y-1.5">
         <Label

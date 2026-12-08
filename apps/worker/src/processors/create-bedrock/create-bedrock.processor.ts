@@ -1,6 +1,6 @@
 import { Processor, WorkerHost, InjectQueue } from "@nestjs/bullmq";
-import { Logger } from "@nestjs/common";
-import { Job, Queue } from "bullmq";
+import { Logger, Optional } from "@nestjs/common";
+import { DelayedError, Job, Queue } from "bullmq";
 import { randomBytes, randomUUID } from "node:crypto";
 import { PrismaService } from "../../prisma/prisma.service";
 import { SshKeyService } from "../../services/ssh-key.service";
@@ -34,6 +34,7 @@ import {
   runSerializedDbSearchReplace,
 } from "../../utils/url-replace.utils";
 import { streamDatabaseDumpBetweenServers } from "../../utils/stream-transfer.utils";
+import { acquireEnvLockOrDefer, type EnvLockHandle } from "../../utils/env-lock";
 
 // concurrency=1: Bedrock provisioning runs composer, git clone, SSH commands.
 @Processor(QUEUES.PROJECTS, { concurrency: 1 })
@@ -45,6 +46,9 @@ export class CreateBedrockProcessor extends WorkerHost {
     private readonly sshKey: SshKeyService,
     private readonly encryption: EncryptionService,
     @InjectQueue(QUEUES.BACKUPS) private readonly backupsQueue: Queue,
+    @Optional()
+    @InjectQueue(QUEUES.PROJECTS)
+    private readonly projectsQueue?: Queue,
   ) {
     super();
   }
@@ -1303,19 +1307,41 @@ export class CreateBedrockProcessor extends WorkerHost {
       jobExecutionId,
       branch,
       commitSha,
+      useLatestRelease,
+      releaseTag,
       runComposer = true,
       updateDb = true,
       flushCache = true,
-    } = data;
+    } = data as {
+      environmentId: number;
+      jobExecutionId: number;
+      branch?: string;
+      commitSha?: string;
+      useLatestRelease?: boolean;
+      releaseTag?: string;
+      runComposer?: boolean;
+      updateDb?: boolean;
+      flushCache?: boolean;
+    };
 
-    const tracker = await StepTracker.start(
-      this.prisma,
-      jobExecutionId,
-      this.logger,
-      job,
-    );
+    let envLock: EnvLockHandle | null = null;
+    let tracker: StepTracker | null = null;
 
     try {
+      envLock = await acquireEnvLockOrDefer({
+        queue: this.projectsQueue ?? this.backupsQueue,
+        job,
+        environmentId,
+        logger: this.logger,
+      });
+
+      tracker = await StepTracker.start(
+        this.prisma,
+        jobExecutionId,
+        this.logger,
+        job,
+      );
+
       const env = await this.prisma.environment.findUniqueOrThrow({
         where: { id: BigInt(environmentId) },
         include: { server: true, project: true },
@@ -1329,13 +1355,20 @@ export class CreateBedrockProcessor extends WorkerHost {
       }
 
       const targetBranch = branch || env.git_branch || "main";
+      const deployViaRelease =
+        Boolean(useLatestRelease) ||
+        Boolean(releaseTag) ||
+        (env as { git_deploy_source?: string | null }).git_deploy_source ===
+          "latest_release";
       const rootPath = env.root_path?.replace(/\/+$/, "");
       if (!rootPath) throw new Error("Environment root_path is missing");
 
       await tracker.track({
         step: "Initializing Git deployment",
         level: "info",
-        detail: `Deploying branch "${targetBranch}" to ${rootPath}`,
+        detail: deployViaRelease
+          ? `Deploying release ${releaseTag || "(latest tag)"} to ${rootPath}`
+          : `Deploying branch "${targetBranch}" to ${rootPath}`,
       });
 
       const executor = createRemoteExecutor(
@@ -1394,42 +1427,100 @@ export class CreateBedrockProcessor extends WorkerHost {
         );
       }
 
-      // 3. Fetch and pull target branch or checkout specific commit
-      await tracker.track({
-        step: "Fetching latest changes",
-        level: "info",
-        detail: `Fetching origin/${targetBranch}`,
-      });
-
-      const fetchRes = await executor.execute(
-        `cd ${shellQuote(rootPath)} && git fetch origin ${shellQuote(targetBranch)}`,
-      );
-      await tracker.trackRequiredCommand(
-        "Fetch origin",
-        `git fetch origin ${targetBranch}`,
-        fetchRes,
-        0,
-        `Git fetch failed for origin/${targetBranch}`,
-      );
-
+      // 3. Fetch and pull target branch / commit or latest release tag
+      let expectedRef: string;
       let checkoutCmd: string;
-      if (commitSha) {
-        checkoutCmd = `cd ${shellQuote(rootPath)} && git checkout ${shellQuote(commitSha)} && git reset --hard ${shellQuote(commitSha)}`;
+
+      if (deployViaRelease) {
+        await tracker.track({
+          step: "Fetching release tags",
+          level: "info",
+          detail: releaseTag
+            ? `Fetching tag ${releaseTag} from origin`
+            : "Fetching tags from origin to resolve latest release",
+        });
+
+        const fetchTagsRes = await executor.execute(
+          `cd ${shellQuote(rootPath)} && git fetch --tags --force origin`,
+        );
+        await tracker.trackRequiredCommand(
+          "Fetch origin tags",
+          "git fetch --tags --force origin",
+          fetchTagsRes,
+          0,
+          "Git fetch --tags failed",
+        );
+
+        let resolvedTag = releaseTag?.trim() || "";
+        if (!resolvedTag) {
+          const latestTagRes = await executor.execute(
+            `cd ${shellQuote(rootPath)} && git tag --sort=-v:refname | head -n 1`,
+          );
+          resolvedTag = latestTagRes.stdout.trim();
+        }
+        if (
+          !resolvedTag ||
+          resolvedTag.startsWith("-") ||
+          resolvedTag.includes("..") ||
+          !/^[A-Za-z0-9._/@-]+$/.test(resolvedTag)
+        ) {
+          throw new Error(
+            resolvedTag
+              ? `Unsafe or invalid Git release tag: ${resolvedTag}`
+              : "No Git tags/releases found in remote repository",
+          );
+        }
+
+        const tagRef = `refs/tags/${resolvedTag}`;
+        checkoutCmd = commitSha
+          ? `cd ${shellQuote(rootPath)} && git checkout --force ${shellQuote(commitSha)} && git reset --hard ${shellQuote(commitSha)}`
+          : `cd ${shellQuote(rootPath)} && git checkout --force ${shellQuote(tagRef)} && git reset --hard ${shellQuote(tagRef)}`;
+        expectedRef = commitSha || tagRef;
+
+        const checkoutRes = await executor.execute(checkoutCmd);
+        await tracker.trackRequiredCommand(
+          "Checkout code",
+          checkoutCmd,
+          checkoutRes,
+          0,
+          `Git checkout failed for ${resolvedTag}`,
+        );
       } else {
-        checkoutCmd = `cd ${shellQuote(rootPath)} && git checkout -B ${shellQuote(targetBranch)} origin/${shellQuote(targetBranch)} && git reset --hard origin/${shellQuote(targetBranch)}`;
+        await tracker.track({
+          step: "Fetching latest changes",
+          level: "info",
+          detail: `Fetching origin/${targetBranch}`,
+        });
+
+        const fetchRes = await executor.execute(
+          `cd ${shellQuote(rootPath)} && git fetch origin ${shellQuote(targetBranch)}`,
+        );
+        await tracker.trackRequiredCommand(
+          "Fetch origin",
+          `git fetch origin ${targetBranch}`,
+          fetchRes,
+          0,
+          `Git fetch failed for origin/${targetBranch}`,
+        );
+
+        if (commitSha) {
+          checkoutCmd = `cd ${shellQuote(rootPath)} && git checkout ${shellQuote(commitSha)} && git reset --hard ${shellQuote(commitSha)}`;
+        } else {
+          checkoutCmd = `cd ${shellQuote(rootPath)} && git checkout -B ${shellQuote(targetBranch)} origin/${shellQuote(targetBranch)} && git reset --hard origin/${shellQuote(targetBranch)}`;
+        }
+        expectedRef = commitSha || `origin/${targetBranch}`;
+
+        const checkoutRes = await executor.execute(checkoutCmd);
+        await tracker.trackRequiredCommand(
+          "Checkout code",
+          checkoutCmd,
+          checkoutRes,
+          0,
+          `Git checkout failed for ${commitSha ?? targetBranch}`,
+        );
       }
 
-      const checkoutRes = await executor.execute(checkoutCmd);
-      await tracker.trackRequiredCommand(
-        "Checkout code",
-        checkoutCmd,
-        checkoutRes,
-        0,
-        `Git checkout failed for ${commitSha ?? targetBranch}`,
-      );
-
       // Verify current HEAD matches requested revision BEFORE recording deployment
-      const expectedRef = commitSha || `origin/${targetBranch}`;
       const revRes = await executor.execute(
         `cd ${shellQuote(rootPath)} && git rev-parse HEAD && git rev-parse ${shellQuote(expectedRef)}`,
       );
@@ -1570,8 +1661,17 @@ export class CreateBedrockProcessor extends WorkerHost {
       await tracker.complete({ progress: 100 });
       return { success: true, commit: deployedSha, message: commitMsg };
     } catch (err) {
-      await tracker.fail(err, "Git deployment");
+      if (err instanceof DelayedError) {
+        throw err;
+      }
+      if (tracker) {
+        await tracker.fail(err, "Git deployment").catch(() => {});
+      }
       throw err;
+    } finally {
+      if (envLock) {
+        await envLock.release();
+      }
     }
   }
 }

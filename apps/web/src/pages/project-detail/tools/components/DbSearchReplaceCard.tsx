@@ -120,7 +120,7 @@ export function DbSearchReplaceCard({
             </CardDescription>
           </div>
           {dryRun && (
-            <Badge variant="outline" className="border-emerald-500/50 text-emerald-600 dark:text-emerald-400 gap-1 text-xs self-start sm:self-auto">
+            <Badge variant="success" className="gap-1 text-xs self-start sm:self-auto">
               <ShieldCheck className="h-3.5 w-3.5" />
               Dry Run Active (Safe Preview)
             </Badge>
@@ -209,9 +209,9 @@ export function DbSearchReplaceCard({
 
         {/* Results Area */}
         {result && (
-          <div className="mt-4 rounded-lg border border-border/50 bg-slate-950 text-slate-100 overflow-hidden shadow-inner">
-            <div className="flex items-center justify-between px-3 py-2 border-b border-slate-800 bg-slate-900/60 text-xs">
-              <span className="font-mono text-[11px] text-slate-400">
+          <div className="mt-4 rounded-lg border border-border/60 bg-muted/35 text-foreground overflow-hidden">
+            <div className="flex items-center justify-between px-3 py-2 border-b border-border/60 bg-muted/60 text-xs">
+              <span className="font-mono text-[11px] text-muted-foreground">
                 {result.dryRun ? "Dry Run Report" : "Live Replacement Report"}
               </span>
               <div className="flex items-center gap-2">
@@ -224,11 +224,11 @@ export function DbSearchReplaceCard({
                 <button
                   type="button"
                   onClick={handleCopy}
-                  className="text-slate-400 hover:text-slate-200 transition-colors p-1"
+                  className="text-muted-foreground hover:text-foreground transition-colors p-1"
                   title="Copy report"
                 >
                   {copied ? (
-                    <Check className="h-3.5 w-3.5 text-green-400" />
+                    <Check className="h-3.5 w-3.5 text-success" />
                   ) : (
                     <Copy className="h-3.5 w-3.5" />
                   )}
@@ -236,7 +236,7 @@ export function DbSearchReplaceCard({
               </div>
             </div>
 
-            <div className="p-4 font-mono text-xs max-h-72 overflow-y-auto whitespace-pre-wrap leading-relaxed select-text text-slate-200">
+            <div className="p-4 font-mono text-xs max-h-72 overflow-y-auto whitespace-pre-wrap leading-relaxed select-text text-foreground">
               {result.stdout || result.stderr || "No replacements found."}
             </div>
           </div>
