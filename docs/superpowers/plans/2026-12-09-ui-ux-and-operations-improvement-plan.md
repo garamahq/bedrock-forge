@@ -381,19 +381,19 @@ pnpm --filter @bedrock-forge/web test -- EnvironmentQuickBar.spec.tsx
   - `BackupsTab.tsx` (compose `<ManualBackupTriggerCard>`, `<BackupScheduleCard>`, and `<BackupsList />` right inline for the selected environment, keeping a secondary `"View Fleet Backups"` link to `/backups`)
 - Inspect first: `apps/web/src/pages/BackupsPage.tsx` & `apps/web/src/pages/project-detail/backups/components/BackupsList.tsx` & `apps/web/src/lib/backup-links.ts` so endpoints, query keys, and restore modals are reused cleanly instead of duplicated!
 
-- [ ] **Step 1: Write failing test in `apps/web/src/pages/project-detail/backups/BackupsTab.spec.tsx`**
+- [x] **Step 1: Write failing test in `apps/web/src/pages/project-detail/backups/BackupsTab.spec.tsx`**
 Verify:
 - Renders recent backups for the selected environment directly inside Project Detail -> Backups tab.
 - Clicking `"Backup Now"` opens/triggers backup creation for `selectedEnvId` with existing database/files/destination presets.
 - Clicking `"Restore"` on a completed backup opens restore confirmation dialog without leaving `/projects/:id`.
 
-- [ ] **Step 2: Run test to verify failure**
+- [x] **Step 2: Run test to verify failure**
 Run: `pnpm --filter @bedrock-forge/web test -- BackupsTab.spec.tsx`
 
-- [ ] **Step 3: Implement colocated `api.ts`, `hooks.ts`, and reusable inline `BackupsTab.tsx` view**
+- [x] **Step 3: Implement colocated `api.ts`, `hooks.ts`, and reusable inline `BackupsTab.tsx` view**
 Reuse `BackupsList` (already inside `project-detail/backups/components/BackupsList.tsx` — verify its props!) and `ExecutionLogPanel` / restore confirmation dialog.
 
-- [ ] **Step 4: Run tests & build**
+- [x] **Step 4: Run tests & build**
 Run: `pnpm --filter @bedrock-forge/web test -- BackupsTab.spec.tsx BackupsPage.spec.tsx && pnpm --filter @bedrock-forge/web lint`.
 
 ---
@@ -413,18 +413,18 @@ Run: `pnpm --filter @bedrock-forge/web test -- BackupsTab.spec.tsx BackupsPage.s
   - `apps/web/src/pages/project-detail/sync/components/PushPanel.spec.tsx`
   - `apps/web/src/pages/project-detail/sync/components/UpdatesSyncPanel.spec.tsx`
 
-- [ ] **Step 1: Add failing tests to `PushPanel.spec.tsx`**
+- [x] **Step 1: Add failing tests to `PushPanel.spec.tsx`**
 Verify:
 - When a preflight check returns `google_drive_folder_id` / environment configuration failure, an actionable `"Configure Environment"` link/button routes directly to `?tab=environments&env=${targetEnvId}` (or invokes `onConfigureTarget`).
 - Completing sync invalidates `["sync-history", projectId]` and `["projects", projectId]` caches.
 
-- [ ] **Step 2: Run test to verify failure**
+- [x] **Step 2: Run test to verify failure**
 Run: `pnpm --filter @bedrock-forge/web test -- PushPanel.spec.tsx`
 
-- [ ] **Step 3: Implement actionable preflight fix shortcuts & automatic cache invalidations**
+- [x] **Step 3: Implement actionable preflight fix shortcuts & automatic cache invalidations**
 Parse preflight check IDs / error codes cleanly; reuse `useSearchParams` or `<Link>` for direct jump to target environment setup.
 
-- [ ] **Step 4: Run tests**
+- [x] **Step 4: Run tests**
 Run: `pnpm --filter @bedrock-forge/web test -- PushPanel.spec.tsx UpdatesSyncPanel.spec.tsx`.
 
 ---
@@ -443,16 +443,16 @@ Run: `pnpm --filter @bedrock-forge/web test -- PushPanel.spec.tsx UpdatesSyncPan
   - `apps/web/src/pages/project-detail/plugins/PluginsTab.spec.tsx`
   - `apps/web/src/pages/ProjectDetailPage.spec.tsx`
 
-- [ ] **Step 1: Write failing tests**
+- [x] **Step 1: Write failing tests**
 - In `PluginsTab.spec.tsx`: mock partial bulk failure (`Promise.allSettled` where 1 of 2 plugin deletions rejects with API error); assert UI/toast explicitly names the failed plugin slug(s) and translated error cause instead of generic `"Some deletions might have failed."`.
 - In `ProjectDetailPage.spec.tsx`: assert mobile switcher renders accessible Radix combobox with grouped tab options and switches active tab query param.
 
-- [ ] **Step 2: Run tests to verify failure**
+- [x] **Step 2: Run tests to verify failure**
 Run: `pnpm --filter @bedrock-forge/web test -- PluginsTab.spec.tsx ProjectDetailPage.spec.tsx`
 
-- [ ] **Step 3: Implement per-plugin bulk outcome reporting (`Promise.allSettled` summary banner/toast) & Radix `<Select>` mobile tab switcher**
+- [x] **Step 3: Implement per-plugin bulk outcome reporting (`Promise.allSettled` summary banner/toast) & Radix `<Select>` mobile tab switcher**
 
-- [ ] **Step 4: Run tests & lint**
+- [x] **Step 4: Run tests & lint**
 Run: `pnpm --filter @bedrock-forge/web test -- PluginsTab.spec.tsx ProjectDetailPage.spec.tsx && pnpm --filter @bedrock-forge/web lint`.
 
 ---
@@ -479,17 +479,17 @@ Run: `pnpm --filter @bedrock-forge/web test -- PluginsTab.spec.tsx ProjectDetail
 - Delete: old monolithic `apps/web/src/pages/project-detail/RemoteOpsTab.tsx`
 - Test: `apps/web/src/pages/project-detail/remote-ops/RemoteOpsTab.spec.tsx`
 
-- [ ] **Step 1: Write failing tests in `RemoteOpsTab.spec.tsx`**
+- [x] **Step 1: Write failing tests in `RemoteOpsTab.spec.tsx`**
 Verify:
 - Renders horizontal sub-tabs (`Files`, `.env Editor`, `Logs`, `Notes`) preserving URL or local sub-tab state cleanly.
 - Modifying `.env` content sets dirty state; switching environment/sub-tab prompts a Radix confirmation dialog before discarding unsaved `.env` changes.
 
-- [ ] **Step 2: Run test to verify failure**
+- [x] **Step 2: Run test to verify failure**
 Run: `pnpm --filter @bedrock-forge/web test -- RemoteOpsTab.spec.tsx`
 
-- [ ] **Step 3: Extract `types.ts`, `api.ts`, `hooks.ts` (TanStack Query), sub-panels, and sub-tab container**
+- [x] **Step 3: Extract `types.ts`, `api.ts`, `hooks.ts` (TanStack Query), sub-panels, and sub-tab container**
 
-- [ ] **Step 4: Run tests & build**
+- [x] **Step 4: Run tests & build**
 Run: `pnpm --filter @bedrock-forge/web test -- RemoteOpsTab.spec.tsx && pnpm --filter @bedrock-forge/web build`.
 
 ---
@@ -504,19 +504,19 @@ Run: `pnpm --filter @bedrock-forge/web test -- RemoteOpsTab.spec.tsx && pnpm --f
 3. **`SecurityTab` (`1,334L` -> `security/`):** Extract colocated `api.ts`, `hooks.ts`, `FindingsPanel.tsx`, `HardeningPanel.tsx`, `AuditLogsPanel.tsx`.
 4. **`ServerDetailPage` (`1,170L`), `MonitorsPage` (`1,000L`), `BackupsPage` (`930L`), `InvoicesPage` (`996L`):** Extract colocated `api.ts` and `hooks.ts` per `AGENTS.md` §2/§6; replace state-syncing `useEffect` calls (where props/query-params/data are copied into redundant `useState`) with derived state or controlled query selectors.
 
-- [ ] **Step 1: Verify baseline tests pass before each file split**
+- [x] **Step 1: Verify baseline tests pass before each file split**
 Run: `pnpm --filter @bedrock-forge/web test`
 
-- [ ] **Step 2: Split one target page/tab at a time cleanly into `api.ts`, `hooks.ts`, `types.ts`, and `components/`**
+- [x] **Step 2: Split one target page/tab at a time cleanly into `api.ts`, `hooks.ts`, `types.ts`, and `components/`**
 For each module split:
 - Zero behavior changes other than removing dead `useEffect` state-mirroring bugs.
 - Every hook has explicit TypeScript return types (`AGENTS.md` §4).
 - Existing tests (`PluginsTab.spec.tsx`, `MonitorsPage.spec.tsx`, `BackupsPage.spec.tsx`, `DashboardPage.spec.tsx`, `operational-pages.test.tsx`) continue to pass without weakening assertions.
 
-- [ ] **Step 3: Audit `useEffect` reduction**
+- [x] **Step 3: Audit `useEffect` reduction**
 Verify via `grep -rn "useEffect(" apps/web/src/pages/ | wc -l` that only legitimate external-DOM/WebSocket/timer synchronization effects remain.
 
-- [ ] **Step 4: Run full web verification**
+- [x] **Step 4: Run full web verification**
 Run:
 ```bash
 pnpm --filter @bedrock-forge/web lint
@@ -530,12 +530,12 @@ pnpm --filter @bedrock-forge/web build
 
 **Why:** `apps/web/src/pages/project-detail/` (`SyncTab.tsx`, `EnvironmentsTab.tsx`, `PluginsTab.tsx`, `ToolsTab.tsx`, `BackupsTab.tsx`) and `apps/web/src/pages/settings/` (`BackupTab.tsx`, `IntegrationsTab.tsx`, `AutomationTab.tsx`, `PluginsTab.tsx`, `CustomPluginsSettings.tsx`, `AdvancedTab.tsx`, `AccountTab.tsx`, `BillingTab.tsx`) hold 13 empty 2-line `export { X } from "./x/X"` indirection files left over from earlier reorganizations.
 
-- [ ] **Step 1: Find all imports referencing the 13 wrapper paths**
+- [x] **Step 1: Find all imports referencing the 13 wrapper paths**
 Run `grep -rnE "project-detail/(SyncTab|EnvironmentsTab|PluginsTab|ToolsTab|BackupsTab)|settings/(BackupTab|IntegrationsTab|AutomationTab|PluginsTab|CustomPluginsSettings|AdvancedTab|AccountTab|BillingTab)" apps/web/src/`.
 
-- [ ] **Step 2: Update all import paths (in `ProjectDetailPage.tsx`, `SettingsPage.tsx`, tests) directly to the canonical subfolder paths (`./sync/SyncTab`, etc.) and delete the 13 wrapper files**
+- [x] **Step 2: Update all import paths (in `ProjectDetailPage.tsx`, `SettingsPage.tsx`, tests) directly to the canonical subfolder paths (`./sync/SyncTab`, etc.) and delete the 13 wrapper files**
 
-- [ ] **Step 3: Run full verification across all workspaces**
+- [x] **Step 3: Run full verification across all workspaces**
 Run:
 ```bash
 pnpm --filter @bedrock-forge/web lint

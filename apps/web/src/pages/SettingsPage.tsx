@@ -13,13 +13,13 @@ import {
   Settings as SettingsIcon,
 } from "lucide-react";
 
-import { AccountTab } from "./settings/AccountTab";
-import { IntegrationsTab } from "./settings/IntegrationsTab";
-import { AutomationTab } from "./settings/AutomationTab";
-import { PluginsTab } from "./settings/PluginsTab";
-import { BackupTab } from "./settings/BackupTab";
-import { AdvancedTab } from "./settings/AdvancedTab";
-import { BillingTab } from "./settings/BillingTab";
+import { AccountTab } from "./settings/account/AccountTab";
+import { IntegrationsTab } from "./settings/integrations/IntegrationsTab";
+import { AutomationTab } from "./settings/automation/AutomationTab";
+import { PluginsTab } from "./settings/plugins/PluginsTab";
+import { BackupTab } from "./settings/backup/BackupTab";
+import { AdvancedTab } from "./settings/advanced/AdvancedTab";
+import { BillingTab } from "./settings/billing/BillingTab";
 import { Label } from "@/components/ui/label";
 
 const VALID_TABS = [
