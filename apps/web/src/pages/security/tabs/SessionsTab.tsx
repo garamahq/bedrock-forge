@@ -74,7 +74,8 @@ export function SessionsTab() {
             <RefreshCw className="h-5 w-5 animate-spin text-muted-foreground" />
           </div>
         ) : (
-          <table className="w-full text-sm">
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
             <thead>
               <tr className="border-b bg-muted/50">
                 <th className="text-left px-3 py-2 text-xs font-medium text-muted-foreground">
@@ -135,6 +136,7 @@ export function SessionsTab() {
               ))}
             </tbody>
           </table>
+          </div>
         )}
       </div>
     </div>

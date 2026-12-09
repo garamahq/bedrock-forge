@@ -447,6 +447,7 @@ export function ServersPage() {
   const [createOpen, setCreateOpen] = useState(false);
   const [editTarget, setEditTarget] = useState<Server | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<Server | null>(null);
+  const [bulkDeleteConfirmOpen, setBulkDeleteConfirmOpen] = useState(false);
   const [page, setPage] = useState(1);
   const [search, setSearch] = useState("");
   const [searchInput, setSearchInput] = useState("");
@@ -494,6 +495,7 @@ export function ServersPage() {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["servers"] });
       clearSelection();
+      setBulkDeleteConfirmOpen(false);
       toast({ title: "Servers deleted" });
     },
   });
@@ -747,7 +749,12 @@ export function ServersPage() {
         renderActions={(s) => (
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <Button variant="ghost" size="icon" className="h-7 w-7">
+              <Button
+                variant="ghost"
+                size="icon"
+                className="h-8 w-8"
+                aria-label={`Actions for ${s.name}`}
+              >
                 <MoreHorizontal className="h-4 w-4" />
               </Button>
             </DropdownMenuTrigger>
@@ -823,6 +830,19 @@ export function ServersPage() {
         isPending={deleteMutation.isPending}
       />
 
+      <AlertDialog
+        open={bulkDeleteConfirmOpen}
+        onOpenChange={(open) =>
+          !bulkDeleteMutation.isPending && setBulkDeleteConfirmOpen(open)
+        }
+        title="Delete Selected Servers"
+        description={`Are you sure you want to delete ${selectedIds.size} selected server(s)? Servers with linked environments cannot be deleted.`}
+        confirmLabel="Delete"
+        confirmVariant="destructive"
+        isPending={bulkDeleteMutation.isPending}
+        onConfirm={() => bulkDeleteMutation.mutate(Array.from(selectedIds))}
+      />
+
       <BulkActionsBar
         selectedCount={selectedIds.size}
         onClear={clearSelection}
@@ -838,15 +858,7 @@ export function ServersPage() {
             label: "Delete",
             icon: Trash2,
             variant: "destructive",
-            onClick: () => {
-              if (
-                confirm(
-                  `Are you sure you want to delete ${selectedIds.size} servers?`,
-                )
-              ) {
-                bulkDeleteMutation.mutate(Array.from(selectedIds));
-              }
-            },
+            onClick: () => setBulkDeleteConfirmOpen(true),
           },
         ]}
       />

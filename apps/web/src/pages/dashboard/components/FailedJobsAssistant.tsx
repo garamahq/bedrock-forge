@@ -208,7 +208,7 @@ export function FailedJobsAssistant({
                   <Button
                     size="sm"
                     variant="ghost"
-                    className="h-7 w-7 p-0 text-muted-foreground hover:text-foreground"
+                    className="h-8 w-8 p-0 text-muted-foreground hover:text-foreground"
                     onClick={() => handleDismiss(job.id)}
                     title="Dismiss"
                     aria-label="Dismiss"

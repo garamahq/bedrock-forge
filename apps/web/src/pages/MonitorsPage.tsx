@@ -534,6 +534,7 @@ export function MonitorsPage() {
   const [searchInput, setSearchInput] = useState(searchParam);
   const [createOpen, setCreateOpen] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<Monitor | null>(null);
+  const [bulkDeleteConfirmOpen, setBulkDeleteConfirmOpen] = useState(false);
   const [editTarget, setEditTarget] = useState<Monitor | null>(null);
 
   useEffect(() => {
@@ -615,6 +616,7 @@ export function MonitorsPage() {
     onSuccess: ({ succeeded, failedIds }) => {
       qc.invalidateQueries({ queryKey: ["monitors"] });
       setSelectedIds(new Set(failedIds));
+      setBulkDeleteConfirmOpen(false);
       toast({
         title: failedIds.length
           ? "Some monitors could not be deleted"
@@ -890,10 +892,11 @@ export function MonitorsPage() {
                 <Button
                   variant="ghost"
                   size="icon"
-                  className="h-7 w-7 text-muted-foreground hover:text-foreground"
+                  className="h-8 w-8 text-muted-foreground hover:text-foreground"
                   onClick={() => triggerMutation.mutate(m.id)}
                   disabled={triggerMutation.isPending}
                   title="Trigger check now"
+                  aria-label="Trigger monitor check now"
                 >
                   <RefreshCw
                     className={`h-4 w-4 ${isPending ? "animate-spin" : ""}`}
@@ -902,9 +905,10 @@ export function MonitorsPage() {
                 <Button
                   variant="ghost"
                   size="icon"
-                  className="h-7 w-7 text-muted-foreground hover:text-foreground"
+                  className="h-8 w-8 text-muted-foreground hover:text-foreground"
                   onClick={() => setEditTarget(m)}
                   title="Edit monitor"
+                  aria-label="Edit monitor"
                 >
                   <Pencil className="h-4 w-4" />
                 </Button>
@@ -912,7 +916,7 @@ export function MonitorsPage() {
                   <Button
                     variant="ghost"
                     size="icon"
-                    className="h-7 w-7 text-destructive hover:text-destructive"
+                    className="h-8 w-8 text-destructive hover:text-destructive"
                     onClick={() => setDeleteTarget(m)}
                     title="Delete monitor"
                     aria-label="Delete monitor"
@@ -957,6 +961,19 @@ export function MonitorsPage() {
         isPending={deleteMutation.isPending}
       />
 
+      <AlertDialog
+        open={bulkDeleteConfirmOpen}
+        onOpenChange={(open) =>
+          !bulkDeleteMutation.isPending && setBulkDeleteConfirmOpen(open)
+        }
+        title="Delete Selected Monitors"
+        description={`Permanently delete ${selectedIds.size} selected monitor(s)? This stops uptime and SSL checks for those environments.`}
+        confirmLabel="Delete"
+        confirmVariant="destructive"
+        isPending={bulkDeleteMutation.isPending}
+        onConfirm={() => bulkDeleteMutation.mutate(Array.from(selectedIds))}
+      />
+
       <BulkActionsBar
         selectedCount={selectedIds.size}
         onClear={clearSelection}
@@ -981,15 +998,7 @@ export function MonitorsPage() {
                   label: "Delete",
                   icon: Trash2,
                   variant: "destructive" as const,
-                  onClick: () => {
-                    if (
-                      confirm(
-                        `Are you sure you want to delete ${selectedIds.size} monitors?`,
-                      )
-                    ) {
-                      bulkDeleteMutation.mutate(Array.from(selectedIds));
-                    }
-                  },
+                  onClick: () => setBulkDeleteConfirmOpen(true),
                 },
               ]
             : []),

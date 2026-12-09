@@ -370,7 +370,7 @@ function StepReviewProjects({
 
       {/* Table */}
       <div className="rounded-md border overflow-hidden">
-        <div className="overflow-y-auto max-h-[52vh]">
+        <div className="overflow-auto max-h-[52vh]">
           <table className="w-full text-sm">
             <thead className="sticky top-0 z-10 bg-muted/80 backdrop-blur-sm">
               <tr className="border-b">

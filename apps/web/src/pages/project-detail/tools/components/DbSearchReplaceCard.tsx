@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import { api } from "@/lib/api-client";
 import { toast } from "@/hooks/use-toast";
+import { AlertDialog } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -43,8 +44,9 @@ export function DbSearchReplaceCard({
 }) {
   const [search, setSearch] = useState("");
   const [replace, setReplace] = useState("");
-  const [dryRun, setDryRun] = useState(true);
   const [tables, setTables] = useState("");
+  const [dryRun, setDryRun] = useState(true);
+  const [confirmLiveOpen, setConfirmLiveOpen] = useState(false);
   const [result, setResult] = useState<SearchReplaceResponse | null>(null);
   const [copied, setCopied] = useState(false);
 
@@ -83,6 +85,9 @@ export function DbSearchReplaceCard({
         variant: "destructive",
       });
     },
+    onSettled: () => {
+      setConfirmLiveOpen(false);
+    },
   });
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -90,10 +95,8 @@ export function DbSearchReplaceCard({
     if (!search.trim() || !selectedEnvId || srMutation.isPending) return;
 
     if (!dryRun) {
-      const confirmed = window.confirm(
-        `CAUTION: You are about to replace "${search}" with "${replace}" on the live database WITHOUT dry-run.\n\nAre you sure you want to proceed?`,
-      );
-      if (!confirmed) return;
+      setConfirmLiveOpen(true);
+      return;
     }
 
     srMutation.mutate();
@@ -242,6 +245,36 @@ export function DbSearchReplaceCard({
           </div>
         )}
       </CardContent>
+
+      <AlertDialog
+        open={confirmLiveOpen}
+        onOpenChange={(open) => !srMutation.isPending && setConfirmLiveOpen(open)}
+        title="Live Database Search & Replace"
+        description="This writes directly to the live WordPress database without dry-run preview. Review the exact values below before continuing."
+        confirmLabel="Run Live Replace"
+        confirmVariant="destructive"
+        isPending={srMutation.isPending}
+        onConfirm={() => srMutation.mutate()}
+      >
+        <div className="rounded-lg border border-border/60 bg-muted/40 p-3 space-y-1.5 text-xs font-mono">
+          <div>
+            <span className="text-muted-foreground">Search: </span>
+            <span className="text-foreground break-all">{search}</span>
+          </div>
+          <div>
+            <span className="text-muted-foreground">Replace: </span>
+            <span className="text-foreground break-all">
+              {replace || "(empty string)"}
+            </span>
+          </div>
+          <div>
+            <span className="text-muted-foreground">Tables: </span>
+            <span className="text-foreground break-all">
+              {tables.trim() || "All WordPress tables"}
+            </span>
+          </div>
+        </div>
+      </AlertDialog>
     </Card>
   );
 }

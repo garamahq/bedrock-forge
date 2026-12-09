@@ -32,11 +32,12 @@ export function ServerSchedulesTab({ data }: { data: OverviewData }) {
         every 15 minutes.
       </p>
       <div className="border rounded-md overflow-hidden">
-        <table className="w-full text-sm">
-          <thead>
-            <tr className="border-b bg-muted/50">
-              <th className="text-left px-3 py-2 text-xs font-medium text-muted-foreground">
-                Server
+        <div className="overflow-x-auto">
+          <table className="w-full text-sm">
+            <thead>
+              <tr className="border-b bg-muted/50">
+                <th className="text-left px-3 py-2 text-xs font-medium text-muted-foreground">
+                  Server
               </th>
               <th className="text-left px-3 py-2 text-xs font-medium text-muted-foreground hidden sm:table-cell">
                 Last scan
@@ -76,8 +77,9 @@ export function ServerSchedulesTab({ data }: { data: OverviewData }) {
                 </td>
               </tr>
             )}
-          </tbody>
-        </table>
+            </tbody>
+          </table>
+        </div>
       </div>
 
       {dialog && (
@@ -202,11 +204,12 @@ export function ProjectSchedulesTab({ data }: { data: OverviewData }) {
         Configure automated WordPress security scans per environment.
       </p>
       <div className="border rounded-md overflow-hidden">
-        <table className="w-full text-sm">
-          <thead>
-            <tr className="border-b bg-muted/50">
-              <th className="text-left px-3 py-2 text-xs font-medium text-muted-foreground">
-                Environment
+        <div className="overflow-x-auto">
+          <table className="w-full text-sm">
+            <thead>
+              <tr className="border-b bg-muted/50">
+                <th className="text-left px-3 py-2 text-xs font-medium text-muted-foreground">
+                  Environment
               </th>
               <th className="text-left px-3 py-2 text-xs font-medium text-muted-foreground hidden sm:table-cell">
                 Last scan
@@ -240,8 +243,9 @@ export function ProjectSchedulesTab({ data }: { data: OverviewData }) {
                 </td>
               </tr>
             )}
-          </tbody>
-        </table>
+            </tbody>
+          </table>
+        </div>
       </div>
 
       {dialog && (

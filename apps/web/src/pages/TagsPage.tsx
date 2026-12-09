@@ -301,7 +301,8 @@ export function TagsPage() {
                   <Button
                     variant="ghost"
                     size="icon"
-                    className="h-7 w-7"
+                    className="h-8 w-8"
+                    aria-label={`Edit tag ${t.name}`}
                     onClick={() => setEditTarget(t)}
                   >
                     <Pencil className="h-3.5 w-3.5" />
@@ -309,7 +310,8 @@ export function TagsPage() {
                   <Button
                     variant="ghost"
                     size="icon"
-                    className="h-7 w-7 text-destructive hover:text-destructive"
+                    className="h-8 w-8 text-destructive hover:text-destructive"
+                    aria-label={`Delete tag ${t.name}`}
                     onClick={() => setDeleteTarget(t)}
                   >
                     <Trash2 className="h-3.5 w-3.5" />

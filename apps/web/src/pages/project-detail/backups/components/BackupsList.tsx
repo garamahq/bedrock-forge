@@ -50,7 +50,8 @@ export function BackupsList({
 
   return (
     <div className="border border-border/60 rounded-xl overflow-hidden shadow-xs bg-card/60 backdrop-blur-sm">
-      <table className="w-full text-sm">
+      <div className="overflow-x-auto">
+        <table className="w-full text-sm">
         <thead className="border-b border-border/50 bg-muted/40">
           <tr>
             <th className="text-left px-4 py-3 text-xs font-semibold text-muted-foreground uppercase tracking-wider">
@@ -118,8 +119,9 @@ export function BackupsList({
                       <Button
                         variant="ghost"
                         size="icon"
-                        className="h-7 w-7"
+                        className="h-8 w-8"
                         title="Force stop backup"
+                        aria-label="Force stop backup"
                         disabled={cancelBackupMutation.isPending}
                         onClick={() =>
                           cancelBackupMutation.mutate(b.jobExecution!.id)
@@ -132,8 +134,9 @@ export function BackupsList({
                       <Button
                         variant="ghost"
                         size="icon"
-                        className="h-7 w-7"
+                        className="h-8 w-8"
                         title="Restore"
+                        aria-label="Restore backup"
                         onClick={() => onRestoreClick(b)}
                       >
                         <RotateCcw className="h-3.5 w-3.5" />
@@ -144,8 +147,9 @@ export function BackupsList({
                         <Button
                           variant="ghost"
                           size="icon"
-                          className="h-7 w-7"
+                          className="h-8 w-8"
                           title="Download backup (stream from Drive)"
+                          aria-label="Download backup"
                           onClick={() => {
                             void triggerAuthenticatedBackupDownload(
                               `/backups/${b.id}/download-ticket`,
@@ -174,8 +178,9 @@ export function BackupsList({
                             <Button
                               variant="ghost"
                               size="icon"
-                              className="h-7 w-7 text-muted-foreground hover:text-primary"
+                              className="h-8 w-8 text-muted-foreground hover:text-primary"
                               title="Open in Google Drive"
+                              aria-label="Open in Google Drive"
                               onClick={() =>
                                 window.open(driveUrl, "_blank", "noopener")
                               }
@@ -194,7 +199,7 @@ export function BackupsList({
                       <Button
                         variant="ghost"
                         size="icon"
-                        className="h-7 w-7 text-destructive hover:text-destructive"
+                        className="h-8 w-8 text-destructive hover:text-destructive"
                         title="Delete"
                         aria-label="Delete backup"
                         onClick={() => onDeleteClick(b)}
@@ -218,6 +223,7 @@ export function BackupsList({
           ))}
         </tbody>
       </table>
+      </div>
       {!data?.items.length && (
         <p className="text-center text-muted-foreground py-10 text-sm">
           No backups for this environment yet.

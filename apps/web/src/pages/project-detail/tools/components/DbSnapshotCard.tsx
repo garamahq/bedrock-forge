@@ -56,7 +56,7 @@ export function DbSnapshotCard({
     onSuccess: (data) => {
       setSnapshot(data);
       toast({
-        title: "📸 Snapshot Created",
+        title: "Snapshot Created",
         description: `Exported ${data.filename} (${formatBytes(data.sizeBytes)}) in ${(data.durationMs / 1000).toFixed(1)}s`,
       });
     },

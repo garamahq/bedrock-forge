@@ -167,6 +167,7 @@ export function PluginsTable({
                         className="h-8 w-8 hover:bg-muted"
                         onClick={() => onViewInventory(p)}
                         title="View per-environment inventory"
+                        aria-label={`View inventory for ${p.name}`}
                       >
                         <ListChecks className="h-3.5 w-3.5" />
                       </Button>
@@ -177,6 +178,7 @@ export function PluginsTable({
                         onClick={() => checkVersionsMutation.mutate(p.id)}
                         disabled={checkVersionsMutation.isPending}
                         title="Check GitHub for latest version"
+                        aria-label={`Check updates for ${p.name}`}
                       >
                         <RefreshCw
                           className={`h-3.5 w-3.5 ${isCheckingThis ? "animate-spin" : ""}`}
@@ -193,6 +195,7 @@ export function PluginsTable({
                             p._count.environment_plugins) === 0
                         }
                         title="Push update to all installed sites"
+                        aria-label={`Push update for ${p.name}`}
                       >
                         <RotateCcw className="h-3.5 w-3.5" />
                       </Button>
@@ -202,6 +205,7 @@ export function PluginsTable({
                         className="h-8 w-8 hover:bg-muted"
                         onClick={() => onEdit(p)}
                         title="Edit plugin"
+                        aria-label={`Edit ${p.name}`}
                       >
                         <Pencil className="h-3.5 w-3.5" />
                       </Button>
@@ -216,6 +220,7 @@ export function PluginsTable({
                             ? "Uninstall from all environments first"
                             : "Delete"
                         }
+                        aria-label={`Delete ${p.name}`}
                       >
                         <Trash2 className="h-3.5 w-3.5" />
                       </Button>

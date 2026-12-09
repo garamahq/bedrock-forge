@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Bug, RefreshCw, Loader2 } from "lucide-react";
+import { Bug, RefreshCw, Loader2, AlertTriangle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Switch } from "@/components/ui/switch";
@@ -53,8 +53,9 @@ export function WpDebugCard({
         <CardDescription>
           Enable or disable WordPress debug logging.
           {selectedEnv?.type === "production" && (
-            <span className="text-warning ml-1 font-medium">
-              ⚠ Production environment — use with caution
+            <span className="inline-flex items-center gap-1 text-warning ml-1.5 font-medium">
+              <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              Production environment — use with caution
             </span>
           )}
         </CardDescription>

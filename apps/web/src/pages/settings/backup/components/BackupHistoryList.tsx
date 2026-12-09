@@ -117,8 +117,9 @@ export function BackupHistoryList() {
                 <Button
                   variant="ghost"
                   size="icon"
-                  className="h-7 w-7"
+                  className="h-8 w-8"
                   title="Download backup (stream from Drive)"
+                  aria-label="Download backup"
                   onClick={() => {
                     void triggerAuthenticatedBackupDownload(
                       `/system-backups/${b.id}/download-ticket`,
@@ -147,8 +148,9 @@ export function BackupHistoryList() {
                     <Button
                       variant="ghost"
                       size="icon"
-                      className="h-7 w-7 text-muted-foreground hover:text-primary"
+                      className="h-8 w-8 text-muted-foreground hover:text-primary"
                       title="Open Google Drive folder"
+                      aria-label="Open Google Drive folder"
                       onClick={() => window.open(driveUrl, "_blank", "noopener")}
                     >
                       <ExternalLink className="h-3.5 w-3.5" />

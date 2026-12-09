@@ -42,7 +42,8 @@ export function BulkActionsBar({
         <Button
           variant="ghost"
           size="icon"
-          className="h-6 w-6 rounded-full"
+          className="h-8 w-8 rounded-full"
+          aria-label="Clear selection"
           onClick={onClear}
         >
           <X className="h-4 w-4" />

@@ -81,7 +81,7 @@ export function ProtectedTablesPicker({
               <button
                 type="button"
                 onClick={() => onChange(value.filter((x) => x !== t))}
-                className="ml-0.5 rounded-sm hover:text-destructive focus:outline-none"
+                className="ml-0.5 rounded-sm hover:text-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1"
                 aria-label={`Remove ${t}`}
               >
                 <X className="h-3 w-3" />

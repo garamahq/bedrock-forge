@@ -118,4 +118,15 @@ describe("parseErrorExplanation", () => {
     expect(parsed.why).toMatch(/curl or zip extension/i);
     expect(parsed.suggestion).toMatch(/lsphp|php-curl/i);
   });
+
+  it("renders high-contrast warning token classes on rolledBack badge instead of dark-on-dark warning-foreground", () => {
+    const err = new Error(
+      "Target site health check failed after updates (Loopback HTTP 500) — automatically rolled back Target to pre-update Composer snapshot.",
+    );
+
+    render(<InlineErrorAlert error={err} title="Updates sync failed" />);
+    const badge = screen.getByText("Rolled back");
+    expect(badge.className).toContain("text-warning");
+    expect(badge.className).not.toContain("text-warning-foreground");
+  });
 });

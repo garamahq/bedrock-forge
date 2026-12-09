@@ -987,7 +987,8 @@ export function PluginsTab({
               <Button
                 variant="ghost"
                 size="icon"
-                className="h-6 w-6 text-muted-foreground hover:text-foreground"
+                className="h-8 w-8 text-muted-foreground hover:text-foreground"
+                aria-label="Close execution log"
                 onClick={() => {
                   setShowLogPanel(false);
                 }}
@@ -1229,7 +1230,8 @@ export function PluginsTab({
           </div>
 
           <div className="border rounded-lg overflow-hidden">
-            <table className="w-full text-sm">
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
               <thead className="border-b bg-muted/40">
                 <tr>
                   <th className="w-12 px-4 py-3 text-center">
@@ -1301,7 +1303,8 @@ export function PluginsTab({
                           <Button
                             variant="ghost"
                             size="icon"
-                            className="h-7 w-7 text-muted-foreground hover:bg-muted"
+                            className="h-8 w-8 text-muted-foreground hover:bg-muted"
+                            aria-label={`${isExpanded ? "Collapse" : "Expand"} details for ${p.name}`}
                             onClick={() => {
                               setExpandedSlugs((prev) => {
                                 const next = new Set(prev);
@@ -1756,6 +1759,7 @@ export function PluginsTab({
                 })}
               </tbody>
             </table>
+            </div>
             {filtered.length === 0 && (
               <p className="text-center text-muted-foreground py-8 text-sm">
                 {search ? "No plugins match that search." : "No plugins found."}
@@ -1813,12 +1817,13 @@ export function PluginsTab({
               (mu-plugins — auto-loaded, not manageable via composer)
             </span>
           </div>
-          <table className="w-full text-sm">
-            <thead className="border-b bg-muted/30">
-              <tr>
-                <th className="text-left px-4 py-2.5 font-medium text-xs">
-                  Plugin
-                </th>
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead className="border-b bg-muted/30">
+                <tr>
+                  <th className="text-left px-4 py-2.5 font-medium text-xs">
+                    Plugin
+                  </th>
                 <th className="text-left px-4 py-2.5 font-medium text-xs">
                   Version
                 </th>
@@ -1846,6 +1851,7 @@ export function PluginsTab({
               ))}
             </tbody>
           </table>
+          </div>
         </div>
       )}
 

@@ -559,19 +559,16 @@ export function BackupsPage() {
             </p>
           )}
           {backupsError ? (
-            <div className="flex flex-col items-center justify-center gap-3 py-12 text-center border rounded-lg bg-card">
-              <AlertCircle className="h-6 w-6 text-destructive" />
-              <p className="text-sm font-medium">Failed to load backups</p>
-              <button
-                onClick={() => refetchBackups()}
-                className="text-xs text-primary underline underline-offset-2"
-              >
-                Retry
-              </button>
+            <div className="border rounded-lg bg-card">
+              <ErrorState
+                title="Failed to load backups"
+                onRetry={() => void refetchBackups()}
+              />
             </div>
           ) : (
             <div className="border rounded-lg overflow-hidden bg-card shadow-sm">
-              <table className="w-full text-sm">
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm">
                 <thead className="border-b bg-muted/40">
                   <tr>
                     <th className="w-10 px-4 py-3">
@@ -683,8 +680,9 @@ export function BackupsPage() {
                                   <Button
                                     variant="ghost"
                                     size="icon"
-                                    className="h-7 w-7 text-muted-foreground hover:text-foreground"
+                                    className="h-8 w-8 text-muted-foreground hover:text-foreground"
                                     title="Download backup"
+                                    aria-label="Download backup"
                                     onClick={() => {
                                       void triggerAuthenticatedBackupDownload(
                                         `/backups/${b.id}/download-ticket`,
@@ -713,8 +711,9 @@ export function BackupsPage() {
                                       <Button
                                         variant="ghost"
                                         size="icon"
-                                        className="h-7 w-7 text-muted-foreground hover:text-primary"
+                                        className="h-8 w-8 text-muted-foreground hover:text-primary"
                                         title="Open Drive"
+                                        aria-label="Open backup folder in Google Drive"
                                         onClick={() =>
                                           window.open(
                                             driveUrl,
@@ -733,10 +732,11 @@ export function BackupsPage() {
                                 <Button
                                   variant="ghost"
                                   size="icon"
-                                  className="h-7 w-7 text-muted-foreground hover:text-destructive"
+                                  className="h-8 w-8 text-muted-foreground hover:text-destructive"
                                   onClick={() => setDeleteTarget(b)}
                                   disabled={deleteBackup.isPending}
                                   title="Delete"
+                                  aria-label="Delete backup"
                                 >
                                   <Trash2 className="h-3.5 w-3.5" />
                                 </Button>
@@ -757,6 +757,7 @@ export function BackupsPage() {
                     ))}
                 </tbody>
               </table>
+              </div>
               {!isLoading && !backupsData?.items.length && (
                 <p className="text-center text-muted-foreground py-10 text-sm">
                   No backups yet for this environment.

@@ -184,6 +184,7 @@ export function ClientDetailPage() {
           <Button
             variant="ghost"
             size="icon"
+            aria-label="Back to clients"
             onClick={() => navigate("/clients")}
           >
             <ArrowLeft className="h-4 w-4" />

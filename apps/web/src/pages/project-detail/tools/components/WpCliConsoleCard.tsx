@@ -11,6 +11,17 @@ import {
   Sparkles,
   AlertCircle,
   CheckCircle2,
+  Zap,
+  Eraser,
+  RefreshCw,
+  BarChart2,
+  Wrench,
+  Database,
+  Users,
+  Plug,
+  Palette,
+  Globe,
+  Home,
 } from "lucide-react";
 import { api } from "@/lib/api-client";
 import { toast } from "@/hooks/use-toast";
@@ -41,18 +52,18 @@ interface WpCliResponse {
 }
 
 const PRESET_COMMANDS = [
-  { label: "⚡ Flush Cache", command: "cache flush", desc: "Flush object cache and rewrite rules" },
-  { label: "🧹 Delete Transients", command: "transient delete --all", desc: "Purge all expired & active transients" },
-  { label: "🔄 Reset Permalinks", command: "rewrite structure /%postname%/", desc: "Enforce standard pretty permalinks" },
-  { label: "📊 DB Table Sizes", command: "db size --tables", desc: "Inspect disk size per database table" },
-  { label: "🛠️ Check Database", command: "db check", desc: "Verify database table integrity" },
-  { label: "⚡ Optimize Database", command: "db optimize", desc: "Run MySQL table optimization" },
-  { label: "👤 List Administrators", command: "user list --role=administrator", desc: "Audit user accounts with admin role" },
-  { label: "🔌 Plugin Status", command: "plugin status", desc: "Inspect active/inactive plugins and updates" },
-  { label: "🎨 Theme List", command: "theme list", desc: "List all installed themes and active theme" },
-  { label: "⏰ WP Cron Events", command: "cron event list", desc: "List all scheduled WordPress cron hooks" },
-  { label: "🌐 Get Site URL", command: "option get siteurl", desc: "Check siteurl option value" },
-  { label: "🏠 Get Home URL", command: "option get home", desc: "Check home option value" },
+  { label: "Flush Cache", command: "cache flush", desc: "Flush object cache and rewrite rules", icon: Zap },
+  { label: "Delete Transients", command: "transient delete --all", desc: "Purge all expired & active transients", icon: Eraser },
+  { label: "Reset Permalinks", command: "rewrite structure /%postname%/", desc: "Enforce standard pretty permalinks", icon: RefreshCw },
+  { label: "DB Table Sizes", command: "db size --tables", desc: "Inspect disk size per database table", icon: BarChart2 },
+  { label: "Check Database", command: "db check", desc: "Verify database table integrity", icon: Wrench },
+  { label: "Optimize Database", command: "db optimize", desc: "Run MySQL table optimization", icon: Database },
+  { label: "List Administrators", command: "user list --role=administrator", desc: "Audit user accounts with admin role", icon: Users },
+  { label: "Plugin Status", command: "plugin status", desc: "Inspect active/inactive plugins and updates", icon: Plug },
+  { label: "Theme List", command: "theme list", desc: "List all installed themes and active theme", icon: Palette },
+  { label: "WP Cron Events", command: "cron event list", desc: "List all scheduled WordPress cron hooks", icon: Clock },
+  { label: "Get Site URL", command: "option get siteurl", desc: "Check siteurl option value", icon: Globe },
+  { label: "Get Home URL", command: "option get home", desc: "Check home option value", icon: Home },
 ];
 
 export function WpCliConsoleCard({
@@ -146,14 +157,20 @@ export function WpCliConsoleCard({
                 <SelectValue placeholder="Quick presets..." />
               </SelectTrigger>
               <SelectContent>
-                {PRESET_COMMANDS.map((p) => (
-                  <SelectItem key={p.command} value={p.command} className="text-xs">
-                    <span className="font-medium">{p.label}</span>
-                    <span className="text-muted-foreground text-[10px] block font-mono">
-                      wp {p.command}
-                    </span>
-                  </SelectItem>
-                ))}
+                {PRESET_COMMANDS.map((p) => {
+                  const PresetIcon = p.icon;
+                  return (
+                    <SelectItem key={p.command} value={p.command} className="text-xs">
+                      <span className="inline-flex items-center gap-1.5 font-medium">
+                        <PresetIcon className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+                        <span>{p.label}</span>
+                      </span>
+                      <span className="text-muted-foreground text-[10px] block font-mono">
+                        wp {p.command}
+                      </span>
+                    </SelectItem>
+                  );
+                })}
               </SelectContent>
             </Select>
           </div>

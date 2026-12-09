@@ -92,6 +92,7 @@ export function SyncHistoryRow({
                 disabled={isCancelling}
                 onClick={() => onCancel?.(row.id)}
                 title="Force stop job"
+                aria-label="Force stop sync job"
               >
                 <XCircle className="h-4 w-4 text-destructive" />
               </Button>

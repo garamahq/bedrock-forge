@@ -16,6 +16,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import { AlertDialog } from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -48,6 +49,7 @@ export function PageSpeedIntegration() {
     message: string;
     score?: number | null;
   } | null>(null);
+  const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
 
   useEffect(() => {
     if (status?.provider) {
@@ -79,11 +81,10 @@ export function PageSpeedIntegration() {
     });
   }
 
-  async function handleDelete() {
-    if (confirm("Are you sure you want to remove the PageSpeed API key?")) {
-      await deleteMutation.mutateAsync();
-      setTestResult(null);
-    }
+  async function handleConfirmDelete() {
+    await deleteMutation.mutateAsync();
+    setTestResult(null);
+    setDeleteConfirmOpen(false);
   }
 
   return (
@@ -140,7 +141,7 @@ export function PageSpeedIntegration() {
                 variant="outline"
                 size="sm"
                 className="text-destructive hover:text-destructive hover:bg-destructive/10 border-destructive/20 gap-1.5 self-start sm:self-auto"
-                onClick={handleDelete}
+                onClick={() => setDeleteConfirmOpen(true)}
                 disabled={deleteMutation.isPending}
               >
                 {deleteMutation.isPending ? (
@@ -283,6 +284,17 @@ export function PageSpeedIntegration() {
           )}
         </div>
       </CardContent>
+
+      <AlertDialog
+        open={deleteConfirmOpen}
+        onOpenChange={(open) => !deleteMutation.isPending && setDeleteConfirmOpen(open)}
+        title="Remove PageSpeed API Key"
+        description="Are you sure you want to remove the configured Google PageSpeed API key? Audits will fall back to local Lighthouse only."
+        confirmLabel="Remove Key"
+        confirmVariant="destructive"
+        isPending={deleteMutation.isPending}
+        onConfirm={() => void handleConfirmDelete()}
+      />
     </Card>
   );
 }

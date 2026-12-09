@@ -15,12 +15,17 @@ export function SecurityScoreGauge({
     { name: "Remaining", value: 100 - score },
   ];
 
+  const prefersReducedMotion =
+    typeof window !== "undefined" &&
+    typeof window.matchMedia === "function" &&
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
   const getColor = (val: number) => {
-    if (val >= 90) return "#22c55e"; // Green-500
-    if (val >= 70) return "#84cc16"; // Lime-500
-    if (val >= 50) return "#eab308"; // Yellow-500
-    if (val >= 30) return "#f97316"; // Orange-500
-    return "#ef4444"; // Red-500
+    if (val >= 90) return "hsl(var(--success))";
+    if (val >= 70) return "hsl(var(--chart-3))";
+    if (val >= 50) return "hsl(var(--warning))";
+    if (val >= 30) return "hsl(var(--chart-4))";
+    return "hsl(var(--destructive))";
   };
 
   const color = getColor(score);
@@ -46,6 +51,7 @@ export function SecurityScoreGauge({
             paddingAngle={0}
             dataKey="value"
             stroke="none"
+            isAnimationActive={!prefersReducedMotion}
           >
             <Cell fill={color} />
             <Cell fill="currentColor" className="text-muted/20" />

@@ -544,7 +544,8 @@ function ProjectCard({
           <Checkbox
             checked={selected}
             onCheckedChange={(v) => onSelect(!!v)}
-            className={`transition-opacity ${selected ? "opacity-100" : "opacity-0 group-hover:opacity-100"}`}
+            aria-label={`Select ${project.name}`}
+            className={`transition-opacity ${selected ? "opacity-100" : "opacity-100 sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100 focus-visible:opacity-100"}`}
           />
         </div>
       )}
@@ -578,7 +579,8 @@ function ProjectCard({
                 <Button
                   variant="ghost"
                   size="icon"
-                  className="h-6 w-6 opacity-0 group-hover:opacity-100 transition-opacity"
+                  className="h-8 w-8 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100 focus-visible:opacity-100 transition-opacity"
+                  aria-label={`Actions for ${project.name}`}
                   onClick={(e) => e.stopPropagation()}
                 >
                   <MoreHorizontal className="h-3.5 w-3.5" />
@@ -677,8 +679,9 @@ function ProjectCard({
               <Button
                 variant="ghost"
                 size="icon"
-                className="h-5 w-5 opacity-0 group-hover/env:opacity-100 transition-opacity shrink-0"
+                className="h-8 w-8 opacity-100 sm:opacity-0 sm:group-hover/env:opacity-100 sm:group-focus-within/env:opacity-100 focus-visible:opacity-100 transition-opacity shrink-0"
                 title="Backup now"
+                aria-label={`Backup ${env.type} environment now`}
                 onClick={(e) => {
                   e.stopPropagation();
                   onBackupNow(env.id);
@@ -945,6 +948,7 @@ export function ProjectsPage() {
   const [bedrockJobsOpen, setBedrockJobsOpen] = useState(false);
   const [editTarget, setEditTarget] = useState<Project | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<Project | null>(null);
+  const [bulkDeleteConfirmOpen, setBulkDeleteConfirmOpen] = useState(false);
   const [archiveTarget, setArchiveTarget] = useState<Project | null>(null);
   const [restoreTarget, setRestoreTarget] = useState<Project | null>(null);
 
@@ -1185,14 +1189,17 @@ export function ProjectsPage() {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["projects"] });
       clearSelection();
+      setBulkDeleteConfirmOpen(false);
       toast({
         title: "Project removal requests completed",
         description:
           "Projects with remote resources remain archived until cleanup finishes.",
       });
     },
-    onError: () =>
-      toast({ title: "Bulk delete failed", variant: "destructive" }),
+    onError: () => {
+      setBulkDeleteConfirmOpen(false);
+      toast({ title: "Bulk delete failed", variant: "destructive" });
+    },
   });
 
   return (
@@ -1571,26 +1578,32 @@ export function ProjectsPage() {
       />
 
       {isAdmin && (
-        <BulkActionsBar
-          selectedCount={selectedIds.size}
-          onClear={clearSelection}
-          actions={[
-            {
-              label: "Delete",
-              icon: Trash2,
-              variant: "destructive",
-              onClick: () => {
-                if (
-                  confirm(
-                    `Are you sure you want to delete ${selectedIds.size} projects?`,
-                  )
-                ) {
-                  bulkDeleteMutation.mutate(Array.from(selectedIds));
-                }
+        <>
+          <AlertDialog
+            open={bulkDeleteConfirmOpen}
+            onOpenChange={(open) =>
+              !bulkDeleteMutation.isPending && setBulkDeleteConfirmOpen(open)
+            }
+            title="Delete Selected Projects"
+            description={`This starts remote cleanup for ${selectedIds.size} selected project(s). Projects with active environments remain archived while cleanup finishes.`}
+            confirmLabel="Delete"
+            confirmVariant="destructive"
+            isPending={bulkDeleteMutation.isPending}
+            onConfirm={() => bulkDeleteMutation.mutate(Array.from(selectedIds))}
+          />
+          <BulkActionsBar
+            selectedCount={selectedIds.size}
+            onClear={clearSelection}
+            actions={[
+              {
+                label: "Delete",
+                icon: Trash2,
+                variant: "destructive",
+                onClick: () => setBulkDeleteConfirmOpen(true),
               },
-            },
-          ]}
-        />
+            ]}
+          />
+        </>
       )}
       <ArchiveDialog
         open={!!archiveTarget}

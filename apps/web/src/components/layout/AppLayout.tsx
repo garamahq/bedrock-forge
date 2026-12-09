@@ -19,7 +19,7 @@ export function AppLayout() {
   }, []);
 
   return (
-    <div className="flex h-screen bg-background overflow-hidden">
+    <div className="flex h-dvh bg-background overflow-hidden">
       {/* Skip link — visually hidden until focused, lets keyboard users jump past nav */}
       <a
         href="#main-content"
@@ -33,7 +33,7 @@ export function AppLayout() {
         <main
           id="main-content"
           role="main"
-          className="flex-1 overflow-y-auto p-3 sm:p-4 md:p-6"
+          className="flex-1 overflow-y-auto scroll-pt-16 p-3 sm:p-4 md:p-6"
         >
           <Outlet />
         </main>

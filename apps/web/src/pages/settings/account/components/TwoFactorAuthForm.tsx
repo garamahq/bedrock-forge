@@ -183,6 +183,7 @@ export function TwoFactorAuthForm() {
                       variant="outline"
                       size="icon"
                       className="h-8 w-8 shrink-0"
+                      aria-label="Copy 2FA secret key"
                       onClick={handleCopySecret}
                     >
                       {copied ? (

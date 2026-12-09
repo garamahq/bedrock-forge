@@ -454,6 +454,7 @@ export function MonitorDetailPage() {
             variant="ghost"
             size="icon"
             className="h-8 w-8 mt-0.5 shrink-0"
+            aria-label="Back to monitors"
             onClick={() => navigate("/monitors")}
           >
             <ArrowLeft className="h-4 w-4" />

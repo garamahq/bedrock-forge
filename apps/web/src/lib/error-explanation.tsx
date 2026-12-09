@@ -400,7 +400,7 @@ export function InlineErrorAlert({
                 </span>
               )}
               {exp.rolledBack && (
-                <span className="inline-flex items-center gap-1 text-[10px] font-medium px-1.5 py-0.5 rounded bg-warning/20 text-warning-foreground border border-warning/40">
+                <span className="inline-flex items-center gap-1 text-[10px] font-medium px-1.5 py-0.5 rounded bg-warning/20 text-warning border border-warning/40">
                   <RotateCcw className="h-2.5 w-2.5" />
                   Rolled back
                 </span>

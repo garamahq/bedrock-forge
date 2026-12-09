@@ -545,7 +545,7 @@ export function NotificationsPage() {
         {},
       );
       if (ok) {
-        toast({ title: "Test message sent ✓" });
+        toast({ title: "Test message sent" });
       } else {
         toast({ title: `Test failed: ${message}`, variant: "destructive" });
       }
@@ -657,7 +657,12 @@ export function NotificationsPage() {
         renderActions={(channel) => (
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <Button variant="ghost" size="icon" className="h-7 w-7">
+              <Button
+                variant="ghost"
+                size="icon"
+                className="h-8 w-8"
+                aria-label={`Actions for ${channel.name}`}
+              >
                 <MoreHorizontal className="h-4 w-4" />
               </Button>
             </DropdownMenuTrigger>
@@ -691,7 +696,8 @@ export function NotificationsPage() {
           <Separator className="mb-4" />
           <h2 className="text-base font-semibold mb-3">Recent Dispatch Logs</h2>
           <div className="rounded-md border overflow-hidden">
-            <table className="w-full text-sm">
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
               <thead>
                 <tr className="bg-muted/40 border-b">
                   <th className="px-4 py-2 text-left font-medium">Channel</th>
@@ -732,6 +738,7 @@ export function NotificationsPage() {
                   ))}
               </tbody>
             </table>
+            </div>
           </div>
           <div className="mt-3">
             <Pagination

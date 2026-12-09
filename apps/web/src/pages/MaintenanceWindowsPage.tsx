@@ -460,7 +460,8 @@ export function MaintenanceWindowsPage() {
                 <Button
                   variant="ghost"
                   size="icon"
-                  className="h-7 w-7 text-destructive hover:text-destructive hover:bg-destructive/10"
+                  className="h-8 w-8 text-destructive hover:text-destructive hover:bg-destructive/10"
+                  aria-label={`Delete maintenance window for ${w.resource_type} #${w.resource_id}`}
                   onClick={() => setDeleteTarget(w)}
                 >
                   <Trash2 className="h-3.5 w-3.5" />

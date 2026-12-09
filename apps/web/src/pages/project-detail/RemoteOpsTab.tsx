@@ -563,6 +563,7 @@ export function RemoteOpsTab({
                   variant="outline"
                   onClick={() => void filesQuery.refetch()}
                   title="Refresh files"
+                  aria-label="Refresh files"
                 >
                   <RefreshCw className="h-4 w-4" />
                 </Button>
@@ -575,6 +576,7 @@ export function RemoteOpsTab({
                     setTouchDialogOpen(true);
                   }}
                   title="New File"
+                  aria-label="Create new file"
                 >
                   <FilePlus className="h-4 w-4 text-primary" />
                 </Button>
@@ -587,6 +589,7 @@ export function RemoteOpsTab({
                     setTouchDialogOpen(true);
                   }}
                   title="New Directory"
+                  aria-label="Create new directory"
                 >
                   <FolderPlus className="h-4 w-4 text-warning" />
                 </Button>
@@ -596,6 +599,7 @@ export function RemoteOpsTab({
                   onClick={() => archiveUploadsMutation.mutate()}
                   disabled={!selectedEnvId || archiveUploadsMutation.isPending}
                   title="Archive uploads"
+                  aria-label="Archive uploads directory"
                 >
                   <Archive className="h-4 w-4" />
                 </Button>
@@ -645,8 +649,9 @@ export function RemoteOpsTab({
                         <Button
                           size="icon"
                           variant="ghost"
-                          className="h-6 w-6 opacity-0 group-hover:opacity-100 transition-opacity hover:bg-background"
+                          className="h-8 w-8 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100 focus-visible:opacity-100 transition-opacity hover:bg-background"
                           title={`Download ${item.name}`}
+                          aria-label={`Download ${item.name}`}
                           onClick={(e) => {
                             e.stopPropagation();
                             downloadFileMutation.mutate(item.path);

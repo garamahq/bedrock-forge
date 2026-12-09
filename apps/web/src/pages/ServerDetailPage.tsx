@@ -1071,6 +1071,7 @@ export function ServerDetailPage() {
                       variant="outline"
                       size="icon"
                       className="shrink-0"
+                      aria-label="Copy control panel URL"
                       onClick={() => {
                         navigator.clipboard.writeText(creds.url || "");
                         toast({ title: "URL copied to clipboard" });
@@ -1095,6 +1096,7 @@ export function ServerDetailPage() {
                     variant="outline"
                     size="icon"
                     className="shrink-0"
+                    aria-label="Copy control panel username"
                     onClick={() => {
                       navigator.clipboard.writeText(creds.username);
                       toast({ title: "Username copied to clipboard" });
@@ -1120,6 +1122,7 @@ export function ServerDetailPage() {
                       variant="outline"
                       size="icon"
                       className="shrink-0"
+                      aria-label={showPassword ? "Hide password" : "Show password"}
                       onClick={() => setShowPassword((prev) => !prev)}
                     >
                       {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
@@ -1128,6 +1131,7 @@ export function ServerDetailPage() {
                       variant="outline"
                       size="icon"
                       className="shrink-0"
+                      aria-label="Copy control panel password"
                       onClick={() => {
                         navigator.clipboard.writeText(creds.password || "");
                         toast({ title: "Password copied to clipboard" });

@@ -101,7 +101,8 @@ export function SyncTab({
           </div>
         ) : (
           <div className="border rounded-xl overflow-hidden bg-card">
-            <table className="w-full text-sm">
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
               <thead className="border-b bg-muted/40">
                 <tr>
                   <th className="text-left px-4 py-2.5 text-xs font-medium text-muted-foreground">
@@ -133,6 +134,7 @@ export function SyncTab({
                 ))}
               </tbody>
             </table>
+            </div>
           </div>
         )}
         {historyData && historyData.total > 10 && (
