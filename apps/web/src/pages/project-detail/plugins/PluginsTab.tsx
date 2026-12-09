@@ -18,8 +18,6 @@ import {
   Search,
   ChevronDown,
   ChevronUp,
-  Terminal,
-  XCircle,
   X,
   Key,
 } from "lucide-react";
@@ -34,8 +32,6 @@ import { BulkActionsBar } from "@/components/ui/bulk-actions-bar";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ErrorState } from "@/components/crud";
 import { useWebSocketEvent, useSubscribeEnvironment } from "@/lib/websocket";
-import { ExecutionLogPanel } from "@/components/ui/execution-log-panel";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import {
   Select,
   SelectContent,
@@ -43,6 +39,9 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { PluginExecutionLogCard } from "./components/PluginExecutionLogCard";
+import { MustUsePluginsCard } from "./components/MustUsePluginsCard";
+import { ComposerJsonDialog } from "./components/ComposerJsonDialog";
 import {
   Dialog,
   DialogContent,
@@ -872,79 +871,13 @@ export function PluginsTab({
 
       {/* Background job execution log panel */}
       {showLogPanel && lastJobExecutionId && (
-        <Card className="border border-border/80 bg-card/60 backdrop-blur-sm shadow-sm transition-all duration-300 overflow-hidden">
-          <CardHeader className="flex flex-row items-center justify-between space-y-0 py-3 px-4 bg-muted/40 border-b border-border/60">
-            <div className="flex items-center gap-2">
-              <Terminal className="h-4 w-4 text-primary animate-pulse" />
-              <CardTitle className="text-xs font-semibold text-foreground uppercase tracking-wider">
-                Execution Progress & Log
-              </CardTitle>
-            </div>
-            <div className="flex items-center gap-2">
-              {lastJobStatus === "running" && (
-                <StatusBadge
-                  status="running"
-                  showDot
-                  pulse
-                  className="text-[10px]"
-                />
-              )}
-              {lastJobStatus === "completed" && (
-                <StatusBadge
-                  status="completed"
-                  label="Success"
-                  className="text-[10px]"
-                />
-              )}
-              {lastJobStatus === "failed" && (
-                <StatusBadge
-                  status="failed"
-                  label="Failed"
-                  className="text-[10px]"
-                />
-              )}
-              <Button
-                variant="ghost"
-                size="icon"
-                className="h-8 w-8 text-muted-foreground hover:text-foreground"
-                aria-label="Close execution log"
-                onClick={() => {
-                  setShowLogPanel(false);
-                }}
-              >
-                <X className="h-4 w-4" />
-              </Button>
-            </div>
-          </CardHeader>
-          <CardContent className="p-4 max-h-[350px] overflow-y-auto font-mono text-sm">
-            {lastJobStatus === "failed" && lastJobError && (
-              <div className="mb-3 p-3 rounded-lg border border-destructive/30 bg-destructive/10 text-foreground flex items-center justify-between gap-3">
-                <div className="flex items-start gap-2">
-                  <XCircle className="h-4 w-4 text-destructive mt-0.5 flex-shrink-0" />
-                  <div>
-                    <p className="font-semibold text-xs text-destructive">Operation Failed</p>
-                    <p className="text-xs mt-0.5 font-mono break-all text-destructive">
-                      {lastJobError}
-                    </p>
-                  </div>
-                </div>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  className="h-7 text-xs border-destructive/30 hover:bg-destructive/10 text-destructive flex-shrink-0"
-                  onClick={handleResetAndRefresh}
-                >
-                  <RotateCcw className="h-3 w-3 mr-1" />
-                  Reset & Refresh
-                </Button>
-              </div>
-            )}
-            <ExecutionLogPanel
-              jobExecutionId={lastJobExecutionId}
-              isActive={lastJobStatus === "running"}
-            />
-          </CardContent>
-        </Card>
+        <PluginExecutionLogCard
+          jobExecutionId={lastJobExecutionId}
+          status={lastJobStatus}
+          error={lastJobError}
+          onClose={() => setShowLogPanel(false)}
+          onResetAndRefresh={handleResetAndRefresh}
+        />
       )}
 
       {/* Bedrock indicator */}
@@ -1759,94 +1692,20 @@ export function PluginsTab({
       )}
 
       {/* Must-Use Plugins section */}
-      {muPlugins.length > 0 && (
-        <div className="border rounded-lg overflow-hidden">
-          <div className="flex items-center gap-2 px-4 py-2.5 border-b bg-muted/20">
-            <span className="text-sm font-medium">Must-Use Plugins</span>
-            <Badge variant="secondary" className="text-xs">
-              {muPlugins.length}
-            </Badge>
-            <span className="text-xs text-muted-foreground">
-              (mu-plugins — auto-loaded, not manageable via composer)
-            </span>
-          </div>
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead className="border-b bg-muted/30">
-                <tr>
-                  <th className="text-left px-4 py-2.5 font-medium text-xs">
-                    Plugin
-                  </th>
-                <th className="text-left px-4 py-2.5 font-medium text-xs">
-                  Version
-                </th>
-                <th className="text-left px-4 py-2.5 font-medium text-xs">
-                  Author
-                </th>
-              </tr>
-            </thead>
-            <tbody className="divide-y">
-              {muPlugins.map((p, i) => (
-                <tr key={`mu-${p.slug}-${i}`} className="hover:bg-muted/10">
-                  <td className="px-4 py-2.5">
-                    <span className="font-medium">{p.name}</span>
-                    <p className="text-xs text-muted-foreground font-mono">
-                      {p.slug}
-                    </p>
-                  </td>
-                  <td className="px-4 py-2.5 text-muted-foreground font-mono text-xs">
-                    {p.version}
-                  </td>
-                  <td className="px-4 py-2.5 text-muted-foreground text-xs">
-                    {p.author ?? "—"}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          </div>
-        </div>
-      )}
+      <MustUsePluginsCard plugins={muPlugins} />
 
       {/* Composer.json viewer dialog */}
-      <Dialog
+      <ComposerJsonDialog
         open={composerViewOpen}
-        onOpenChange={(o) => {
-          if (!o) {
-            setComposerViewOpen(false);
-            setComposerReadData(null);
-            setComposerReadExecId(null);
-          }
+        loading={composerReadLoading}
+        data={composerReadData}
+        jobExecutionId={composerReadExecId}
+        onClose={() => {
+          setComposerViewOpen(false);
+          setComposerReadData(null);
+          setComposerReadExecId(null);
         }}
-      >
-        <DialogContent className="sm:max-w-2xl max-h-[80vh] flex flex-col">
-          <DialogHeader>
-            <DialogTitle>composer.json</DialogTitle>
-          </DialogHeader>
-          <div className="flex-1 overflow-auto min-h-0 mt-2">
-            {composerReadLoading ? (
-              <div className="space-y-4 py-4">
-                <div className="flex items-center gap-2 text-sm text-muted-foreground">
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                  Reading composer.json…
-                </div>
-                <ExecutionLogPanel
-                  jobExecutionId={composerReadExecId}
-                  isActive={composerReadLoading}
-                />
-              </div>
-            ) : composerReadData ? (
-              <pre className="text-xs font-mono bg-muted/40 rounded-lg p-4 overflow-auto whitespace-pre-wrap">
-                {JSON.stringify(composerReadData, null, 2)}
-              </pre>
-            ) : (
-              <p className="text-sm text-muted-foreground text-center py-8">
-                No composer.json data available.
-              </p>
-            )}
-          </div>
-        </DialogContent>
-      </Dialog>
+      />
 
       {editConstraintPlugin && selectedEnvId && (
         <EditConstraintDialog
