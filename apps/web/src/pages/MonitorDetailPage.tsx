@@ -1,7 +1,7 @@
 import { useState, useMemo } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { isHttpStatusWorking } from "@bedrock-forge/shared";
+import { isMonitorWorking } from "@bedrock-forge/shared";
 import {
   ArrowLeft,
   Activity,
@@ -39,6 +39,8 @@ interface MonitorDetail {
   interval_seconds: number;
   uptime_pct: number | string;
   last_status: number | null;
+  last_is_up?: boolean | null;
+  last_error?: string | null;
   last_response_ms: number | null;
   last_checked_at: string | null;
   check_ssl: boolean;
@@ -102,15 +104,23 @@ function formatDuration(seconds: number | null): string {
   return `${h}h ${m}m`;
 }
 
-function StatusDot({ statusCode }: { statusCode: number | null }) {
-  if (statusCode === null)
+function StatusDot({
+  statusCode,
+  isUp,
+}: {
+  statusCode: number | null;
+  isUp?: boolean | null;
+}) {
+  if (statusCode === null && (isUp === null || isUp === undefined))
     return (
       <span className="inline-block w-2.5 h-2.5 rounded-full bg-muted shrink-0" />
     );
   return (
     <span
       className={`inline-block w-2.5 h-2.5 rounded-full shrink-0 ${
-        isHttpStatusWorking(statusCode) ? "bg-success" : "bg-destructive"
+        isMonitorWorking({ last_status: statusCode, last_is_up: isUp })
+          ? "bg-success"
+          : "bg-destructive"
       }`}
     />
   );
@@ -450,7 +460,10 @@ export function MonitorDetailPage() {
           </Button>
           <div className="flex-1 min-w-0">
             <div className="flex items-center gap-2 flex-wrap">
-              <StatusDot statusCode={monitor.last_status} />
+              <StatusDot
+                statusCode={monitor.last_status}
+                isUp={monitor.last_is_up}
+              />
               <a
                 href={monitor.environment.url}
                 target="_blank"
@@ -502,22 +515,30 @@ export function MonitorDetailPage() {
           <CardContent className="px-4 pb-3">
             <p
               className={`text-xl font-semibold tabular-nums ${
-                isHttpStatusWorking(monitor.last_status)
-                  ? "text-success"
-                  : monitor.last_status === null
-                    ? "text-muted-foreground"
+                monitor.last_status === null && monitor.last_is_up == null
+                  ? "text-muted-foreground"
+                  : isMonitorWorking(monitor)
+                    ? "text-success"
                     : "text-destructive"
               }`}
             >
-              {monitor.last_status === null
+              {monitor.last_status === null && monitor.last_is_up == null
                 ? "Pending"
-                : isHttpStatusWorking(monitor.last_status)
+                : isMonitorWorking(monitor)
                   ? "UP"
                   : "DOWN"}
             </p>
             {monitor.last_status !== null && (
               <p className="text-xs text-muted-foreground font-mono">
                 HTTP {monitor.last_status}
+              </p>
+            )}
+            {!isMonitorWorking(monitor) && monitor.last_error && (
+              <p
+                className="text-xs text-destructive mt-1 break-words"
+                title={monitor.last_error}
+              >
+                {monitor.last_error}
               </p>
             )}
           </CardContent>

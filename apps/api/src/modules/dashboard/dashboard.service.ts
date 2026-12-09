@@ -1,5 +1,5 @@
 import { Injectable } from "@nestjs/common";
-import { isHttpStatusWorking } from "@bedrock-forge/shared";
+import { isMonitorWorking } from "@bedrock-forge/shared";
 import { DashboardRepository } from "./dashboard.repository";
 
 @Injectable()
@@ -18,13 +18,17 @@ export class DashboardService {
       failedJobs24h,
     } = await this.repo.getSummaryData();
 
-    const monitorsUp = monitors.filter((m) =>
-      isHttpStatusWorking(m.last_status),
+    const checkedMonitors = monitors.filter(
+      (m) =>
+        m.last_status !== null ||
+        (m.last_is_up !== null && m.last_is_up !== undefined),
+    );
+    const monitorsUp = checkedMonitors.filter((m) =>
+      isMonitorWorking(m),
     ).length;
-    const monitorsDown = monitors.filter(
-      (m) => m.last_status !== null && !isHttpStatusWorking(m.last_status),
+    const monitorsDown = checkedMonitors.filter(
+      (m) => !isMonitorWorking(m),
     ).length;
-    const checkedMonitors = monitors.filter((m) => m.last_status !== null);
     const avgUptime =
       checkedMonitors.length > 0
         ? checkedMonitors.reduce(

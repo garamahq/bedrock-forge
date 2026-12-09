@@ -19,7 +19,7 @@ import {
   BookmarkPlus,
 } from "lucide-react";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import { isHttpStatusWorking } from "@bedrock-forge/shared";
+import { isMonitorWorking } from "@bedrock-forge/shared";
 import { api } from "@/lib/api-client";
 import { useAuthStore } from "@/store/auth.store";
 import { toast } from "@/hooks/use-toast";
@@ -88,7 +88,12 @@ interface ProjectEnvironment {
   url: string;
   type: string;
   server: { id: number; name: string; ip_address: string };
-  monitors: { last_status: number | null; uptime_pct: string | null }[];
+  monitors: {
+    last_status: number | null;
+    last_is_up?: boolean | null;
+    last_error?: string | null;
+    uptime_pct: string | null;
+  }[];
   backups: { created_at: string; status: string }[];
 }
 
@@ -488,7 +493,7 @@ function ProjectCard({
         />
       );
     const s = monitor.last_status;
-    if (s === null)
+    if (s === null && monitor.last_is_up == null)
       return (
         <span
           className="h-2 w-2 rounded-full bg-muted-foreground/40 shrink-0"
@@ -497,7 +502,7 @@ function ProjectCard({
           aria-label="Monitor check pending"
         />
       );
-    if (isHttpStatusWorking(s))
+    if (isMonitorWorking(monitor))
       return (
         <span
           className="h-2 w-2 rounded-full bg-success shrink-0"
@@ -509,9 +514,17 @@ function ProjectCard({
     return (
       <span
         className="h-2 w-2 rounded-full bg-destructive shrink-0"
-        title={`Down (${s})`}
+        title={
+          monitor.last_error
+            ? `Down (HTTP ${s} — ${monitor.last_error})`
+            : `Down (${s})`
+        }
         role="img"
-        aria-label={`Down, HTTP ${s}`}
+        aria-label={
+          monitor.last_error
+            ? `Down, HTTP ${s}: ${monitor.last_error}`
+            : `Down, HTTP ${s}`
+        }
       />
     );
   }

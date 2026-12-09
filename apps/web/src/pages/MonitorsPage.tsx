@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useWebSocketEvent } from "@/lib/websocket";
-import { isHttpStatusWorking, WS_EVENTS } from "@bedrock-forge/shared";
+import { isMonitorWorking, WS_EVENTS } from "@bedrock-forge/shared";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
@@ -70,6 +70,8 @@ interface Monitor {
   interval_seconds: number;
   last_checked_at: string | null;
   last_status: number | null;
+  last_is_up?: boolean | null;
+  last_error?: string | null;
   last_response_ms: number | null;
   uptime_pct: number | string | null;
   check_ssl: boolean;
@@ -127,13 +129,21 @@ const monitorSchema = z
   );
 type MonitorForm = z.infer<typeof monitorSchema>;
 
-function StatusDot({ status }: { status: number | null }) {
-  if (status === null)
+function StatusDot({
+  status,
+  isUp,
+}: {
+  status: number | null;
+  isUp?: boolean | null;
+}) {
+  if (status === null && (isUp === null || isUp === undefined))
     return <span className="inline-block w-2 h-2 rounded-full bg-muted" />;
   return (
     <span
       className={`inline-block w-2 h-2 rounded-full ${
-        isHttpStatusWorking(status) ? "bg-success" : "bg-destructive"
+        isMonitorWorking({ last_status: status, last_is_up: isUp })
+          ? "bg-success"
+          : "bg-destructive"
       }`}
     />
   );
@@ -709,33 +719,51 @@ export function MonitorsPage() {
     },
     {
       header: "Status",
-      render: (m) => (
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            className="flex items-center gap-1.5"
-            onClick={() => navigate(`/monitors/${m.id}`)}
-          >
-            <StatusDot status={m.last_status} />
-            <span
-              className={`text-xs font-medium tabular-nums ${
-                m.last_status === null
-                  ? "text-muted-foreground"
-                  : isHttpStatusWorking(m.last_status)
-                    ? "text-success"
-                    : "text-destructive"
-              }`}
-            >
-              {m.last_status ?? "pending"}
-            </span>
-          </button>
-          <div className="flex items-center gap-1">
-            <SslBadge monitor={m} />
-            <DnsBadge monitor={m} />
-            <KeywordBadge monitor={m} />
+      render: (m) => {
+        const isPending = m.last_status === null && m.last_is_up == null;
+        const working = isMonitorWorking(m);
+        return (
+          <div className="flex flex-col gap-0.5">
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                className="flex items-center gap-1.5"
+                onClick={() => navigate(`/monitors/${m.id}`)}
+              >
+                <StatusDot status={m.last_status} isUp={m.last_is_up} />
+                <span
+                  className={`text-xs font-medium tabular-nums ${
+                    isPending
+                      ? "text-muted-foreground"
+                      : working
+                        ? "text-success"
+                        : "text-destructive"
+                  }`}
+                >
+                  {isPending
+                    ? "pending"
+                    : !working && m.last_status === 200
+                      ? "200 (Fatal)"
+                      : (m.last_status ?? "DOWN")}
+                </span>
+              </button>
+              <div className="flex items-center gap-1">
+                <SslBadge monitor={m} />
+                <DnsBadge monitor={m} />
+                <KeywordBadge monitor={m} />
+              </div>
+            </div>
+            {!working && m.last_error && (
+              <p
+                className="text-[11px] text-destructive truncate max-w-[260px]"
+                title={m.last_error}
+              >
+                {m.last_error}
+              </p>
+            )}
           </div>
-        </div>
-      ),
+        );
+      },
     },
     {
       header: "URL",

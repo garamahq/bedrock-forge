@@ -1,5 +1,5 @@
 import { Injectable } from "@nestjs/common";
-import { isHttpStatusWorking } from "@bedrock-forge/shared";
+import { isMonitorWorking } from "@bedrock-forge/shared";
 import { PrismaService } from "../../prisma/prisma.service";
 
 export interface AttentionItem {
@@ -62,7 +62,12 @@ export class DashboardRepository {
             },
           },
         },
-        select: { last_status: true, uptime_pct: true },
+        select: {
+          last_status: true,
+          last_is_up: true,
+          last_error: true,
+          uptime_pct: true,
+        },
       }),
       this.prisma.jobExecution.findMany({
         take: 8,
@@ -151,7 +156,15 @@ export class DashboardRepository {
       type: true,
       url: true,
       project: { select: { id: true, name: true } },
-      monitors: { select: { last_status: true, uptime_pct: true }, take: 1 },
+      monitors: {
+        select: {
+          last_status: true,
+          last_is_up: true,
+          last_error: true,
+          uptime_pct: true,
+        },
+        take: 1,
+      },
       backups: {
         where: { status: "completed" as const },
         orderBy: { created_at: "desc" as const },
@@ -359,6 +372,8 @@ export class DashboardRepository {
         select: {
           id: true,
           last_status: true,
+          last_is_up: true,
+          last_error: true,
           environment: { select: envSelect },
         },
       }),
@@ -455,15 +470,15 @@ export class DashboardRepository {
       });
     }
 
-    for (const monitor of monitorsDown.filter(
-      (m) => !isHttpStatusWorking(m.last_status),
-    )) {
+    for (const monitor of monitorsDown.filter((m) => !isMonitorWorking(m))) {
       items.push({
         id: `monitor_down_${monitor.id}`,
         severity: "critical",
         type: "monitor_down",
         title: "Site is down",
-        description: `${monitor.environment.url} — HTTP ${monitor.last_status}`,
+        description: monitor.last_error
+          ? `${monitor.environment.url} — ${monitor.last_error}`
+          : `${monitor.environment.url} — HTTP ${monitor.last_status}`,
         environmentId: Number(monitor.environment.id),
         projectId: Number(monitor.environment.project.id),
         projectName: monitor.environment.project.name,

@@ -95,7 +95,12 @@ const PROJECT_LIST_INCLUDE = {
       monitors: {
         take: 1,
         orderBy: { created_at: "desc" as const },
-        select: { last_status: true, uptime_pct: true },
+        select: {
+          last_status: true,
+          last_is_up: true,
+          last_error: true,
+          uptime_pct: true,
+        },
       },
       backups: {
         take: 1,
@@ -211,7 +216,16 @@ export class ProjectsRepository {
         };
       } else if (query.coverage === "down") {
         environmentFilter.monitors = {
-          some: { enabled: true, last_status: { not: 200 } },
+          some: {
+            enabled: true,
+            OR: [
+              { last_is_up: false },
+              {
+                last_is_up: null,
+                last_status: { notIn: [200, 301, 302, 304] },
+              },
+            ],
+          },
         };
       } else if (query.coverage === "unmonitored") {
         environmentFilter.monitors = { none: { enabled: true } };
