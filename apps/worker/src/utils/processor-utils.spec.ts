@@ -15,6 +15,7 @@ import {
   WpCliBuilder,
   ComposerCommandBuilder,
   resolveSitePhpBinary,
+  didComposerMutatePackages,
 } from "./processor-utils";
 import { RemoteExecutorService } from "@bedrock-forge/remote-executor";
 
@@ -576,5 +577,31 @@ describe("resolveSitePhpBinary extension & lsphp fallback ordering", () => {
     ]);
     expect(bin).toBe("/usr/local/lsws/lsphp84/bin/php");
     expect(probedOrder[0]).toContain("lsphp84");
+  });
+});
+
+describe("didComposerMutatePackages", () => {
+  it("returns false when composer failed before modifying packages", () => {
+    expect(
+      didComposerMutatePackages(
+        "Loading composer repositories with package information\nYour requirements could not be resolved to an installable set of packages.",
+      ),
+    ).toBe(false);
+    expect(
+      didComposerMutatePackages("Nothing to modify in lock file"),
+    ).toBe(false);
+  });
+
+  it("returns true when composer installed, upgraded, removed, or wrote lockfile", () => {
+    expect(
+      didComposerMutatePackages(
+        "Upgrading wpackagist-plugin/metform (4.3.8 => 4.3.9)\nWriting lock file",
+      ),
+    ).toBe(true);
+    expect(
+      didComposerMutatePackages(
+        "Package operations: 1 install, 0 updates, 0 removals",
+      ),
+    ).toBe(true);
   });
 });

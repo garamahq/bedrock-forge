@@ -384,3 +384,13 @@ export async function pushRemoteScript(
     content,
   });
 }
+
+/**
+ * Returns true if Composer output shows any package or lockfile mutations occurred.
+ * Used during failure rollback to decide whether `--skip-install=1` is safe.
+ */
+export function didComposerMutatePackages(output: string): boolean {
+  return /Package operations:\s*[1-9]|Writing lock file|Upgrading |Installing |Removing /i.test(
+    output,
+  );
+}

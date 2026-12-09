@@ -1,3 +1,5 @@
+import { WpCliBuilder } from "@bedrock-forge/shared";
+
 /**
  * Lightweight HTTP smoke test for a WordPress site.
  *
@@ -46,6 +48,12 @@ export interface SiteHealthOptions {
 
 const DEFAULT_TIMEOUT_MS = 20_000;
 const MAX_BODY_SCAN_BYTES = 256 * 1024;
+export const MAX_MONITOR_FATAL_SCAN_BYTES = 64 * 1024;
+
+export interface FatalMarkerScanner {
+  push(chunkText: string): string | null;
+  finish(): string | null;
+}
 
 /** Markers WordPress / PHP print when a request dies with a fatal error. */
 export const FATAL_ERROR_MARKERS: readonly string[] = [
@@ -62,6 +70,36 @@ export function findFatalMarker(body: string): string | null {
     if (body.includes(marker)) return marker;
   }
   return null;
+}
+
+/**
+ * Streaming bounded-memory fatal error matcher safe across TCP chunk boundaries.
+ * Keeps only a tiny tail overlap equal to (longest marker - 1) characters.
+ */
+export function createFatalMarkerScanner(): FatalMarkerScanner {
+  const maxOverlap = Math.max(...FATAL_ERROR_MARKERS.map((m) => m.length)) - 1;
+  let tail = "";
+  let matchedMarker: string | null = null;
+
+  return {
+    push(chunkText: string): string | null {
+      if (matchedMarker) return matchedMarker;
+      if (!chunkText) return null;
+      const windowText = tail + chunkText;
+      const found = findFatalMarker(windowText);
+      if (found) {
+        matchedMarker = found;
+        tail = "";
+        return found;
+      }
+      tail = windowText.slice(-maxOverlap);
+      return null;
+    },
+    finish(): string | null {
+      tail = "";
+      return matchedMarker;
+    },
+  };
 }
 
 export function normaliseSiteUrl(raw: string): string | null {
@@ -333,4 +371,90 @@ export function describeHealth(result: SiteHealthResult): string {
   const status = result.status === null ? "no response" : `HTTP ${result.status}`;
   const base = `${result.url} → ${status} in ${result.durationMs}ms`;
   return result.reason ? `${base} (${result.reason})` : base;
+}
+
+function extractBootstrapFatalReason(output: string): string | null {
+  const errorMatch = output.match(
+    /(?:PHP\s+)?(?:Fatal error|Parse error|Uncaught\s+(?:Error|Exception|Throwable)|Error):\s*[^\r\n]+/i,
+  );
+  if (errorMatch) {
+    return errorMatch[0].trim().slice(0, 240);
+  }
+  const marker = findFatalMarker(output);
+  if (marker) {
+    return `Fatal error marker: "${marker}"`;
+  }
+  const firstLine = output
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .find((line) => line.length > 0 && line !== "WP_BOOTSTRAP_OK");
+  return firstLine ? firstLine.slice(0, 240) : null;
+}
+
+/**
+ * Bootstraps full WordPress runtime (including active plugins and theme, WITHOUT
+ * `--skip-plugins`) via the site's `lsphp` WP-CLI runner so CDN/page-cache hits
+ * cannot hide active-plugin fatal errors from HTTP smoke checks.
+ */
+export async function probeWpBootstrap(
+  executor: RemoteCommandExecutor,
+  wpPath: string,
+  timeoutMs = 30_000,
+  wpCliBuilder?: WpCliBuilder,
+): Promise<HybridHealthResult> {
+  const started = Date.now();
+  try {
+    const wpCli = wpCliBuilder ?? (await WpCliBuilder.create(executor, wpPath));
+    const cmd = wpCli.buildCommand(`eval 'echo "WP_BOOTSTRAP_OK";'`);
+    const res = await executor.execute(cmd, { timeout: timeoutMs });
+    const durationMs = Date.now() - started;
+    const combined = `${res.stdout ?? ""}\n${res.stderr ?? ""}`;
+    const marker = findFatalMarker(combined);
+    const hasFatalKeyword =
+      /(?:PHP\s+)?(?:Fatal error|Parse error|Uncaught\s+(?:Error|Exception|Throwable)):/i.test(
+        combined,
+      );
+
+    if (
+      res.code === 0 &&
+      combined.includes("WP_BOOTSTRAP_OK") &&
+      !marker &&
+      !hasFatalKeyword
+    ) {
+      return {
+        healthy: true,
+        url: wpPath,
+        status: null,
+        durationMs,
+        source: "wp_bootstrap",
+      };
+    }
+
+    const detail = extractBootstrapFatalReason(combined);
+    const reason =
+      detail ??
+      (res.code !== 0
+        ? `WP bootstrap failed (exit ${res.code})`
+        : "WP bootstrap check did not emit WP_BOOTSTRAP_OK");
+
+    return {
+      healthy: false,
+      url: wpPath,
+      status: null,
+      durationMs,
+      reason,
+      failureKind: "bootstrap_fatal",
+      source: "wp_bootstrap",
+    };
+  } catch (err) {
+    return {
+      healthy: false,
+      url: wpPath,
+      status: null,
+      durationMs: Date.now() - started,
+      reason: `SSH WP bootstrap probe error: ${err instanceof Error ? err.message : String(err)}`,
+      failureKind: "network",
+      source: "wp_bootstrap",
+    };
+  }
 }

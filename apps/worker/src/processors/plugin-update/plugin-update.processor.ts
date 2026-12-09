@@ -17,6 +17,7 @@ import {
   shellQuote,
   pushRemoteScript,
   resolveSitePhpBinary,
+  didComposerMutatePackages,
 } from "../../utils/processor-utils";
 import { runPreflightSafetyBackup } from "../../utils/preflight-backup";
 import { acquireEnvLock, type EnvLockHandle } from "../../utils/env-lock";
@@ -492,8 +493,4 @@ export class PluginUpdateProcessor extends WorkerHost {
   }
 }
 
-export function didComposerMutatePackages(output: string): boolean {
-  return /Package operations:\s*[1-9]|Writing lock file|Upgrading |Installing |Removing /i.test(
-    output,
-  );
-}
+export { didComposerMutatePackages };

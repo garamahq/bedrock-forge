@@ -1,8 +1,11 @@
 import {
+  MAX_MONITOR_FATAL_SCAN_BYTES,
   checkSiteHealth,
+  createFatalMarkerScanner,
   findFatalMarker,
   normaliseSiteUrl,
   probeRemoteHealthOverSsh,
+  probeWpBootstrap,
   shouldRollbackOnHealthDegradation,
 } from "./site-health";
 
@@ -204,6 +207,113 @@ describe("site-health", () => {
         { healthy: false, url: "https://a", status: 500, durationMs: 12, failureKind: "http_5xx", source: "external" },
       );
       expect(decision.rollback).toBe(false);
+    });
+  });
+
+  describe("createFatalMarkerScanner", () => {
+    it("exports 64 KB MAX_MONITOR_FATAL_SCAN_BYTES", () => {
+      expect(MAX_MONITOR_FATAL_SCAN_BYTES).toBe(64 * 1024);
+    });
+
+    it("detects fatal error marker split across two TCP chunks", () => {
+      const scanner = createFatalMarkerScanner();
+      expect(scanner.push("prefix <b>Fatal")).toBeNull();
+      expect(scanner.push(" error</b>: Uncaught Error")).toBe("<b>Fatal error</b>:");
+      expect(scanner.finish()).toBe("<b>Fatal error</b>:");
+    });
+
+    it("returns null for clean HTML split across chunks", () => {
+      const scanner = createFatalMarkerScanner();
+      expect(scanner.push("<html><body><div>There has been ")).toBeNull();
+      expect(scanner.push("a scheduled maintenance window</div></body></html>")).toBeNull();
+      expect(scanner.finish()).toBeNull();
+    });
+  });
+
+  describe("probeWpBootstrap", () => {
+    it("returns healthy when wp eval emits WP_BOOTSTRAP_OK without --skip-plugins", async () => {
+      let evalCmd = "";
+      const exec = {
+        execute: jest.fn().mockImplementation((cmd: string) => {
+          if (cmd.includes("which wp")) {
+            return Promise.resolve({ code: 0, stdout: "/usr/local/bin/wp\n", stderr: "" });
+          }
+          if (cmd.includes("eval ")) {
+            evalCmd = cmd;
+            return Promise.resolve({ code: 0, stdout: "WP_BOOTSTRAP_OK\n", stderr: "" });
+          }
+          return Promise.resolve({ code: 1, stdout: "", stderr: "" });
+        }),
+      };
+
+      const res = await probeWpBootstrap(exec, "/home/site/public_html/web/wp");
+
+      expect(res.healthy).toBe(true);
+      expect(res.source).toBe("wp_bootstrap");
+      expect(evalCmd).toContain("WP_BOOTSTRAP_OK");
+      expect(evalCmd).toContain("--path='/home/site/public_html/web/wp'");
+      expect(evalCmd).not.toContain("--skip-plugins");
+    });
+
+    it("detects PHP fatal error from WP bootstrap even when HTML HTTP could be cached", async () => {
+      const exec = {
+        execute: jest.fn().mockImplementation((cmd: string) => {
+          if (cmd.includes("eval ")) {
+            return Promise.resolve({
+              code: 255,
+              stdout:
+                'Fatal error: Uncaught Error: Class "MetForm\\Core\\Forms\\Duplicator" not found in /home/site/web/app/plugins/metform/core/forms/base.php:27\n',
+              stderr: "",
+            });
+          }
+          return Promise.resolve({ code: 1, stdout: "", stderr: "" });
+        }),
+      };
+
+      const res = await probeWpBootstrap(exec, "/home/site/public_html/web/wp");
+
+      expect(res.healthy).toBe(false);
+      expect(res.source).toBe("wp_bootstrap");
+      expect(res.failureKind).toBe("bootstrap_fatal");
+      expect(res.reason).toContain("MetForm\\Core\\Forms\\Duplicator");
+    });
+
+    it("fails with bootstrap_fatal when exit code is 0 but WP_BOOTSTRAP_OK is missing", async () => {
+      const exec = {
+        execute: jest.fn().mockImplementation((cmd: string) => {
+          if (cmd.includes("eval ")) {
+            return Promise.resolve({
+              code: 0,
+              stdout: "<b>Fatal error</b>: Call to undefined function foo()",
+              stderr: "",
+            });
+          }
+          return Promise.resolve({ code: 1, stdout: "", stderr: "" });
+        }),
+      };
+
+      const res = await probeWpBootstrap(exec, "/home/site/public_html/web/wp");
+
+      expect(res.healthy).toBe(false);
+      expect(res.failureKind).toBe("bootstrap_fatal");
+      expect(res.source).toBe("wp_bootstrap");
+    });
+
+    it("returns network failureKind when SSH command execution rejects", async () => {
+      const exec = {
+        execute: jest.fn().mockImplementation((cmd: string) => {
+          if (cmd.includes("eval ")) {
+            return Promise.reject(new Error("SSH connection lost"));
+          }
+          return Promise.resolve({ code: 1, stdout: "", stderr: "" });
+        }),
+      };
+
+      const res = await probeWpBootstrap(exec, "/home/site/public_html/web/wp");
+
+      expect(res.healthy).toBe(false);
+      expect(res.failureKind).toBe("network");
+      expect(res.source).toBe("wp_bootstrap");
     });
   });
 });
