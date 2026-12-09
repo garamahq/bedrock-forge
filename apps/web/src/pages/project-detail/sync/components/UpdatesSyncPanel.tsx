@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { Link } from "react-router-dom";
 import type {
   UpdatesCompareResponse,
   UpdatesSyncMode,
@@ -9,6 +10,7 @@ import {
   GitCompare,
   Loader2,
   Lock,
+  Settings,
   ShieldCheck,
   ShieldOff,
   SlidersHorizontal,
@@ -186,6 +188,13 @@ export function UpdatesSyncPanel({
     if (r.jobId === jobId) {
       setJobDone({ ...r, status: "completed" });
       qc.invalidateQueries({ queryKey: ["sync-history", projectId] });
+      qc.invalidateQueries({ queryKey: ["projects", projectId] });
+      qc.invalidateQueries({ queryKey: ["project", projectId] });
+      qc.invalidateQueries({ queryKey: ["environments", projectId] });
+      qc.invalidateQueries({ queryKey: ["plugin-scans"] });
+      qc.invalidateQueries({ queryKey: ["theme-scans"] });
+      qc.invalidateQueries({ queryKey: ["wp-core-latest-check"] });
+      qc.invalidateQueries({ queryKey: ["backups"] });
       toast({ title: "Updates sync completed successfully" });
     }
   });
@@ -207,6 +216,9 @@ export function UpdatesSyncPanel({
     skipSafetyBackup ||
     !target ||
     !!target.google_drive_folder_id;
+  const configureTargetHref = target
+    ? `/projects/${projectId}?tab=environments&env=${target.id}`
+    : undefined;
 
   const hasSelection =
     mode === "lockfile" ||
@@ -356,7 +368,10 @@ export function UpdatesSyncPanel({
         )}
 
         {preflightMatchesSelection && preflightReport && (
-          <PreflightReportCard report={preflightReport} />
+          <PreflightReportCard
+            report={preflightReport}
+            configureEnvironmentHref={configureTargetHref}
+          />
         )}
 
         {compareMutation.isError && (
@@ -449,23 +464,38 @@ export function UpdatesSyncPanel({
                 target &&
                 !target.google_drive_folder_id &&
                 !skipSafetyBackup && (
-                  <div className="flex items-start gap-2.5 rounded-xl border border-warning/30 bg-warning/10 p-3.5 text-sm">
-                    <AlertTriangle className="h-4 w-4 mt-0.5 flex-none text-warning" />
-                    <div>
-                      <p className="font-medium text-foreground">
-                        Google Drive folder required when Core DB upgrade may run
-                      </p>
-                      <p className="text-xs text-muted-foreground mt-0.5">
-                        Updating WordPress Core runs{" "}
-                        <code className="font-mono">wp core update-db</code>.
-                        Configure a Google Drive folder on{" "}
-                        <strong>{target.type}</strong>
-                        {isAdmin
-                          ? ', or enable "Skip DB safety backup" below'
-                          : ""}
-                        .
-                      </p>
+                  <div className="flex items-start justify-between gap-3 flex-wrap rounded-xl border border-warning/30 bg-warning/10 p-3.5 text-sm">
+                    <div className="flex items-start gap-2.5 min-w-0 flex-1">
+                      <AlertTriangle className="h-4 w-4 mt-0.5 flex-none text-warning" />
+                      <div>
+                        <p className="font-medium text-foreground">
+                          Google Drive folder required when Core DB upgrade may run
+                        </p>
+                        <p className="text-xs text-muted-foreground mt-0.5">
+                          Updating WordPress Core runs{" "}
+                          <code className="font-mono">wp core update-db</code>.
+                          Configure a Google Drive folder on{" "}
+                          <strong>{target.type}</strong>
+                          {isAdmin
+                            ? ', or enable "Skip DB safety backup" below'
+                            : ""}
+                          .
+                        </p>
+                      </div>
                     </div>
+                    {configureTargetHref && (
+                      <Button
+                        asChild
+                        variant="outline"
+                        size="sm"
+                        className="h-8 text-xs gap-1.5 shrink-0"
+                      >
+                        <Link to={configureTargetHref}>
+                          <Settings className="h-3.5 w-3.5" />
+                          Configure Environment
+                        </Link>
+                      </Button>
+                    )}
                   </div>
                 )}
 

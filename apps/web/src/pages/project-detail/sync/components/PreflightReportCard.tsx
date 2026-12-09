@@ -1,5 +1,13 @@
-import { CheckCircle2, AlertTriangle, XCircle, ShieldCheck } from "lucide-react";
+import {
+  CheckCircle2,
+  AlertTriangle,
+  XCircle,
+  ShieldCheck,
+  Settings,
+} from "lucide-react";
+import { Link } from "react-router-dom";
 import type { PreflightReport, PreflightStatus } from "@bedrock-forge/shared";
+import { Button } from "@/components/ui/button";
 
 const STATUS_META: Record<
   PreflightStatus,
@@ -38,10 +46,24 @@ const STATUS_META: Record<
   },
 };
 
-export function PreflightReportCard({ report }: { report: PreflightReport }) {
+export function PreflightReportCard({
+  report,
+  configureEnvironmentHref,
+  onConfigureTarget,
+}: {
+  report: PreflightReport;
+  configureEnvironmentHref?: string;
+  onConfigureTarget?: () => void;
+}) {
   const overallMeta = STATUS_META[report.overall];
   const blockers = report.checks.filter((c) => c.status === "block");
   const warnings = report.checks.filter((c) => c.status === "warn");
+
+  const isTargetConfigIssue = (item: PreflightReport["checks"][number]) =>
+    item.status !== "pass" &&
+    (item.id === "backup" ||
+      item.id === "ssh-target" ||
+      /google drive|folder|root|ssh/i.test(item.summary));
 
   return (
     <div
@@ -116,6 +138,35 @@ export function PreflightReportCard({ report }: { report: PreflightReport }) {
                     {item.detail}
                   </p>
                 )}
+                {isTargetConfigIssue(item) &&
+                  (configureEnvironmentHref || onConfigureTarget) && (
+                    <div className="mt-2">
+                      {onConfigureTarget ? (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          className="h-7 text-xs gap-1.5"
+                          onClick={onConfigureTarget}
+                        >
+                          <Settings className="h-3 w-3" />
+                          Configure Environment
+                        </Button>
+                      ) : configureEnvironmentHref ? (
+                        <Button
+                          asChild
+                          variant="outline"
+                          size="sm"
+                          className="h-7 text-xs gap-1.5"
+                        >
+                          <Link to={configureEnvironmentHref}>
+                            <Settings className="h-3 w-3" />
+                            Configure Environment
+                          </Link>
+                        </Button>
+                      ) : null}
+                    </div>
+                  )}
               </div>
             </li>
           );

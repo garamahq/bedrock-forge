@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { Link } from "react-router-dom";
 import {
   AlertTriangle,
   Database,
@@ -7,6 +8,7 @@ import {
   ShieldCheck,
   Loader2,
   Files,
+  Settings,
   Upload,
 } from "lucide-react";
 import { useWebSocketEvent } from "@/lib/websocket";
@@ -123,6 +125,12 @@ export function PushPanel({
     if (r.jobId === jobId) {
       setJobDone({ ...r, status: "completed" });
       qc.invalidateQueries({ queryKey: ["sync-history", projectId] });
+      qc.invalidateQueries({ queryKey: ["projects", projectId] });
+      qc.invalidateQueries({ queryKey: ["project", projectId] });
+      qc.invalidateQueries({ queryKey: ["environments", projectId] });
+      qc.invalidateQueries({ queryKey: ["plugin-scans"] });
+      qc.invalidateQueries({ queryKey: ["theme-scans"] });
+      qc.invalidateQueries({ queryKey: ["backups"] });
       toast({ title: "Sync completed successfully" });
     }
   });
@@ -143,6 +151,9 @@ export function PushPanel({
     !!target.google_drive_folder_id;
   const canPush = sourceId && targetId && sourceId !== targetId && hasGdrive;
   const isBusy = pushMutation.isPending || (!!jobId && !jobDone);
+  const configureTargetHref = target
+    ? `/projects/${projectId}?tab=environments&env=${target.id}`
+    : undefined;
 
   const hasDbProtections =
     (scope === "database" || scope === "both") &&
@@ -241,19 +252,34 @@ export function PushPanel({
           target &&
           !target.google_drive_folder_id &&
           !skipSafetyBackup && (
-            <div className="flex items-start gap-2.5 rounded-xl border border-warning/30 bg-warning/10 p-3.5 text-sm">
-              <AlertTriangle className="h-4 w-4 mt-0.5 flex-none text-warning" />
-              <div>
-                <p className="font-medium text-foreground">
-                  Google Drive folder required for safety backup
-                </p>
-                <p className="text-xs text-muted-foreground mt-0.5">
-                  Database operations require a backup before overwriting. Set a
-                  Google Drive folder on the <strong>{target.type}</strong>{" "}
-                  environment
-                  {isAdmin ? ', or enable "Skip safety backup" below' : ""}.
-                </p>
+            <div className="flex items-start justify-between gap-3 flex-wrap rounded-xl border border-warning/30 bg-warning/10 p-3.5 text-sm">
+              <div className="flex items-start gap-2.5 min-w-0 flex-1">
+                <AlertTriangle className="h-4 w-4 mt-0.5 flex-none text-warning" />
+                <div>
+                  <p className="font-medium text-foreground">
+                    Google Drive folder required for safety backup
+                  </p>
+                  <p className="text-xs text-muted-foreground mt-0.5">
+                    Database operations require a backup before overwriting. Set a
+                    Google Drive folder on the <strong>{target.type}</strong>{" "}
+                    environment
+                    {isAdmin ? ', or enable "Skip safety backup" below' : ""}.
+                  </p>
+                </div>
               </div>
+              {configureTargetHref && (
+                <Button
+                  asChild
+                  variant="outline"
+                  size="sm"
+                  className="h-8 text-xs gap-1.5 shrink-0"
+                >
+                  <Link to={configureTargetHref}>
+                    <Settings className="h-3.5 w-3.5" />
+                    Configure Environment
+                  </Link>
+                </Button>
+              )}
             </div>
           )}
 
@@ -354,7 +380,10 @@ export function PushPanel({
         </div>
 
         {preflightMatchesSelection && preflightReport && (
-          <PreflightReportCard report={preflightReport} />
+          <PreflightReportCard
+            report={preflightReport}
+            configureEnvironmentHref={configureTargetHref}
+          />
         )}
 
         <JobProgressPanel
