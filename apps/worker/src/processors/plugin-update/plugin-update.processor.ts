@@ -18,6 +18,7 @@ import {
   pushRemoteScript,
   resolveSitePhpBinary,
   didComposerMutatePackages,
+  fixCyberPanelOwnership,
 } from "../../utils/processor-utils";
 import { runPreflightSafetyBackup } from "../../utils/preflight-backup";
 import { acquireEnvLock, type EnvLockHandle } from "../../utils/env-lock";
@@ -284,6 +285,10 @@ export class PluginUpdateProcessor extends WorkerHost {
           `--action=restore --snapshot=${shellQuote(snapshotDir)}${skipFlag}`,
           10 * 60 * 1000,
         );
+        await fixCyberPanelOwnership(executor, env.root_path, tracker, {
+          preserveExecutable: true,
+          preservePrivateFiles: true,
+        }).catch(() => undefined);
         await tracker.track({
           step:
             restore.code === 0
@@ -338,6 +343,11 @@ export class PluginUpdateProcessor extends WorkerHost {
           `composer update-all failed: ${result.stderr?.trim() || result.stdout.trim() || "unknown error"}`,
         );
       }
+
+      await fixCyberPanelOwnership(executor, env.root_path, tracker, {
+        preserveExecutable: true,
+        preservePrivateFiles: true,
+      }).catch(() => undefined);
 
       if (healthUrl) {
         const post = await this.checkHealthWithRetry(healthUrl);

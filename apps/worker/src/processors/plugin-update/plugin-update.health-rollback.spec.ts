@@ -135,6 +135,7 @@ describe("PluginUpdateProcessor health check & rollback", () => {
       ),
     ).toBe(true);
     expect(cmds.some((c) => c.includes("--action=restore"))).toBe(false);
+    expect(cmds.some((c) => c.includes("chmod 750 '/home/site/public_html'"))).toBe(true);
     expect(notifications.add).toHaveBeenCalledWith(
       expect.anything(),
       expect.objectContaining({ eventType: "plugin-update.completed" }),
@@ -150,9 +151,11 @@ describe("PluginUpdateProcessor health check & rollback", () => {
 
     await expect(processor.process(job)).rejects.toThrow(/rolled back/);
 
-    expect(commandsRun().some((c) => c.includes("--action=restore"))).toBe(
-      true,
-    );
+    const cmds = commandsRun();
+    expect(cmds.some((c) => c.includes("--action=restore"))).toBe(true);
+    expect(
+      cmds.filter((c) => c.includes("chmod 750 '/home/site/public_html'")).length,
+    ).toBeGreaterThanOrEqual(2);
     expect(notifications.add).toHaveBeenCalledWith(
       expect.anything(),
       expect.objectContaining({ eventType: "plugin-update.failed" }),
