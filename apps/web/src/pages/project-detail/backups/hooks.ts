@@ -1,7 +1,8 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "@/hooks/use-toast";
+import { showEnhancedErrorToast } from "@/lib/error-explanation";
 import { backupsApi } from "./api";
-import { BackupScheduleForm } from "./types";
+import { BackupKind, BackupScheduleForm } from "./types";
 
 export function useBackupsQuery(envId: number | null) {
   return useQuery({
@@ -18,6 +19,42 @@ export function useBackupScheduleQuery(envId: number | null) {
     enabled: !!envId,
     queryFn: () => backupsApi.getBackupSchedule(envId!),
     staleTime: 30_000,
+  });
+}
+
+export function useCreateBackupMutation(envId: number | null) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (type: BackupKind) =>
+      backupsApi.createBackup({ environmentId: envId!, type }),
+    onSuccess: () => {
+      if (envId) {
+        void qc.invalidateQueries({ queryKey: ["backups", envId] });
+      }
+      void qc.invalidateQueries({ queryKey: ["projects"] });
+      toast({ title: "Backup started" });
+    },
+    onError: (err: unknown) => {
+      showEnhancedErrorToast(err, "Backup failed to start");
+    },
+  });
+}
+
+export function useRestoreBackupMutation(envId: number | null) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (payload: { backupId: number; targetEnvironmentId?: number }) =>
+      backupsApi.restoreBackup(payload),
+    onSuccess: () => {
+      if (envId) {
+        void qc.invalidateQueries({ queryKey: ["backups", envId] });
+      }
+      void qc.invalidateQueries({ queryKey: ["projects"] });
+      toast({ title: "Restore job queued" });
+    },
+    onError: (err: unknown) => {
+      showEnhancedErrorToast(err, "Restore failed to start");
+    },
   });
 }
 

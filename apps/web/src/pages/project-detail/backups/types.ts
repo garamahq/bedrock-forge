@@ -6,9 +6,11 @@ export interface Environment {
   server: { name: string };
 }
 
+export type BackupKind = "full" | "db_only" | "files_only" | "incremental";
+
 export interface Backup {
   id: number;
-  type: "full" | "db_only" | "files_only";
+  type: BackupKind;
   status: "pending" | "running" | "completed" | "failed";
   file_path?: string | null;
   size_bytes: number | null;

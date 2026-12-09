@@ -2,6 +2,7 @@ export const BACKUP_TYPE_LABELS: Record<string, string> = {
   full: "Full",
   db_only: "Database",
   files_only: "Files",
+  incremental: "Incremental",
 };
 
 export const STATUS_VARIANT: Record<
