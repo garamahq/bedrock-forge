@@ -169,6 +169,21 @@ export function isHttpStatusWorking(
   );
 }
 
+/**
+ * Determine whether a monitor is effectively healthy.
+ * Prefers `last_is_up` (which captures HTTP 200 PHP/WP fatal errors and confirmation failures),
+ * and falls back to `isHttpStatusWorking(last_status)` for legacy rows where `last_is_up` is null.
+ */
+export function isMonitorWorking(monitor: {
+  last_status: number | null | undefined;
+  last_is_up?: boolean | null | undefined;
+}): boolean {
+  if (monitor.last_is_up !== null && monitor.last_is_up !== undefined) {
+    return monitor.last_is_up;
+  }
+  return isHttpStatusWorking(monitor.last_status);
+}
+
 export function isHttpStatusFailure(
   statusCode: number | null | undefined,
 ): boolean {

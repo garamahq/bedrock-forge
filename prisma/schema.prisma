@@ -416,6 +416,8 @@ model Monitor {
   uptime_pct       Decimal   @db.Decimal(5, 2) @default(100.00)
   last_response_ms Int?
   last_status      Int?      // HTTP status code
+  last_is_up       Boolean?
+  last_error       String?
   last_checked_at  DateTime? @db.Timestamptz()
   // Advanced check configuration
   check_ssl          Boolean   @default(false)
