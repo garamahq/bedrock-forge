@@ -1,4 +1,14 @@
-import { useState, useMemo, useEffect } from "react";
+import { useState, useMemo } from "react";
+import { BedrockJobsDialog } from "./projects/components/BedrockJobsDialog";
+import { ProjectCardSkeleton } from "./projects/components/ProjectCardSkeleton";
+import { ProjectsFiltersBar } from "./projects/components/ProjectsFiltersBar";
+import { SaveProjectViewDialog } from "./projects/components/SaveProjectViewDialog";
+import { useProjectsActions } from "./projects/hooks";
+import {
+  loadSavedProjectViewsFromStorage,
+  persistSavedProjectViewsToStorage,
+} from "./projects/saved-views";
+import type { SavedProjectView } from "./projects/types";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -153,61 +163,12 @@ function validResourceId(value: string | null): string {
   return value && /^[1-9]\d*$/.test(value) ? value : "";
 }
 
-interface SavedProjectView {
-  id: string;
-  name: string;
-  search: string;
-  clientId: string;
-  serverId: string;
-  status: string;
-  coverage: string;
-}
-
 function loadSavedProjectViews(): SavedProjectView[] {
-  try {
-    const raw: unknown = JSON.parse(
-      window.localStorage.getItem(SAVED_PROJECT_VIEWS_KEY) ?? "null",
-    );
-    if (!Array.isArray(raw)) return [];
-    return raw
-      .flatMap((item): SavedProjectView[] => {
-        if (typeof item !== "object" || item === null) return [];
-        const view = item as Record<string, unknown>;
-        if (
-          typeof view.id !== "string" ||
-          typeof view.name !== "string" ||
-          typeof view.search !== "string" ||
-          typeof view.clientId !== "string" ||
-          typeof view.serverId !== "string" ||
-          typeof view.status !== "string" ||
-          !SAVED_VIEW_STATUS_OPTIONS.includes(
-            view.status as (typeof SAVED_VIEW_STATUS_OPTIONS)[number],
-          ) ||
-          typeof view.coverage !== "string" ||
-          !SAVED_VIEW_COVERAGE_OPTIONS.includes(
-            view.coverage as (typeof SAVED_VIEW_COVERAGE_OPTIONS)[number],
-          ) ||
-          (view.clientId !== "" && !/^[1-9]\d*$/.test(view.clientId)) ||
-          (view.serverId !== "" && !/^[1-9]\d*$/.test(view.serverId))
-        ) {
-          return [];
-        }
-        return [
-          {
-            id: view.id,
-            name: view.name,
-            search: view.search,
-            clientId: view.clientId,
-            serverId: view.serverId,
-            status: view.status,
-            coverage: view.coverage,
-          },
-        ];
-      })
-      .slice(0, 20);
-  } catch {
-    return [];
-  }
+  return loadSavedProjectViewsFromStorage(
+    SAVED_PROJECT_VIEWS_KEY,
+    SAVED_VIEW_STATUS_OPTIONS,
+    SAVED_VIEW_COVERAGE_OPTIONS,
+  );
 }
 
 export function ProjectFormDialog({
@@ -712,200 +673,6 @@ function ProjectCard({
   );
 }
 
-// ─── Bedrock Jobs Dialog ─────────────────────────────────────────────────────
-
-interface BedrockJobRow {
-  id: number;
-  status: string;
-  progress: number | null;
-  last_error: string | null;
-  started_at: string | null;
-  completed_at: string | null;
-  created_at: string;
-  environment: {
-    id: number;
-    type: string;
-    url: string | null;
-    project: { id: number; name: string; client: { id: number; name: string } };
-  } | null;
-}
-
-const BEDROCK_JOB_STATUS_VARIANT: Record<
-  string,
-  "success" | "destructive" | "info" | "secondary"
-> = {
-  completed: "success",
-  failed: "destructive",
-  active: "info",
-  pending: "secondary",
-};
-
-function bedrockDuration(
-  started?: string | null,
-  completed?: string | null,
-): string {
-  if (!started) return "—";
-  const diff =
-    (completed ? new Date(completed).getTime() : Date.now()) -
-    new Date(started).getTime();
-  if (diff < 1000) return `${diff}ms`;
-  if (diff < 60_000) return `${(diff / 1000).toFixed(1)}s`;
-  return `${Math.floor(diff / 60_000)}m ${Math.floor((diff % 60_000) / 1000)}s`;
-}
-
-function BedrockJobsDialog({
-  open,
-  onOpenChange,
-}: {
-  open: boolean;
-  onOpenChange: (o: boolean) => void;
-}) {
-  const qc = useQueryClient();
-  const [expandedId, setExpandedId] = useState<number | null>(null);
-
-  const { data, isLoading } = useQuery({
-    queryKey: ["bedrock-jobs"],
-    queryFn: () =>
-      api.get<{ data: BedrockJobRow[]; total: number }>(
-        "/job-executions?queue_name=projects&limit=10",
-      ),
-    enabled: open,
-    staleTime: 10_000,
-    refetchInterval: open ? 10_000 : false,
-  });
-
-  useWebSocketEvent("job:completed", () => {
-    qc.invalidateQueries({ queryKey: ["bedrock-jobs"] });
-  });
-  useWebSocketEvent("job:failed", () => {
-    qc.invalidateQueries({ queryKey: ["bedrock-jobs"] });
-  });
-
-  const rows = data?.data ?? [];
-
-  return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-2xl">
-        <DialogHeader>
-          <DialogTitle>Bedrock Provisioning Jobs</DialogTitle>
-        </DialogHeader>
-
-        <div className="mt-2 max-h-[60vh] overflow-y-auto">
-          {isLoading ? (
-            <div className="py-8 text-center text-sm text-muted-foreground">
-              Loading…
-            </div>
-          ) : rows.length === 0 ? (
-            <div className="py-8 text-center text-sm text-muted-foreground">
-              No Bedrock provisioning jobs found.
-            </div>
-          ) : (
-            <div className="divide-y rounded-md border">
-              {rows.map((row) => {
-                const isActive =
-                  row.status === "active" || row.status === "pending";
-                const isExpanded = expandedId === row.id;
-                return (
-                  <div key={row.id}>
-                    <div className="flex items-center gap-3 px-4 py-3">
-                      <Badge
-                        variant={
-                          BEDROCK_JOB_STATUS_VARIANT[row.status] ?? "secondary"
-                        }
-                        className="shrink-0 capitalize"
-                      >
-                        {row.status}
-                      </Badge>
-                      <div className="min-w-0 flex-1">
-                        {row.environment ? (
-                          <p className="text-sm font-medium truncate">
-                            {row.environment.project.name}
-                          </p>
-                        ) : (
-                          <p className="text-sm text-muted-foreground">—</p>
-                        )}
-                        {row.environment?.url && (
-                          <p className="text-xs text-muted-foreground truncate">
-                            {row.environment.url}
-                          </p>
-                        )}
-                        {row.last_error && (
-                          <p
-                            className="text-xs text-destructive truncate"
-                            title={row.last_error}
-                          >
-                            {row.last_error}
-                          </p>
-                        )}
-                      </div>
-                      <div className="shrink-0 text-right text-xs text-muted-foreground space-y-0.5">
-                        <p>
-                          {new Date(
-                            row.started_at ?? row.created_at,
-                          ).toLocaleString([], {
-                            dateStyle: "short",
-                            timeStyle: "short",
-                          })}
-                        </p>
-                        <p>
-                          {bedrockDuration(row.started_at, row.completed_at)}
-                        </p>
-                      </div>
-                      <ExpandLogButton
-                        expanded={isExpanded}
-                        onToggle={() =>
-                          setExpandedId(isExpanded ? null : row.id)
-                        }
-                      />
-                    </div>
-                    {isExpanded && (
-                      <div className="px-4 pb-4 bg-muted/20">
-                        <ExecutionLogPanel
-                          jobExecutionId={row.id}
-                          isActive={isActive}
-                        />
-                      </div>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </div>
-
-        <DialogFooter>
-          <Button variant="outline" onClick={() => onOpenChange(false)}>
-            Close
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
-  );
-}
-
-// ─── Skeleton ─────────────────────────────────────────────────────────────────
-
-function ProjectCardSkeleton() {
-  return (
-    <Card className="animate-pulse">
-      <CardHeader className="pb-3">
-        <div className="flex items-start justify-between gap-2">
-          <div className="space-y-1.5 flex-1">
-            <div className="h-4 bg-muted rounded w-3/4" />
-            <div className="h-3 bg-muted rounded w-1/2" />
-          </div>
-          <div className="h-5 bg-muted rounded w-14" />
-        </div>
-      </CardHeader>
-      <CardContent className="pt-0 space-y-2">
-        <div className="h-3 bg-muted rounded w-full" />
-        <div className="h-3 bg-muted rounded w-2/3" />
-        <div className="h-3 bg-muted rounded w-1/3" />
-      </CardContent>
-    </Card>
-  );
-}
-
 export function ProjectsPage() {
   const qc = useQueryClient();
   const navigate = useNavigate();
@@ -995,67 +762,25 @@ export function ProjectsPage() {
     queryFn: () => api.get<Package[]>("/packages/support"),
   });
 
-  const deleteMutation = useMutation({
-    mutationFn: (id: number) =>
-      api.delete<{ message?: string }>(`/projects/${id}`),
-    onSuccess: (result) => {
-      qc.invalidateQueries({ queryKey: ["projects"] });
-      setDeleteTarget(null);
-      toast({
-        title: result?.message
-          ? "Project decommissioning queued"
-          : "Project deleted",
-        description: result?.message,
-      });
-    },
-    onError: () => toast({ title: "Delete failed", variant: "destructive" }),
-  });
+  const clearSelection = () => setSelectedIds(new Set());
 
-  const archiveMutation = useMutation({
-    mutationFn: (options: {
-      createBackup: boolean;
-      deleteFromCyberpanel: boolean;
-    }) => api.post(`/projects/${archiveTarget?.id}/archive`, options),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["projects"] });
-      setArchiveTarget(null);
-      toast({ title: "Project archival queued successfully" });
+  const {
+    deleteMutation,
+    archiveMutation,
+    restoreMutation,
+    backupNowMutation,
+    bulkDeleteMutation,
+  } = useProjectsActions({
+    archiveProjectId: archiveTarget?.id,
+    restoreProjectId: restoreTarget?.id,
+    onDeleted: () => setDeleteTarget(null),
+    onArchived: () => setArchiveTarget(null),
+    onRestored: () => setRestoreTarget(null),
+    onBulkDeleted: () => {
+      clearSelection();
+      setBulkDeleteConfirmOpen(false);
     },
-    onError: (err) =>
-      toast({
-        title: "Archival failed",
-        description: err.message || "An error occurred",
-        variant: "destructive",
-      }),
-  });
-
-  const restoreMutation = useMutation({
-    mutationFn: (selections: Record<string, number>) =>
-      api.post(`/projects/${restoreTarget?.id}/restore-archive`, {
-        environmentBackups: selections,
-      }),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["projects"] });
-      setRestoreTarget(null);
-      toast({ title: "Project restoration queued successfully" });
-    },
-    onError: (err) =>
-      toast({
-        title: "Restoration failed",
-        description: err.message || "An error occurred",
-        variant: "destructive",
-      }),
-  });
-
-  const backupNowMutation = useMutation({
-    mutationFn: (environmentId: number) =>
-      api.post("/backups/create", {
-        environment_id: environmentId,
-        type: "full",
-      }),
-    onSuccess: () => toast({ title: "Backup queued" }),
-    onError: (err: unknown) =>
-      showEnhancedErrorToast(err, "Failed to queue backup"),
+    onBulkDeleteError: () => setBulkDeleteConfirmOpen(false),
   });
 
   const totalPages = data ? Math.ceil(data.total / 10) : 1;
@@ -1065,17 +790,6 @@ export function ProjectsPage() {
   }
 
   const projects = data?.items ?? [];
-
-  useEffect(() => {
-    try {
-      window.localStorage.setItem(
-        SAVED_PROJECT_VIEWS_KEY,
-        JSON.stringify(savedViews),
-      );
-    } catch {
-      // The current filters remain usable when browser storage is unavailable.
-    }
-  }, [savedViews]);
 
   function applySavedView(viewId: string) {
     const view = savedViews.find((candidate) => candidate.id === viewId);
@@ -1127,80 +841,55 @@ export function ProjectsPage() {
       status: statusFilter,
       coverage: coverageFilter,
     };
-    setSavedViews((current) =>
-      [view, ...current.filter((candidate) => candidate.id !== view.id)].slice(
-        0,
-        20,
-      ),
-    );
+    setSavedViews((current) => {
+      const next = [
+        view,
+        ...current.filter((candidate) => candidate.id !== view.id),
+      ].slice(0, 20);
+      persistSavedProjectViewsToStorage(SAVED_PROJECT_VIEWS_KEY, next);
+      return next;
+    });
     setSelectedSavedViewId(view.id);
     setSavedViewName("");
     setSaveViewOpen(false);
   }
 
   function deleteSavedView() {
-    setSavedViews((current) =>
-      current.filter((view) => view.id !== selectedSavedViewId),
-    );
+    setSavedViews((current) => {
+      const next = current.filter((view) => view.id !== selectedSavedViewId);
+      persistSavedProjectViewsToStorage(SAVED_PROJECT_VIEWS_KEY, next);
+      return next;
+    });
     setSelectedSavedViewId("");
   }
 
-  useEffect(() => {
+  const visibleSelectedIds = useMemo(() => {
     const visibleIds = new Set(projects.map((project) => project.id));
-    setSelectedIds((previous) => {
-      const next = new Set(
-        [...previous].filter((projectId) => visibleIds.has(projectId)),
-      );
-      return next.size === previous.size ? previous : next;
-    });
-  }, [projects]);
+    return new Set([...selectedIds].filter((id) => visibleIds.has(id)));
+  }, [projects, selectedIds]);
 
   // ── Selection Logic ──────────────────────────────────────────────────────
   const toggleSelect = (id: number) => {
-    const next = new Set(selectedIds);
+    const next = new Set(visibleSelectedIds);
     if (next.has(id)) next.delete(id);
     else next.add(id);
     setSelectedIds(next);
   };
 
-  const clearSelection = () => setSelectedIds(new Set());
-
   const isAllSelected =
-    projects.length > 0 && projects.every((p) => selectedIds.has(p.id));
+    projects.length > 0 && projects.every((p) => visibleSelectedIds.has(p.id));
 
   const toggleAll = () => {
     if (isAllSelected) {
-      const next = new Set(selectedIds);
+      const next = new Set(visibleSelectedIds);
       projects.forEach((p) => next.delete(p.id));
       setSelectedIds(next);
     } else {
-      const next = new Set(selectedIds);
+      const next = new Set(visibleSelectedIds);
       projects.forEach((p) => next.add(p.id));
       setSelectedIds(next);
     }
   };
-
-  const bulkDeleteMutation = useMutation({
-    mutationFn: async (ids: number[]) => {
-      for (const id of ids) {
-        await api.delete(`/projects/${id}`);
-      }
-    },
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["projects"] });
-      clearSelection();
-      setBulkDeleteConfirmOpen(false);
-      toast({
-        title: "Project removal requests completed",
-        description:
-          "Projects with remote resources remain archived until cleanup finishes.",
-      });
-    },
-    onError: () => {
-      setBulkDeleteConfirmOpen(false);
-      toast({ title: "Bulk delete failed", variant: "destructive" });
-    },
-  });
 
   return (
     <div className="space-y-4">
@@ -1232,9 +921,9 @@ export function ProjectsPage() {
         </DropdownMenu>
       </PageHeader>
 
-      <SearchBar
-        value={searchInput}
-        onChange={setSearchInput}
+      <ProjectsFiltersBar
+        searchInput={searchInput}
+        onSearchInputChange={setSearchInput}
         onSearch={() => {
           setSearch(searchInput);
           setSelectedSavedViewId("");
@@ -1255,158 +944,59 @@ export function ProjectsPage() {
           });
           setPage(1);
         }}
-        placeholder="Search projects, URLs, clients, servers, and tags…"
         totalCount={data?.total ?? 0}
-        totalLabel="total projects"
-      >
-        <div className="flex flex-wrap items-center gap-2">
-          <Select
-            value={selectedSavedViewId || "saved-view-none"}
-            onValueChange={applySavedView}
-          >
-            <SelectTrigger className="w-[170px] h-9">
-              <SelectValue placeholder="Saved views" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="saved-view-none">Saved views</SelectItem>
-              {savedViews.map((view) => (
-                <SelectItem key={view.id} value={view.id}>
-                  {view.name}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          <Select
-            value={coverageFilter}
-            onValueChange={(value) => {
-              setCoverageFilter(value);
-              setSelectedSavedViewId("");
-              setSearchParams((previous) => {
-                if (value === "all-coverage") previous.delete("coverage");
-                else previous.set("coverage", value);
-                return previous;
-              });
-              setPage(1);
-            }}
-          >
-            <SelectTrigger className="w-[190px] h-9">
-              <SelectValue placeholder="All coverage" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all-coverage">All coverage</SelectItem>
-              <SelectItem value="no_backup">No completed backup</SelectItem>
-              <SelectItem value="stale_backup">
-                Backup older than 30 days
-              </SelectItem>
-              <SelectItem value="down">Site down</SelectItem>
-              <SelectItem value="unmonitored">No active monitor</SelectItem>
-              <SelectItem value="never_scanned">
-                Never plugin scanned
-              </SelectItem>
-            </SelectContent>
-          </Select>
-          {selectedSavedViewId && (
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              className="h-9 w-9"
-              aria-label="Delete saved view"
-              title="Delete saved view"
-              onClick={deleteSavedView}
-            >
-              <Trash2 className="h-4 w-4" />
-            </Button>
-          )}
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            className="h-9"
-            onClick={() => setSaveViewOpen(true)}
-          >
-            <BookmarkPlus className="mr-1.5 h-4 w-4" />
-            Save view
-          </Button>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <Select
-            value={clientFilter || "all-clients"}
-            onValueChange={(v) => {
-              const nextFilter = v === "all-clients" ? "" : v;
-              setClientFilter(nextFilter);
-              setSelectedSavedViewId("");
-              setSearchParams((prev) => {
-                if (nextFilter) prev.set("client_id", nextFilter);
-                else prev.delete("client_id");
-                return prev;
-              });
-              setPage(1);
-            }}
-          >
-            <SelectTrigger className="w-[160px] h-9">
-              <SelectValue placeholder="All Clients" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all-clients">All Clients</SelectItem>
-              {clients.map((c) => (
-                <SelectItem key={c.id} value={c.id.toString()}>
-                  {c.name}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-
-          <Select
-            value={serverFilter || "all-servers"}
-            onValueChange={(v) => {
-              const nextFilter = v === "all-servers" ? "" : v;
-              setServerFilter(nextFilter);
-              setSelectedSavedViewId("");
-              setSearchParams((prev) => {
-                if (nextFilter) prev.set("server_id", nextFilter);
-                else prev.delete("server_id");
-                return prev;
-              });
-              setPage(1);
-            }}
-          >
-            <SelectTrigger className="w-[160px] h-9">
-              <SelectValue placeholder="All Servers" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all-servers">All Servers</SelectItem>
-              {servers.map((s) => (
-                <SelectItem key={s.id} value={s.id.toString()}>
-                  {s.name}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          <Select
-            value={statusFilter}
-            onValueChange={(v) => {
-              setStatusFilter(v);
-              setSelectedSavedViewId("");
-              setSearchParams((prev) => {
-                if (v && v !== "exclude:archived") prev.set("status", v);
-                else prev.delete("status");
-                return prev;
-              });
-              setPage(1);
-            }}
-          >
-            <SelectTrigger className="w-[160px] h-9">
-              <SelectValue placeholder="Active Projects" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="exclude:archived">Exclude archived</SelectItem>
-              <SelectItem value="archived">Archived Only</SelectItem>
-              <SelectItem value="all">All Statuses</SelectItem>
-            </SelectContent>
-          </Select>
-        </div>
-      </SearchBar>
+        selectedSavedViewId={selectedSavedViewId}
+        savedViews={savedViews}
+        onApplySavedView={applySavedView}
+        onDeleteSavedView={deleteSavedView}
+        onOpenSaveView={() => setSaveViewOpen(true)}
+        coverageFilter={coverageFilter}
+        onCoverageChange={(value) => {
+          setCoverageFilter(value);
+          setSelectedSavedViewId("");
+          setSearchParams((previous) => {
+            if (value === "all-coverage") previous.delete("coverage");
+            else previous.set("coverage", value);
+            return previous;
+          });
+          setPage(1);
+        }}
+        clientFilter={clientFilter}
+        onClientChange={(nextFilter) => {
+          setClientFilter(nextFilter);
+          setSelectedSavedViewId("");
+          setSearchParams((prev) => {
+            if (nextFilter) prev.set("client_id", nextFilter);
+            else prev.delete("client_id");
+            return prev;
+          });
+          setPage(1);
+        }}
+        clients={clients}
+        serverFilter={serverFilter}
+        onServerChange={(nextFilter) => {
+          setServerFilter(nextFilter);
+          setSelectedSavedViewId("");
+          setSearchParams((prev) => {
+            if (nextFilter) prev.set("server_id", nextFilter);
+            else prev.delete("server_id");
+            return prev;
+          });
+          setPage(1);
+        }}
+        servers={servers}
+        statusFilter={statusFilter}
+        onStatusChange={(v) => {
+          setStatusFilter(v);
+          setSelectedSavedViewId("");
+          setSearchParams((prev) => {
+            if (v && v !== "exclude:archived") prev.set("status", v);
+            else prev.delete("status");
+            return prev;
+          });
+          setPage(1);
+        }}
+      />
 
       <div className="flex items-center justify-between px-1">
         {isAdmin ? (
@@ -1461,7 +1051,7 @@ export function ProjectsPage() {
             <ProjectCard
               key={project.id}
               project={project}
-              selected={selectedIds.has(project.id)}
+              selected={visibleSelectedIds.has(project.id)}
               onSelect={() => toggleSelect(project.id)}
               onEdit={() => setEditTarget(project)}
               onDelete={() => setDeleteTarget(project)}
@@ -1483,51 +1073,13 @@ export function ProjectsPage() {
         />
       )}
 
-      <Dialog open={saveViewOpen} onOpenChange={setSaveViewOpen}>
-        <DialogContent className="sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle>Save this project view</DialogTitle>
-          </DialogHeader>
-          <div className="space-y-2">
-            <Label htmlFor="saved-project-view-name">View name</Label>
-            <Input
-              id="saved-project-view-name"
-              value={savedViewName}
-              onChange={(event) => setSavedViewName(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key === "Enter" && savedViewName.trim()) {
-                  event.preventDefault();
-                  saveCurrentView();
-                }
-              }}
-              maxLength={60}
-              placeholder="Production sites for Acme"
-              autoFocus
-            />
-            <p className="text-xs text-muted-foreground">
-              Saves the current search, client, server, and status filters in
-              this browser.
-            </p>
-          </div>
-
-          <DialogFooter>
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => setSaveViewOpen(false)}
-            >
-              Cancel
-            </Button>
-            <Button
-              type="button"
-              onClick={saveCurrentView}
-              disabled={!savedViewName.trim()}
-            >
-              Save view
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      <SaveProjectViewDialog
+        open={saveViewOpen}
+        onOpenChange={setSaveViewOpen}
+        savedViewName={savedViewName}
+        onSavedViewNameChange={setSavedViewName}
+        onSave={saveCurrentView}
+      />
 
       <ProjectFormDialog
         open={createOpen}
@@ -1585,14 +1137,16 @@ export function ProjectsPage() {
               !bulkDeleteMutation.isPending && setBulkDeleteConfirmOpen(open)
             }
             title="Delete Selected Projects"
-            description={`This starts remote cleanup for ${selectedIds.size} selected project(s). Projects with active environments remain archived while cleanup finishes.`}
+            description={`This starts remote cleanup for ${visibleSelectedIds.size} selected project(s). Projects with active environments remain archived while cleanup finishes.`}
             confirmLabel="Delete"
             confirmVariant="destructive"
             isPending={bulkDeleteMutation.isPending}
-            onConfirm={() => bulkDeleteMutation.mutate(Array.from(selectedIds))}
+            onConfirm={() =>
+              bulkDeleteMutation.mutate(Array.from(visibleSelectedIds))
+            }
           />
           <BulkActionsBar
-            selectedCount={selectedIds.size}
+            selectedCount={visibleSelectedIds.size}
             onClear={clearSelection}
             actions={[
               {
