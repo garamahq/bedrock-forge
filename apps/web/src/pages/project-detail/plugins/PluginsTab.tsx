@@ -70,6 +70,7 @@ import {
   useCheckVersionsMutation,
   useComposerReadMutation,
   useCreateCustomPluginMutation,
+  usePluginBulkActions,
 } from "./hooks";
 import { useGithubReadiness } from "@/pages/settings/integrations/hooks";
 
@@ -140,8 +141,6 @@ export function PluginsTab({
   const [updateFilter, setUpdateFilter] = useState<"all" | "updates">("all");
   const [selectedSlugs, setSelectedSlugs] = useState<Set<string>>(new Set());
   const [expandedSlugs, setExpandedSlugs] = useState<Set<string>>(new Set());
-  const [bulkProcessing, setBulkProcessing] = useState(false);
-  const [bulkActionProgress, setBulkActionProgress] = useState("");
 
   useEffect(() => {
     setSelectedSlugs(new Set());
@@ -371,7 +370,7 @@ export function PluginsTab({
   });
 
   const { data: scans, isLoading } = usePluginScans(selectedEnvId);
-  const latestScan = scans?.items[0];
+  const latestScan = scans?.items?.[0];
 
   const isLogEnabled =
     lastJobExecutionId != null &&
@@ -618,98 +617,18 @@ export function PluginsTab({
     },
   });
 
-  const runBulkToggleStatus = async (
-    slugs: string[],
-    active: boolean,
-    skipSafetyBackup: boolean,
-  ) => {
-    setBulkProcessing(true);
-    setSelectedSlugs(new Set());
-    try {
-      let index = 1;
-      for (const slug of slugs) {
-        setBulkActionProgress(
-          `Processing ${index}/${slugs.length}: ${active ? "activating" : "deactivating"} ${slug}...`,
-        );
-        await toggleStatusMutation.mutateAsync({
-          slug,
-          status: active ? "active" : "inactive",
-          skipSafetyBackup,
-        });
-        index++;
-      }
-      toast({
-        title: "Bulk status update completed",
-        description: `Successfully processed ${slugs.length} plugin(s).`,
-      });
-    } catch (err) {
-      toast({
-        title: "Bulk status update encountered errors",
-        description: "Some status updates might have failed.",
-        variant: "destructive",
-      });
-    } finally {
-      setBulkProcessing(false);
-      setBulkActionProgress("");
-      qc.invalidateQueries({ queryKey: ["env-custom-plugins", selectedEnvId] });
-    }
-  };
-
-  const runBulkUpdate = async (slugs: string[], skipSafetyBackup: boolean) => {
-    setBulkProcessing(true);
-    setSelectedSlugs(new Set());
-    try {
-      let index = 1;
-      for (const slug of slugs) {
-        setBulkActionProgress(
-          `Processing ${index}/${slugs.length}: updating ${slug}...`,
-        );
-        await updatePluginMutation.mutateAsync({ slug, skipSafetyBackup });
-        index++;
-      }
-      toast({
-        title: "Bulk update completed",
-        description: `Successfully enqueued updates for ${slugs.length} plugin(s).`,
-      });
-    } catch (err) {
-      toast({
-        title: "Bulk update encountered errors",
-        description: "Some updates might have failed.",
-        variant: "destructive",
-      });
-    } finally {
-      setBulkProcessing(false);
-      setBulkActionProgress("");
-    }
-  };
-
-  const runBulkDelete = async (slugs: string[], skipSafetyBackup: boolean) => {
-    setBulkProcessing(true);
-    setSelectedSlugs(new Set());
-    try {
-      let index = 1;
-      for (const slug of slugs) {
-        setBulkActionProgress(
-          `Processing ${index}/${slugs.length}: deleting ${slug}...`,
-        );
-        await removePluginMutation.mutateAsync({ slug, skipSafetyBackup });
-        index++;
-      }
-      toast({
-        title: "Bulk delete completed",
-        description: `Successfully enqueued removal of ${slugs.length} plugin(s).`,
-      });
-    } catch (err) {
-      toast({
-        title: "Bulk delete encountered errors",
-        description: "Some deletions might have failed.",
-        variant: "destructive",
-      });
-    } finally {
-      setBulkProcessing(false);
-      setBulkActionProgress("");
-    }
-  };
+  const {
+    bulkProcessing,
+    bulkActionProgress,
+    bulkOutcome,
+    clearBulkOutcome,
+    runBulkToggleStatus,
+    runBulkUpdate,
+    runBulkDelete,
+  } = usePluginBulkActions(selectedEnvId, {
+    onPartialFailure: (failedSlugs) => setSelectedSlugs(new Set(failedSlugs)),
+    onCompleteSuccess: () => setSelectedSlugs(new Set()),
+  });
 
   if (environments.length === 0) {
     return (
@@ -1229,6 +1148,38 @@ export function PluginsTab({
             </div>
           </div>
 
+          {bulkOutcome && bulkOutcome.failed.length > 0 && (
+            <div
+              role="alert"
+              className="rounded-lg border border-destructive/40 bg-destructive/10 p-3.5 text-xs space-y-1.5"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <p className="font-semibold text-destructive">
+                  Bulk {bulkOutcome.actionLabel}: {bulkOutcome.succeeded.length} succeeded,{" "}
+                  {bulkOutcome.failed.length} failed
+                </p>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  className="h-8 w-8 text-destructive hover:bg-destructive/10"
+                  aria-label="Dismiss bulk operation summary"
+                  onClick={clearBulkOutcome}
+                >
+                  <X className="h-3.5 w-3.5" />
+                </Button>
+              </div>
+              <ul className="list-disc list-inside space-y-0.5 text-foreground">
+                {bulkOutcome.failed.map((failure) => (
+                  <li key={failure.slug}>
+                    <code className="font-mono font-semibold">{failure.slug}</code>:{" "}
+                    {failure.reason}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+
           <div className="border rounded-lg overflow-hidden">
             <div className="overflow-x-auto">
               <table className="w-full text-sm">
@@ -1236,6 +1187,7 @@ export function PluginsTab({
                 <tr>
                   <th className="w-12 px-4 py-3 text-center">
                     <Checkbox
+                      aria-label="Select all plugins"
                       checked={
                         filtered.length > 0 &&
                         filtered.every((p) => selectedSlugs.has(p.slug))
@@ -1285,6 +1237,7 @@ export function PluginsTab({
                       >
                         <td className="px-4 py-3 text-center">
                           <Checkbox
+                            aria-label={`Select ${p.name}`}
                             checked={isSelected}
                             onCheckedChange={(checked) => {
                               setSelectedSlugs((prev) => {

@@ -1,6 +1,10 @@
+import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "@/hooks/use-toast";
-import { showEnhancedErrorToast } from "@/lib/error-explanation";
+import {
+  parseErrorExplanation,
+  showEnhancedErrorToast,
+} from "@/lib/error-explanation";
 import { pluginsApi } from "./api";
 import {
   PluginScan,
@@ -387,4 +391,133 @@ export function useCreateCustomPluginMutation() {
     onError: (err) =>
       showEnhancedErrorToast(err, "Failed to register GitHub plugin"),
   });
+}
+
+export interface BulkPluginFailure {
+  slug: string;
+  reason: string;
+}
+
+export interface BulkPluginOutcome {
+  actionLabel: string;
+  total: number;
+  succeeded: string[];
+  failed: BulkPluginFailure[];
+}
+
+export function usePluginBulkActions(
+  envId: number | null,
+  options?: {
+    onPartialFailure?: (failedSlugs: string[]) => void;
+    onCompleteSuccess?: () => void;
+  },
+) {
+  const qc = useQueryClient();
+  const [bulkProcessing, setBulkProcessing] = useState(false);
+  const [bulkActionProgress, setBulkActionProgress] = useState("");
+  const [bulkOutcome, setBulkOutcome] = useState<BulkPluginOutcome | null>(
+    null,
+  );
+
+  const runBatch = async (
+    slugs: string[],
+    actionLabel: string,
+    execute: (slug: string) => Promise<unknown>,
+    invalidateCustomPlugins = false,
+  ): Promise<BulkPluginOutcome | null> => {
+    if (!envId || slugs.length === 0) return null;
+    setBulkProcessing(true);
+    setBulkOutcome(null);
+    setBulkActionProgress(
+      `Processing ${slugs.length} plugin(s) (${actionLabel})...`,
+    );
+
+    try {
+      const results = await Promise.allSettled(
+        slugs.map((slug) => execute(slug)),
+      );
+      const succeeded: string[] = [];
+      const failed: BulkPluginFailure[] = [];
+
+      results.forEach((result, index) => {
+        const slug = slugs[index]!;
+        if (result.status === "fulfilled") {
+          succeeded.push(slug);
+        } else {
+          const explained = parseErrorExplanation(
+            result.reason,
+            `${actionLabel} failed`,
+          );
+          failed.push({ slug, reason: explained.message });
+        }
+      });
+
+      const outcome: BulkPluginOutcome = {
+        actionLabel,
+        total: slugs.length,
+        succeeded,
+        failed,
+      };
+      setBulkOutcome(outcome);
+
+      if (failed.length > 0) {
+        options?.onPartialFailure?.(failed.map((f) => f.slug));
+        const failureSummary = failed
+          .map((f) => `${f.slug}: ${f.reason}`)
+          .join("; ");
+        toast({
+          title: `Bulk ${actionLabel} completed with errors (${succeeded.length}/${slugs.length} succeeded)`,
+          description: failureSummary,
+          variant: "destructive",
+        });
+      } else {
+        options?.onCompleteSuccess?.();
+        toast({
+          title: `Bulk ${actionLabel} completed`,
+          description: `Successfully queued ${actionLabel} for ${succeeded.length} plugin(s).`,
+        });
+      }
+
+      return outcome;
+    } finally {
+      setBulkProcessing(false);
+      setBulkActionProgress("");
+      if (invalidateCustomPlugins) {
+        void qc.invalidateQueries({
+          queryKey: ["env-custom-plugins", envId],
+        });
+      }
+      void qc.invalidateQueries({ queryKey: ["plugin-scans", envId] });
+    }
+  };
+
+  return {
+    bulkProcessing,
+    bulkActionProgress,
+    bulkOutcome,
+    clearBulkOutcome: () => setBulkOutcome(null),
+    runBulkToggleStatus: (
+      slugs: string[],
+      active: boolean,
+      skipSafetyBackup: boolean,
+    ) =>
+      runBatch(
+        slugs,
+        active ? "activation" : "deactivation",
+        (slug) =>
+          pluginsApi.togglePluginStatus(envId!, slug, {
+            active,
+            skipSafetyBackup,
+          }),
+        true,
+      ),
+    runBulkUpdate: (slugs: string[], skipSafetyBackup: boolean) =>
+      runBatch(slugs, "update", (slug) =>
+        pluginsApi.updatePlugin(envId!, slug, { skipSafetyBackup }),
+      ),
+    runBulkDelete: (slugs: string[], skipSafetyBackup: boolean) =>
+      runBatch(slugs, "removal", (slug) =>
+        pluginsApi.removePlugin(envId!, slug, { skipSafetyBackup }),
+      ),
+  };
 }

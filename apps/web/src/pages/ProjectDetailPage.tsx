@@ -71,7 +71,9 @@ import { Checkbox } from "@/components/ui/checkbox";
 import {
   Select,
   SelectContent,
+  SelectGroup,
   SelectItem,
+  SelectLabel,
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
@@ -905,40 +907,47 @@ export function ProjectDetailPage() {
             >
               Project area
             </Label>
-            <select
-              id="project-area"
-              aria-label="Project area"
+            <Select
               value={currentTab}
-              onChange={(event) => {
+              onValueChange={(value) => {
                 setSearchParams((previous) => {
                   const next = new URLSearchParams(previous);
-                  next.set("tab", event.target.value);
+                  next.set("tab", value);
                   return next;
                 });
               }}
-              className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
             >
-              <optgroup label="Project setup">
-                <option value="environments">Environments</option>
-                <option value="deploy">Git &amp; Deploy</option>
-              </optgroup>
-              <optgroup label="Data operations">
-                <option value="backups">Backups &amp; Restore</option>
-                <option value="sync">Sync</option>
-              </optgroup>
-              <optgroup label="WordPress management">
-                <option value="plugins">Plugins</option>
-                <option value="themes">Themes</option>
-                <option value="wp-core">WordPress Core</option>
-                <option value="tools">Tools</option>
-                <option value="files-config">Files &amp; Config</option>
-              </optgroup>
-              <optgroup label="Health &amp; history">
-                <option value="security">Security</option>
-                <option value="drift">Drift</option>
-                <option value="activity">Activity history</option>
-              </optgroup>
-            </select>
+              <SelectTrigger
+                id="project-area"
+                aria-label="Project area"
+                className="w-full"
+              >
+                <SelectValue placeholder="Choose project area" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectGroup>
+                  <SelectLabel>Deploy &amp; Sync</SelectLabel>
+                  <SelectItem value="environments">Environments</SelectItem>
+                  <SelectItem value="deploy">Git &amp; Deploy</SelectItem>
+                  <SelectItem value="backups">Backups &amp; Restore</SelectItem>
+                  <SelectItem value="sync">Sync</SelectItem>
+                </SelectGroup>
+                <SelectGroup>
+                  <SelectLabel>WordPress Assets</SelectLabel>
+                  <SelectItem value="plugins">Plugins</SelectItem>
+                  <SelectItem value="themes">Themes</SelectItem>
+                  <SelectItem value="wp-core">WordPress Core</SelectItem>
+                  <SelectItem value="tools">Tools</SelectItem>
+                  <SelectItem value="files-config">Files &amp; Config</SelectItem>
+                </SelectGroup>
+                <SelectGroup>
+                  <SelectLabel>Operations &amp; Security</SelectLabel>
+                  <SelectItem value="security">Security</SelectItem>
+                  <SelectItem value="drift">Drift</SelectItem>
+                  <SelectItem value="activity">Activity history</SelectItem>
+                </SelectGroup>
+              </SelectContent>
+            </Select>
           </div>
           <TabsList
             aria-label="Project pages"

@@ -106,6 +106,12 @@ describe("ProjectDetailPage", () => {
       if (path.includes("/history")) {
         return { data: [], total: 0, page: 1, limit: 25, totalPages: 0 };
       }
+      if (path.includes("/plugin-scans/environment/")) {
+        return path.endsWith("/custom-plugins") ? [] : { items: [] };
+      }
+      if (path.includes("/settings/github/status")) {
+        return { configured: false };
+      }
       return [];
     });
   });
@@ -156,5 +162,21 @@ describe("ProjectDetailPage", () => {
     expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
 
     confirmSpy.mockRestore();
+  });
+
+  it("renders a Radix combobox switcher for mobile project navigation and switches tabs", async () => {
+    const user = userEvent.setup();
+    renderWithProviders(<ProjectDetailPage />);
+    expect(await screen.findByText("Alnosd Portal")).toBeVisible();
+
+    const mobileAreaSelect = screen.getByRole("combobox", {
+      name: /Project area/i,
+    });
+    expect(mobileAreaSelect.tagName).toBe("BUTTON");
+
+    await user.click(mobileAreaSelect);
+    await user.click(await screen.findByRole("option", { name: /^Plugins$/i }));
+
+    expect(mobileAreaSelect).toHaveTextContent(/Plugins/i);
   });
 });
