@@ -235,6 +235,27 @@ describe("NotificationProcessor", () => {
       expect(message).toContain("198.51.100.8");
     });
 
+    it("formats HTTP 200 fatal error marker details in monitor.down notifications", () => {
+      const chatText = build("monitor.down", {
+        url: "https://alnosd.staging.ly",
+        statusCode: 200,
+        responseMs: 120,
+        fatalMarker: "<b>Fatal error</b>:",
+      });
+      expect(chatText).toContain("https://alnosd.staging.ly");
+      expect(chatText).toContain("Status: 200");
+      expect(chatText).toContain('Fatal error marker: "<b>Fatal error</b>:"');
+
+      const inApp = (processor as any).buildInAppContent("monitor.down", {
+        url: "https://alnosd.staging.ly",
+        statusCode: 200,
+        fatalMarker: "<b>Fatal error</b>:",
+      }) as { title: string; message: string };
+      expect(inApp.title).toBe("Site is down");
+      expect(inApp.message).toContain("HTTP 200");
+      expect(inApp.message).toContain('Fatal error marker: "<b>Fatal error</b>:"');
+    });
+
     it("formats batched file changes", () => {
       const message = build("security.file_changes", {
         serverName: "prod-1",

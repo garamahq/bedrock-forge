@@ -359,11 +359,16 @@ export class NotificationProcessor extends WorkerHost {
           title: "Sync failed",
           message: `Sync operation failed: ${payload.error ?? "Unknown error"}`,
         };
-      case "monitor.down":
+      case "monitor.down": {
+        const fatalDetail =
+          typeof payload.fatalMarker === "string" && payload.fatalMarker
+            ? ` — Fatal error marker: "${payload.fatalMarker}"`
+            : "";
         return {
           title: "Site is down",
-          message: `${payload.url ?? "Unknown site"} returned HTTP ${payload.statusCode ?? "?"}`,
+          message: `${payload.url ?? "Unknown site"} returned HTTP ${payload.statusCode ?? "?"}${fatalDetail}`,
         };
+      }
       case "monitor.ssl_expiry":
         return {
           title: "SSL certificate expiring",
@@ -448,6 +453,9 @@ export class NotificationProcessor extends WorkerHost {
           `🔴 Site is DOWN: ${payload.url ?? "?"}`,
           `Status: ${payload.statusCode ?? "?"} | Response: ${payload.responseMs ?? "?"}ms`,
         );
+        if (typeof payload.fatalMarker === "string" && payload.fatalMarker) {
+          lines.push(`Fatal error marker: "${payload.fatalMarker}"`);
+        }
         break;
       case "monitor.up":
         lines.push(
