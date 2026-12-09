@@ -260,4 +260,73 @@ describe("DashboardPage & widgets", () => {
       );
     });
   });
+
+  it("links Priority Attention items to specific monitor and project-tab routes via attentionHref", async () => {
+    const envs = makeEnvironments(1);
+    apiMocks.get.mockImplementation(async (path: string) => {
+      if (path === "/environments") return envs;
+      if (path === "/dashboard/summary") {
+        return {
+          projects: { total: 1 },
+          servers: { total: 1 },
+          clients: { total: 1 },
+          monitors: { total: 1, up: 0, down: 1, avgUptime: 98.0 },
+          domains: { expiringSoon: 0 },
+          recentJobs: [],
+          runningJobs: [],
+          failedJobs24h: [],
+        };
+      }
+      if (path === "/dashboard/attention") {
+        return [
+          {
+            id: "monitor_down_88",
+            severity: "critical",
+            type: "monitor_down",
+            title: "Site is down",
+            description: "https://site-1.example.com — HTTP 500",
+            environmentId: 5,
+            projectId: 100,
+            action: "open-monitor",
+            actionPayload: { monitorId: 88, environmentId: 5 },
+          },
+          {
+            id: "plugin_scan_stale_5",
+            severity: "warning",
+            type: "plugin_scan_stale",
+            title: "Plugin scan stale",
+            description: "Last scan was 35 days ago",
+            environmentId: 5,
+            projectId: 100,
+            action: "trigger-scan",
+            actionPayload: { environmentId: 5 },
+          },
+        ];
+      }
+      if (path === "/dashboard/health-scores") return [];
+      if (path === "/dashboard/summary-24h") {
+        return {
+          backupsSucceeded: 0,
+          backupsFailed: 0,
+          monitorDownEvents: 1,
+          monitorDownMinutesTotal: 5,
+          syncOperations: 0,
+          pluginUpdates: 0,
+        };
+      }
+      throw new Error(`Unexpected GET ${path}`);
+    });
+
+    renderWithProviders(<DashboardPage />);
+
+    const monitorLink = await screen.findByRole("link", {
+      name: /Inspect Site is down/i,
+    });
+    expect(monitorLink).toHaveAttribute("href", "/monitors/88");
+
+    const pluginLink = screen.getByRole("link", {
+      name: /Inspect Plugin scan stale/i,
+    });
+    expect(pluginLink).toHaveAttribute("href", "/projects/100?tab=plugins&env=5");
+  });
 });

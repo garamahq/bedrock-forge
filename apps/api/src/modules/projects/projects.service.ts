@@ -90,8 +90,30 @@ export class ProjectsService {
     return this.repo.findAllPaginated(query);
   }
 
-  findOne(id: number) {
-    return this.repo.findById(BigInt(id));
+  async findOne(id: number) {
+    const project = await this.repo.findById(BigInt(id));
+    if (!project || !Array.isArray(project.environments)) {
+      return project;
+    }
+
+    return {
+      ...project,
+      environments: project.environments.map((env) => {
+        const { plugin_scans, ...envWithoutScans } = env as typeof env & {
+          plugin_scans?: Array<{ plugins: unknown }>;
+        };
+        const latestPlugins = plugin_scans?.[0]?.plugins;
+        const isBedrock =
+          isJsonRecord(latestPlugins) &&
+          typeof latestPlugins.is_bedrock === "boolean"
+            ? latestPlugins.is_bedrock
+            : null;
+        return {
+          ...envWithoutScans,
+          is_bedrock: isBedrock,
+        };
+      }),
+    };
   }
 
   async getHistory(

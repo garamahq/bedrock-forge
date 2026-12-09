@@ -38,6 +38,7 @@ export interface Environment {
   id: number;
   type: string;
   url?: string;
+  is_bedrock?: boolean | null;
   root_path?: string;
   backup_path?: string;
   git_remote_url?: string | null;
@@ -56,6 +57,14 @@ interface EnvironmentQuickBarProps {
   selectedEnvId: number | null;
   onSelectEnv: (envId: number) => void;
   githubRepo?: string | null;
+}
+
+export function getWpAdminUrl(
+  url: string,
+  isBedrock?: boolean | null,
+): string {
+  const base = url.replace(/\/+$/, "");
+  return isBedrock === false ? `${base}/wp-admin/` : `${base}/wp/wp-admin/`;
 }
 
 export function EnvironmentQuickBar({
@@ -91,7 +100,7 @@ export function EnvironmentQuickBar({
     },
     onSuccess: () => {
       toast({
-        title: "⚡ Cache Flushed",
+        title: "Cache Flushed",
         description: `Object and rewrite cache cleared on ${currentEnv?.type || "environment"}.`,
       });
     },
@@ -127,8 +136,14 @@ export function EnvironmentQuickBar({
   }
 
   const wpAdminUrl = currentEnv.url
-    ? `${currentEnv.url.replace(/\/+$/, "")}/wp/wp-admin/`
+    ? getWpAdminUrl(currentEnv.url, currentEnv.is_bedrock)
     : null;
+  const wpAdminTooltip =
+    currentEnv.is_bedrock === false
+      ? "Open WordPress Admin (/wp-admin/)"
+      : currentEnv.is_bedrock === true
+        ? "Open Bedrock WordPress Admin (/wp/wp-admin/)"
+        : "Open WordPress Admin (/wp/wp-admin/ default — run a plugin scan to detect Standard WordPress)";
 
   const handleCopyPath = () => {
     if (currentEnv.root_path) {
@@ -230,18 +245,27 @@ export function EnvironmentQuickBar({
 
             {/* WP Admin Direct Link */}
             {wpAdminUrl && (
-              <Button
-                variant="outline"
-                size="sm"
-                className="h-8 text-xs gap-1.5 px-2.5 sm:px-3 hover:bg-accent/60 border-border/60 hover:border-border transition-all shadow-xs"
-                asChild
-              >
-                <a href={wpAdminUrl} target="_blank" rel="noopener noreferrer">
-                  <Lock className="h-3.5 w-3.5 text-warning" />
-                  <span>Admin</span>
-                  <ExternalLink className="h-2.5 w-2.5 opacity-60 hidden xs:inline" />
-                </a>
-              </Button>
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="h-8 text-xs gap-1.5 px-2.5 sm:px-3 hover:bg-accent/60 border-border/60 hover:border-border transition-all shadow-xs"
+                    asChild
+                  >
+                    <a
+                      href={wpAdminUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      <Lock className="h-3.5 w-3.5 text-warning" />
+                      <span>Admin</span>
+                      <ExternalLink className="h-2.5 w-2.5 opacity-60 hidden xs:inline" />
+                    </a>
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent>{wpAdminTooltip}</TooltipContent>
+              </Tooltip>
             )}
 
             {/* 1-Click Flush Cache */}
@@ -315,6 +339,7 @@ export function EnvironmentQuickBar({
               onClick={handleCopyPath}
               className="text-muted-foreground hover:text-foreground transition-colors p-0.5"
               title="Copy root path"
+              aria-label="Copy root path"
             >
               {copiedPath ? (
                 <Check className="h-3.5 w-3.5 text-success" />

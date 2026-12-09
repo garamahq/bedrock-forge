@@ -121,6 +121,11 @@ const PROJECT_DETAIL_INCLUDE = {
       server: {
         select: { id: true, name: true, ip_address: true, status: true },
       },
+      plugin_scans: {
+        orderBy: { scanned_at: "desc" as const },
+        take: 1,
+        select: { plugins: true },
+      },
     },
     orderBy: { created_at: "asc" as const },
   },

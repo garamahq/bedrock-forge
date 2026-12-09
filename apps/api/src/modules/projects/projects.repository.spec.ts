@@ -61,4 +61,35 @@ describe("ProjectsRepository", () => {
       }),
     );
   });
+
+  it("includes latest plugin_scans plugins selection in findById for is_bedrock detection", async () => {
+    const projectFindUnique = jest.fn().mockResolvedValue({ id: BigInt(7) });
+    const prisma = {
+      project: {
+        findUnique: projectFindUnique,
+      },
+    };
+    const enc = { encrypt: jest.fn(), decrypt: jest.fn() };
+    const repo = new ProjectsRepository(
+      prisma as unknown as PrismaService,
+      enc as unknown as EncryptionService,
+    );
+
+    await repo.findById(BigInt(7));
+
+    expect(projectFindUnique).toHaveBeenCalledWith({
+      where: { id: BigInt(7) },
+      include: expect.objectContaining({
+        environments: expect.objectContaining({
+          include: expect.objectContaining({
+            plugin_scans: {
+              orderBy: { scanned_at: "desc" },
+              take: 1,
+              select: { plugins: true },
+            },
+          }),
+        }),
+      }),
+    });
+  });
 });

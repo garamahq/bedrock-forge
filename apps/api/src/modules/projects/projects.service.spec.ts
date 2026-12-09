@@ -147,6 +147,49 @@ describe("ProjectsService", () => {
       svc.findOne(5);
       expect(repo.findById).toHaveBeenCalledWith(BigInt(5));
     });
+
+    it("maps is_bedrock boolean from latest plugin scan without leaking plugin_scans array", async () => {
+      repo.findById.mockResolvedValue({
+        ...makeProject(BigInt(5)),
+        environments: [
+          {
+            ...makeEnvironment(BigInt(10)),
+            plugin_scans: [
+              { plugins: { is_bedrock: true, plugins: [{ slug: "acf" }] } },
+            ],
+          },
+          {
+            ...makeEnvironment(BigInt(11)),
+            url: "https://classic.test",
+            plugin_scans: [
+              { plugins: { is_bedrock: false, plugins: [{ slug: "akismet" }] } },
+            ],
+          },
+          {
+            ...makeEnvironment(BigInt(12)),
+            url: "https://unscanned.test",
+            plugin_scans: [],
+          },
+        ],
+      });
+
+      const project = await svc.findOne(5);
+
+      expect(project.environments[0]).toMatchObject({
+        id: BigInt(10),
+        is_bedrock: true,
+      });
+      expect(project.environments[0]).not.toHaveProperty("plugin_scans");
+      expect(project.environments[1]).toMatchObject({
+        id: BigInt(11),
+        is_bedrock: false,
+      });
+      expect(project.environments[1]).not.toHaveProperty("plugin_scans");
+      expect(project.environments[2]).toMatchObject({
+        id: BigInt(12),
+        is_bedrock: null,
+      });
+    });
   });
 
   describe("getHistory", () => {

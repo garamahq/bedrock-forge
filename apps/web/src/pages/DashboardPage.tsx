@@ -33,6 +33,7 @@ import { PageHeader, ErrorState } from "@/components/crud";
 import { useWebSocketEvent } from "@/lib/websocket";
 import { toast } from "@/hooks/use-toast";
 import { showEnhancedErrorToast } from "@/lib/error-explanation";
+import { attentionHref } from "@/lib/attention-href";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
 import {
@@ -507,16 +508,10 @@ export function DashboardPage() {
                         asChild
                         variant="ghost"
                         size="sm"
-                        className="h-7 w-7 p-0 shrink-0"
+                        className="h-8 w-8 p-0 shrink-0"
                         aria-label={`Inspect ${item.title}`}
                       >
-                        <Link
-                          to={
-                            item.projectId
-                              ? `/projects/${item.projectId}`
-                              : "/problems"
-                          }
-                        >
+                        <Link to={attentionHref(item, "/problems")}>
                           <ArrowUpRight className="h-3.5 w-3.5" />
                         </Link>
                       </Button>

@@ -46,6 +46,8 @@ const mockProject = {
   hosting_package: { id: 1, name: "Managed Pro", price_monthly: 50 },
   support_package: null,
   github_repo: "acme/alnosd",
+  notes: "Initial project notes",
+  links: [{ label: "Docs", url: "https://docs.example.test", isText: false }],
   created_at: "2026-01-01T00:00:00Z",
   environments: [
     {
@@ -120,5 +122,39 @@ describe("ProjectDetailPage", () => {
 
     await userEvent.click(screen.getByRole("tab", { name: /^Sync$/i }));
     expect(screen.queryByText("Active environment")).not.toBeInTheDocument();
+  });
+
+  it("confirms Quick Link deletion with AlertDialog instead of window.confirm and fixes Project Notes warning contrast", async () => {
+    const user = userEvent.setup();
+    const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(false);
+    apiMocks.put.mockResolvedValue({ ...mockProject, links: [] });
+
+    renderWithProviders(<ProjectDetailPage />);
+    expect(await screen.findByText("Alnosd Portal")).toBeVisible();
+
+    const deleteLinkBtn = screen.getByRole("button", { name: /Delete Docs/i });
+    await user.click(deleteLinkBtn);
+    expect(confirmSpy).not.toHaveBeenCalled();
+
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog).toHaveTextContent(/Delete Quick Link/i);
+    await user.click(screen.getByRole("button", { name: /^Delete$/i }));
+    expect(apiMocks.put).toHaveBeenCalledWith("/projects/4", { links: [] });
+
+    await user.click(screen.getByRole("button", { name: /Edit project notes/i }));
+    const warningCopy = screen.getByText(/Do not store passwords/i);
+    expect(warningCopy.className).toContain("text-warning");
+    expect(warningCopy.className).not.toContain("text-warning-foreground");
+
+    const textarea = screen.getByRole("textbox");
+    await user.type(textarea, " — unsaved edit");
+    await user.click(screen.getByRole("button", { name: /^Cancel$/i }));
+
+    const discardDialog = await screen.findByRole("dialog");
+    expect(discardDialog).toHaveTextContent(/Discard unsaved notes/i);
+    await user.click(screen.getByRole("button", { name: /Discard Changes/i }));
+    expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
+
+    confirmSpy.mockRestore();
   });
 });

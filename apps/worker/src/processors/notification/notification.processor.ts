@@ -319,7 +319,34 @@ export class NotificationProcessor extends WorkerHost {
 
       if (users.length === 0) return true;
 
-      const { title, message } = this.buildInAppContent(eventType, payload);
+      let resolvedPayload = payload;
+      const envId = readPositiveId(payload.environmentId);
+      const needsProjectLookup =
+        !readPositiveId(payload.projectId) &&
+        envId !== null &&
+        ENV_SCOPED_PROJECT_EVENTS.has(eventType);
+
+      if (
+        needsProjectLookup &&
+        typeof this.prisma.environment?.findUnique === "function"
+      ) {
+        const env = await this.prisma.environment.findUnique({
+          where: { id: BigInt(envId) },
+          select: { project_id: true },
+        });
+        if (env) {
+          resolvedPayload = {
+            ...payload,
+            projectId: Number(env.project_id),
+          };
+        }
+      }
+
+      const { title, message } = this.buildInAppContent(
+        eventType,
+        resolvedPayload,
+      );
+      const actionUrl = buildInAppActionUrl(eventType, resolvedPayload);
 
       await this.prisma.userNotification.createMany({
         data: users.map((u) => ({
@@ -327,7 +354,7 @@ export class NotificationProcessor extends WorkerHost {
           type: eventType,
           title,
           message,
-          action_url: null,
+          action_url: actionUrl,
         })),
       });
       return true;
@@ -621,5 +648,75 @@ export class NotificationProcessor extends WorkerHost {
     if (bytes < 1024 * 1024 * 1024)
       return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
     return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+  }
+}
+
+const ENV_SCOPED_PROJECT_EVENTS = new Set([
+  "backup.failed",
+  "plugin-update.failed",
+  "sync.failed",
+  "security.critical_found",
+  "security.high_found",
+]);
+
+function readPositiveId(value: unknown): string | null {
+  if (typeof value === "number" && Number.isFinite(value) && value > 0) {
+    return String(Math.trunc(value));
+  }
+  if (typeof value === "string" && /^\d+$/.test(value) && Number(value) > 0) {
+    return value;
+  }
+  return null;
+}
+
+export function buildInAppActionUrl(
+  eventType: string,
+  payload: Record<string, unknown>,
+): string | null {
+  const projectId = readPositiveId(payload.projectId);
+  const environmentId = readPositiveId(payload.environmentId);
+  const monitorId = readPositiveId(payload.monitorId);
+  const invoiceId = readPositiveId(payload.invoiceId);
+  const serverId = readPositiveId(payload.serverId);
+
+  switch (eventType) {
+    case "backup.failed":
+      if (projectId && environmentId) {
+        return `/projects/${projectId}?tab=backups&env=${environmentId}`;
+      }
+      if (projectId) return `/projects/${projectId}?tab=backups`;
+      return "/backups";
+    case "plugin-update.failed":
+      if (projectId && environmentId) {
+        return `/projects/${projectId}?tab=plugins&env=${environmentId}`;
+      }
+      if (projectId) return `/projects/${projectId}?tab=plugins`;
+      return "/activity";
+    case "sync.failed":
+      if (projectId && environmentId) {
+        return `/projects/${projectId}?tab=sync&env=${environmentId}`;
+      }
+      if (projectId) return `/projects/${projectId}?tab=sync`;
+      return "/activity";
+    case "monitor.down":
+    case "monitor.ssl_expiry":
+    case "monitor.dns_failed":
+      return monitorId ? `/monitors/${monitorId}` : "/monitors";
+    case "invoice.overdue":
+      return invoiceId ? `/invoices/${invoiceId}` : "/invoices";
+    case "security.critical_found":
+    case "security.high_found":
+      if (projectId && environmentId) {
+        return `/projects/${projectId}?tab=security&env=${environmentId}`;
+      }
+      if (projectId) return `/projects/${projectId}?tab=security`;
+      if (serverId) return `/servers/${serverId}`;
+      return "/security?tab=findings";
+    case "security.ssh_login":
+    case "security.ssh_failed_login_spike":
+    case "security.file_changes":
+      return serverId ? `/servers/${serverId}` : "/security?tab=watcher";
+    default:
+      return null;
   }
 }

@@ -64,6 +64,10 @@ describe("DashboardRepository", () => {
 
     const monitorItems = items.filter((i) => i.type === "monitor_down");
     expect(monitorItems).toHaveLength(2);
+    expect(monitorItems[0].actionPayload).toEqual({
+      monitorId: 10,
+      environmentId: 5,
+    });
     expect(monitorItems[0].description).toBe(
       'https://misaha.staging.ly — Fatal error marker found: "<b>Fatal error</b>:"',
     );

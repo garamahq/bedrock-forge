@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useMemo } from "react";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Checkbox } from "@/components/ui/checkbox";
 import { EmptyState, ErrorState } from "./StateViews";
@@ -11,7 +11,15 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { SlidersHorizontal } from "lucide-react";
+import {
+  ArrowDown,
+  ArrowUp,
+  ArrowUpDown,
+  SlidersHorizontal,
+} from "lucide-react";
+
+export type SortDirection = "asc" | "desc";
+export type SortablePrimitive = string | number | boolean | Date | null | undefined;
 
 export interface Column<T> {
   id?: string;
@@ -19,6 +27,8 @@ export interface Column<T> {
   render: (row: T) => React.ReactNode;
   className?: string;
   headerClassName?: string;
+  sortable?: boolean;
+  sortValue?: (row: T) => SortablePrimitive;
 }
 
 interface DataTableProps<T> {
@@ -48,6 +58,31 @@ interface DataTableProps<T> {
   onSelectionChange?: (ids: (string | number)[]) => void;
   /** Optional unique ID for this table to persist column visibility in localStorage */
   tableId?: string;
+  /** Controlled sorting key & direction */
+  sortBy?: string | null;
+  sortDirection?: SortDirection;
+  onSortChange?: (sortKey: string, direction: SortDirection) => void;
+}
+
+function compareSortValues(a: SortablePrimitive, b: SortablePrimitive): number {
+  if (a == null && b == null) return 0;
+  if (a == null) return 1;
+  if (b == null) return -1;
+  if (a instanceof Date || b instanceof Date) {
+    const aMs = a instanceof Date ? a.getTime() : new Date(String(a)).getTime();
+    const bMs = b instanceof Date ? b.getTime() : new Date(String(b)).getTime();
+    return aMs - bMs;
+  }
+  if (typeof a === "number" && typeof b === "number") {
+    return a - b;
+  }
+  if (typeof a === "boolean" && typeof b === "boolean") {
+    return Number(a) - Number(b);
+  }
+  return String(a).localeCompare(String(b), undefined, {
+    numeric: true,
+    sensitivity: "base",
+  });
 }
 
 export function DataTable<T>({
@@ -69,7 +104,35 @@ export function DataTable<T>({
   selectedIds,
   onSelectionChange,
   tableId,
+  sortBy,
+  sortDirection,
+  onSortChange,
 }: DataTableProps<T>) {
+  const [internalSort, setInternalSort] = useState<{
+    key: string;
+    direction: SortDirection;
+  } | null>(null);
+
+  const isControlledSort = typeof onSortChange === "function";
+  const activeSortKey = isControlledSort
+    ? (sortBy ?? null)
+    : (internalSort?.key ?? null);
+  const activeSortDirection: SortDirection = isControlledSort
+    ? (sortDirection ?? "asc")
+    : (internalSort?.direction ?? "asc");
+
+  const handleSort = (colKey: string) => {
+    const nextDirection: SortDirection =
+      activeSortKey === colKey && activeSortDirection === "asc"
+        ? "desc"
+        : "asc";
+    if (isControlledSort) {
+      onSortChange(colKey, nextDirection);
+    } else {
+      setInternalSort({ key: colKey, direction: nextDirection });
+    }
+  };
+
   // ── Column Visibility State ──────────────────────────────────────────────
   const [hiddenColumnIds, setHiddenColumnIds] = useState<Set<string>>(() => {
     if (!tableId) return new Set();
@@ -117,6 +180,19 @@ export function DataTable<T>({
     visibleColumns.length +
     (renderActions ? 1 : 0) +
     (onSelectionChange ? 1 : 0);
+
+  const displayData = useMemo(() => {
+    if (isControlledSort || !activeSortKey) return data;
+    const sortCol = columns.find(
+      (c) => (c.id ?? c.header) === activeSortKey && c.sortValue,
+    );
+    if (!sortCol?.sortValue) return data;
+    const getSortVal = sortCol.sortValue;
+    const factor = activeSortDirection === "asc" ? 1 : -1;
+    return [...data].sort(
+      (a, b) => compareSortValues(getSortVal(a), getSortVal(b)) * factor,
+    );
+  }, [data, columns, isControlledSort, activeSortKey, activeSortDirection]);
 
   if (isError && !isLoading) {
     return (
@@ -198,14 +274,59 @@ export function DataTable<T>({
                   />
                 </th>
               )}
-              {visibleColumns.map((col, i) => (
-                <th
-                  key={i}
-                  className={`px-4 py-2.5 text-left text-xs font-semibold text-muted-foreground ${col.headerClassName ?? ""}`}
-                >
-                  {col.header}
-                </th>
-              ))}
+              {visibleColumns.map((col, i) => {
+                const colKey = col.id ?? col.header;
+                const isSortable = Boolean(
+                  (col.sortable || col.sortValue) && colKey,
+                );
+                const isSorted = isSortable && activeSortKey === colKey;
+                const ariaSort = isSortable
+                  ? isSorted
+                    ? activeSortDirection === "asc"
+                      ? "ascending"
+                      : "descending"
+                    : "none"
+                  : undefined;
+
+                return (
+                  <th
+                    key={colKey || i}
+                    scope="col"
+                    aria-sort={ariaSort}
+                    className={`px-4 py-2.5 text-left text-xs font-semibold text-muted-foreground ${col.headerClassName ?? ""}`}
+                  >
+                    {isSortable ? (
+                      <button
+                        type="button"
+                        onClick={() => handleSort(colKey)}
+                        className="inline-flex items-center gap-1 font-semibold text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded px-1 -mx-1 transition-colors"
+                      >
+                        <span>{col.header}</span>
+                        {isSorted ? (
+                          activeSortDirection === "asc" ? (
+                            <ArrowUp
+                              className="h-3.5 w-3.5 text-foreground"
+                              aria-hidden="true"
+                            />
+                          ) : (
+                            <ArrowDown
+                              className="h-3.5 w-3.5 text-foreground"
+                              aria-hidden="true"
+                            />
+                          )
+                        ) : (
+                          <ArrowUpDown
+                            className="h-3.5 w-3.5 opacity-50"
+                            aria-hidden="true"
+                          />
+                        )}
+                      </button>
+                    ) : (
+                      col.header
+                    )}
+                  </th>
+                );
+              })}
               {renderActions && (
                 <th
                   scope="col"
@@ -227,7 +348,7 @@ export function DataTable<T>({
                     ))}
                   </tr>
                 ))
-              : data.map((row) => {
+              : displayData.map((row) => {
                   const key = rowKey(row);
                   const isSelected = selectedIds?.includes(key);
                   return (

@@ -483,7 +483,10 @@ export class DashboardRepository {
         projectId: Number(monitor.environment.project.id),
         projectName: monitor.environment.project.name,
         action: "open-monitor",
-        actionPayload: { environmentId: Number(monitor.environment.id) },
+        actionPayload: {
+          monitorId: Number(monitor.id),
+          environmentId: Number(monitor.environment.id),
+        },
       });
     }
 

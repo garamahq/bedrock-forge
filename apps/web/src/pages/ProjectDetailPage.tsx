@@ -31,6 +31,7 @@ import {
 } from "lucide-react";
 import { api } from "@/lib/api-client";
 import { useBillingSettings } from "@/hooks/useBillingSettings";
+import { AlertDialog } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { StatusBadge } from "@/components/ui/status-badge";
@@ -90,6 +91,7 @@ interface Environment {
   id: number;
   type: string;
   url?: string;
+  is_bedrock?: boolean | null;
   root_path?: string;
   backup_path?: string;
   google_drive_folder_id: string | null;
@@ -289,9 +291,11 @@ export function ProjectDetailPage() {
 
   const [isEditingNotes, setIsEditingNotes] = useState(false);
   const [notesText, setNotesText] = useState("");
+  const [discardNotesOpen, setDiscardNotesOpen] = useState(false);
 
   const [linkDialogOpen, setLinkDialogOpen] = useState(false);
   const [editingLinkIndex, setEditingLinkIndex] = useState<number | null>(null);
+  const [deleteLinkIndex, setDeleteLinkIndex] = useState<number | null>(null);
   const [linkLabel, setLinkLabel] = useState("");
   const [linkUrl, setLinkUrl] = useState("");
   const [linkType, setLinkType] = useState<"link" | "text">("link");
@@ -709,7 +713,7 @@ export function ProjectDetailPage() {
                     onChange={(e) => setNotesText(e.target.value)}
                     className="flex-1 min-h-[100px] resize-none text-sm bg-muted/30 focus-visible:ring-primary/30"
                   />
-                  <p className="text-xs text-warning-foreground bg-warning/10 border border-warning/20 rounded-md px-3 py-2">
+                  <p className="text-xs text-warning bg-warning/10 border border-warning/20 rounded-md px-3 py-2">
                     Do not store passwords, API keys, tokens, SSH keys, or other
                     secrets here. Use the relevant server, integration, or
                     environment credential settings.
@@ -720,6 +724,10 @@ export function ProjectDetailPage() {
                       size="sm"
                       className="h-8 text-xs"
                       onClick={() => {
+                        if (notesText !== (project.notes ?? "")) {
+                          setDiscardNotesOpen(true);
+                          return;
+                        }
                         setIsEditingNotes(false);
                         setNotesText(project.notes ?? "");
                       }}
@@ -825,11 +833,12 @@ export function ProjectDetailPage() {
                           <ExternalLink className="h-3 w-3 text-muted-foreground shrink-0 opacity-60" />
                         </a>
                       )}
-                      <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+                      <div className="flex items-center gap-1 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100 focus-within:opacity-100 transition-opacity">
                         <Button
                           variant="ghost"
                           size="icon"
-                          className="h-7 w-7 hover:bg-muted rounded-md"
+                          className="h-8 w-8 hover:bg-muted rounded-md"
+                          aria-label={`Edit ${link.label}`}
                           onClick={() => {
                             setEditingLinkIndex(idx);
                             setLinkLabel(link.label);
@@ -844,19 +853,9 @@ export function ProjectDetailPage() {
                         <Button
                           variant="ghost"
                           size="icon"
-                          className="h-7 w-7 hover:bg-destructive/10 rounded-md"
-                          onClick={() => {
-                            if (
-                              confirm(
-                                `Are you sure you want to delete "${link.label}"?`,
-                              )
-                            ) {
-                              const updated = (project.links ?? []).filter(
-                                (_, i) => i !== idx,
-                              );
-                              updateProjectMutation.mutate({ links: updated });
-                            }
-                          }}
+                          className="h-8 w-8 hover:bg-destructive/10 rounded-md"
+                          aria-label={`Delete ${link.label}`}
+                          onClick={() => setDeleteLinkIndex(idx)}
                         >
                           <Trash2 className="h-3.5 w-3.5 text-destructive" />
                         </Button>
@@ -1291,6 +1290,44 @@ export function ProjectDetailPage() {
         environments={environments}
         onConfirm={(selections) => restoreMutation.mutate(selections)}
         isPending={restoreMutation.isPending}
+      />
+
+      <AlertDialog
+        open={discardNotesOpen}
+        onOpenChange={setDiscardNotesOpen}
+        title="Discard unsaved notes?"
+        description="You have unsaved edits to Project Notes. Leaving now will discard your changes."
+        confirmLabel="Discard Changes"
+        confirmVariant="destructive"
+        onConfirm={() => {
+          setDiscardNotesOpen(false);
+          setIsEditingNotes(false);
+          setNotesText(project.notes ?? "");
+        }}
+      />
+
+      <AlertDialog
+        open={deleteLinkIndex !== null}
+        onOpenChange={(open) => !open && setDeleteLinkIndex(null)}
+        title="Delete Quick Link"
+        description={
+          deleteLinkIndex !== null && project.links?.[deleteLinkIndex]
+            ? `Remove "${project.links[deleteLinkIndex].label}" from Quick Links & Credentials?`
+            : "Remove this quick link?"
+        }
+        confirmLabel="Delete"
+        confirmVariant="destructive"
+        isPending={updateProjectMutation.isPending}
+        onConfirm={() => {
+          if (deleteLinkIndex === null) return;
+          const updated = (project.links ?? []).filter(
+            (_, i) => i !== deleteLinkIndex,
+          );
+          updateProjectMutation.mutate(
+            { links: updated },
+            { onSuccess: () => setDeleteLinkIndex(null) },
+          );
+        }}
       />
     </div>
   );

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { useLocation, Link } from "react-router-dom";
+import { useLocation, useNavigate, Link } from "react-router-dom";
 import {
   PanelLeftClose,
   PanelLeft,
@@ -36,6 +36,7 @@ import {
 } from "@/components/ui/sheet";
 import { SidebarInner } from "./Sidebar";
 import { ActionCenter } from "@/components/ActionCenter";
+import { useDocumentTitle } from "@/hooks/useDocumentTitle";
 import {
   NAVIGATION_PAGES,
   ROLE_HIERARCHY,
@@ -44,9 +45,12 @@ import {
   type Role,
 } from "@bedrock-forge/shared";
 
-const ROUTE_LABELS = Object.fromEntries(
-  NAVIGATION_PAGES.map((page) => [page.path.slice(1), page.label]),
-);
+const ROUTE_LABELS: Record<string, string> = {
+  ...Object.fromEntries(
+    NAVIGATION_PAGES.map((page) => [page.path.slice(1), page.label]),
+  ),
+  inbox: "Notification Inbox",
+};
 
 type WsStatus = "connected" | "reconnecting" | "disconnected";
 
@@ -86,12 +90,30 @@ function WsStatusDot() {
         ? "WebSocket reconnecting…"
         : "WebSocket disconnected";
 
+  const statusText =
+    status === "reconnecting"
+      ? "Reconnecting"
+      : status === "disconnected"
+        ? "Offline"
+        : null;
+
   return (
     <span
       title={label}
       aria-label={label}
-      className={`h-2 w-2 rounded-full shrink-0 ${dotClass}`}
-    />
+      className="inline-flex items-center gap-1.5 shrink-0"
+    >
+      <span className={`h-2 w-2 rounded-full shrink-0 ${dotClass}`} />
+      {statusText && (
+        <span
+          className={`text-xs font-medium ${
+            status === "reconnecting" ? "text-warning" : "text-destructive"
+          }`}
+        >
+          {statusText}
+        </span>
+      )}
+    </span>
   );
 }
 
@@ -124,6 +146,14 @@ function Breadcrumb() {
   });
 
   const showHomeRoot = segments.length > 0 && segments[0] !== "dashboard";
+  const leafTitle =
+    segments.length === 0
+      ? "Dashboard"
+      : segments.length >= 2 && resourceId === segments[1]
+        ? (resource?.name ?? formatSegmentLabel(segments[0]))
+        : formatSegmentLabel(segments[segments.length - 1]);
+
+  useDocumentTitle(leafTitle);
 
   return (
     <nav aria-label="Breadcrumb" className="min-w-0">
@@ -196,6 +226,7 @@ interface InboxItem {
 }
 
 function NotificationBell() {
+  const navigate = useNavigate();
   const queryClient = useQueryClient();
   const userId = useAuthStore((s) => s.user?.id ?? null);
   const isAdmin = useAuthStore((s) => s.user?.roles?.includes("admin") ?? false);
@@ -224,8 +255,35 @@ function NotificationBell() {
       void queryClient.invalidateQueries({
         queryKey: ["notifications-inbox-preview", userId],
       });
+      void queryClient.invalidateQueries({
+        queryKey: ["notifications-inbox"],
+      });
     },
   });
+
+  const markOneMutation = useMutation({
+    mutationFn: (id: number) =>
+      api.post(`/notifications/inbox/${id}/read`, {}),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({
+        queryKey: ["notifications-unread", userId],
+      });
+      void queryClient.invalidateQueries({
+        queryKey: ["notifications-inbox-preview", userId],
+      });
+      void queryClient.invalidateQueries({
+        queryKey: ["notifications-inbox"],
+      });
+    },
+  });
+
+  const handleOpenNotification = (item: InboxItem) => {
+    if (!item.is_read) {
+      markOneMutation.mutate(item.id);
+    }
+    setOpen(false);
+    navigate(item.action_url || "/inbox");
+  };
 
   const unread = userId !== null ? (unreadData?.count ?? 0) : 0;
   const items = userId !== null ? (inboxData?.data ?? []) : [];
@@ -285,7 +343,8 @@ function NotificationBell() {
           items.map((item) => (
             <DropdownMenuItem
               key={item.id}
-              className={`flex flex-col items-start gap-0.5 py-2.5 cursor-default ${!item.is_read ? "bg-muted/40" : ""}`}
+              onSelect={() => handleOpenNotification(item)}
+              className={`flex flex-col items-start gap-0.5 py-2.5 cursor-pointer ${!item.is_read ? "bg-muted/40" : ""}`}
             >
               <div className="flex items-center gap-1.5 w-full">
                 {!item.is_read && (
@@ -306,16 +365,20 @@ function NotificationBell() {
             </DropdownMenuItem>
           ))
         )}
+        <DropdownMenuSeparator />
+        <DropdownMenuItem
+          asChild
+          className="justify-center text-xs font-medium text-primary py-2.5 cursor-pointer"
+        >
+          <Link to="/inbox">Open Notification Inbox</Link>
+        </DropdownMenuItem>
         {isAdmin && (
-          <>
-            <DropdownMenuSeparator />
-            <DropdownMenuItem
-              asChild
-              className="justify-center text-xs font-medium text-primary py-2.5 cursor-pointer"
-            >
-              <Link to="/notifications">View All Notifications</Link>
-            </DropdownMenuItem>
-          </>
+          <DropdownMenuItem
+            asChild
+            className="justify-center text-xs text-muted-foreground py-2 cursor-pointer"
+          >
+            <Link to="/notifications">Notification Channels</Link>
+          </DropdownMenuItem>
         )}
       </DropdownMenuContent>
     </DropdownMenu>

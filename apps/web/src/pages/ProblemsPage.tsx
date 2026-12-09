@@ -23,6 +23,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { useAuthStore } from "@/store/auth.store";
+import { attentionHref } from "@/lib/attention-href";
 
 interface AttentionItem {
   id: string;
@@ -78,26 +79,6 @@ function queueSeverity(severity: string): AttentionItem["severity"] {
   if (severity === "critical") return "critical";
   if (severity === "high" || severity === "medium") return "warning";
   return "info";
-}
-
-function attentionHref(item: AttentionItem): string {
-  if (
-    item.actionPayload.domainName &&
-    typeof item.actionPayload.domainName === "string"
-  ) {
-    return `/domains?search=${encodeURIComponent(item.actionPayload.domainName)}`;
-  }
-  if (item.projectId && item.environmentId) {
-    const tab =
-      item.type === "plugin_scan_stale"
-        ? "plugins"
-        : item.type === "no_security_schedule"
-          ? "security"
-          : "backups";
-    return `/projects/${item.projectId}?tab=${tab}&env=${item.environmentId}`;
-  }
-  if (item.projectId) return `/projects/${item.projectId}`;
-  return "/dashboard";
 }
 
 const SEVERITY_CONFIG = {
@@ -175,7 +156,7 @@ export function ProblemsPage() {
     (item) => ({
       ...item,
       source: "Operations",
-      href: attentionHref(item),
+      href: attentionHref(item, "/dashboard"),
     }),
   );
   const findingItems: WorkQueueItem[] = (findingsQuery.data?.data ?? [])

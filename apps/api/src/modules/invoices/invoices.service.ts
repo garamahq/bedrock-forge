@@ -693,6 +693,7 @@ export class InvoicesService {
         if (!marked) continue;
         markedCount += 1;
         this.notifications.dispatch("invoice.overdue", {
+          invoiceId: Number(inv.id),
           invoiceNumber: inv.invoice_number,
           clientName: inv.client.name,
           totalAmount: Number(inv.total_amount),

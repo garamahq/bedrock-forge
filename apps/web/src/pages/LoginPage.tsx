@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
+import { useDocumentTitle } from "@/hooks/useDocumentTitle";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
@@ -24,6 +25,7 @@ const schema = z.object({
 type FormData = z.infer<typeof schema>;
 
 export function LoginPage() {
+  useDocumentTitle("Sign In");
   const navigate = useNavigate();
   const { setAccessToken, setUser } = useAuthStore();
   const [error, setError] = useState("");
@@ -37,7 +39,10 @@ export function LoginPage() {
     handleSubmit,
     getValues,
     formState: { errors, isSubmitting },
-  } = useForm<FormData>({ resolver: zodResolver(schema) });
+  } = useForm<FormData>({
+    mode: "onTouched",
+    resolver: zodResolver(schema),
+  });
 
   const onSubmit = async (data: FormData) => {
     setError("");
@@ -86,7 +91,7 @@ export function LoginPage() {
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-background bf-surface-grid px-4 py-10">
+    <div className="min-h-dvh flex items-center justify-center bg-background bf-surface-grid px-4 py-10">
       <div className="w-full max-w-sm">
         {/* Logo */}
         <div className="text-center mb-6">
@@ -134,7 +139,10 @@ export function LoginPage() {
                 </div>
 
                 {error && (
-                  <div className="rounded-md bg-destructive/10 border border-destructive/20 px-3 py-2">
+                  <div
+                    role="alert"
+                    className="rounded-md bg-destructive/10 border border-destructive/20 px-3 py-2"
+                  >
                     <p className="text-destructive text-sm">{error}</p>
                   </div>
                 )}
@@ -170,7 +178,7 @@ export function LoginPage() {
               </form>
             ) : (
               <>
-                <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
+                <form onSubmit={handleSubmit(onSubmit)} noValidate className="space-y-4">
                   <div className="space-y-1.5">
                     <Label htmlFor="email">Email</Label>
                     <Input
@@ -179,10 +187,15 @@ export function LoginPage() {
                       type="email"
                       placeholder="admin@bedrockforge.local"
                       autoComplete="email"
+                      aria-invalid={errors.email ? "true" : undefined}
+                      aria-describedby={errors.email ? "login-email-error" : undefined}
                       autoFocus
                     />
                     {errors.email && (
-                      <p className="text-destructive text-xs">
+                      <p
+                        id="login-email-error"
+                        className="text-destructive text-xs"
+                      >
                         {errors.email.message}
                       </p>
                     )}
@@ -197,6 +210,10 @@ export function LoginPage() {
                         type={showPassword ? "text" : "password"}
                         placeholder="••••••••"
                         autoComplete="current-password"
+                        aria-invalid={errors.password ? "true" : undefined}
+                        aria-describedby={
+                          errors.password ? "login-password-error" : undefined
+                        }
                         className="pr-10"
                       />
                       <button
@@ -215,14 +232,20 @@ export function LoginPage() {
                       </button>
                     </div>
                     {errors.password && (
-                      <p className="text-destructive text-xs">
+                      <p
+                        id="login-password-error"
+                        className="text-destructive text-xs"
+                      >
                         {errors.password.message}
                       </p>
                     )}
                   </div>
 
                   {error && (
-                    <div className="rounded-md bg-destructive/10 border border-destructive/20 px-3 py-2">
+                    <div
+                      role="alert"
+                      className="rounded-md bg-destructive/10 border border-destructive/20 px-3 py-2"
+                    >
                       <p className="text-destructive text-sm">{error}</p>
                     </div>
                   )}

@@ -9,6 +9,11 @@ import { Header } from "./Header";
 
 const apiGetMock = vi.hoisted(() => vi.fn());
 const apiPostMock = vi.hoisted(() => vi.fn());
+const socketMock = vi.hoisted(() => ({
+  connected: true,
+  on: vi.fn(),
+  off: vi.fn(),
+}));
 
 vi.mock("@/lib/api-client", () => ({
   api: {
@@ -18,11 +23,7 @@ vi.mock("@/lib/api-client", () => ({
 }));
 
 vi.mock("@/lib/websocket", () => ({
-  getSocket: () => ({
-    connected: true,
-    on: vi.fn(),
-    off: vi.fn(),
-  }),
+  getSocket: () => socketMock,
 }));
 
 vi.mock("./Sidebar", () => ({
@@ -48,6 +49,7 @@ function renderHeader(route = "/dashboard") {
 
 describe("Header shell breadcrumbs and account menu", () => {
   beforeEach(() => {
+    socketMock.connected = true;
     apiGetMock.mockReset();
     apiPostMock.mockReset();
     apiGetMock.mockResolvedValue({ count: 0, data: [] });
@@ -101,6 +103,31 @@ describe("Header shell breadcrumbs and account menu", () => {
     await waitFor(() => {
       expect(apiPostMock).toHaveBeenCalledWith("/auth/logout", {});
       expect(useAuthStore.getState().user).toBeNull();
+    });
+  });
+
+  it("displays an explicit readable Offline status label alongside the indicator dot when WebSocket is disconnected", () => {
+    socketMock.connected = false;
+    renderHeader("/dashboard");
+
+    const status = screen.getByLabelText("WebSocket disconnected");
+    expect(status).toHaveTextContent(/Offline/i);
+  });
+
+  it("updates document.title dynamically for static routes and resolved resource names", async () => {
+    renderHeader("/maintenance-windows");
+    expect(document.title).toBe("Maintenance — Bedrock Forge");
+
+    apiGetMock.mockImplementation((path: string) => {
+      if (path === "/projects/4") {
+        return Promise.resolve({ name: "Alnosd Portal" });
+      }
+      return Promise.resolve({ count: 0, data: [] });
+    });
+
+    renderHeader("/projects/4");
+    await waitFor(() => {
+      expect(document.title).toBe("Alnosd Portal — Bedrock Forge");
     });
   });
 });

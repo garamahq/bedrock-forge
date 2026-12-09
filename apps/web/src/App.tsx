@@ -75,6 +75,11 @@ const NotificationsPage = lazy(() =>
     default: m.NotificationsPage,
   })),
 );
+const InboxPage = lazy(() =>
+  import("@/pages/InboxPage").then((m) => ({
+    default: m.InboxPage,
+  })),
+);
 const ReportsPage = lazy(() =>
   import("@/pages/ReportsPage").then((m) => ({ default: m.ReportsPage })),
 );
@@ -135,7 +140,7 @@ class ErrorBoundary extends Component<
     if (this.state.hasError) {
       return (
         <div
-          className="flex h-screen items-center justify-center text-center p-8"
+          className="flex h-dvh items-center justify-center text-center p-8"
           role="alert"
           aria-live="assertive"
         >
@@ -194,7 +199,7 @@ function useExpiredSessionRefresh(token: string | null): boolean {
 function SessionLoading() {
   return (
     <div
-      className="flex h-screen items-center justify-center"
+      className="flex h-dvh items-center justify-center"
       role="status"
       aria-label="Refreshing session"
     >
@@ -355,7 +360,7 @@ export default function App() {
 
   if (!authReady) {
     return (
-      <div className="flex h-screen items-center justify-center">
+      <div className="flex h-dvh items-center justify-center">
         <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary" />
       </div>
     );
@@ -368,7 +373,7 @@ export default function App() {
         <SessionGuard />
         <Suspense
           fallback={
-            <div className="flex h-screen items-center justify-center">
+            <div className="flex h-dvh items-center justify-center">
               <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary" />
             </div>
           }
@@ -491,6 +496,7 @@ export default function App() {
               />
               <Route path="settings" element={<SettingsPage />} />
               <Route path="settings/:tab" element={<SettingsPage />} />
+              <Route path="inbox" element={<InboxPage />} />
               <Route
                 path="users"
                 element={

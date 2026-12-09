@@ -390,4 +390,85 @@ describe("NotificationProcessor", () => {
       );
     });
   });
+
+  describe("in-app notification action_url generation", () => {
+    it("populates deep-link action_url for alert events", async () => {
+      prisma.user.findMany.mockResolvedValue([{ id: BigInt(1) }]);
+      prisma.notificationChannel.findMany.mockResolvedValue([]);
+
+      const cases: Array<{
+        eventType: string;
+        payload: Record<string, unknown>;
+        expectedUrl: string;
+      }> = [
+        {
+          eventType: "backup.failed",
+          payload: { projectId: 4, environmentId: 10, error: "disk full" },
+          expectedUrl: "/projects/4?tab=backups&env=10",
+        },
+        {
+          eventType: "backup.failed",
+          payload: { error: "disk full" },
+          expectedUrl: "/backups",
+        },
+        {
+          eventType: "plugin-update.failed",
+          payload: { projectId: 4, environmentId: 10, error: "wp-cli failed" },
+          expectedUrl: "/projects/4?tab=plugins&env=10",
+        },
+        {
+          eventType: "sync.failed",
+          payload: { projectId: 4, environmentId: 10, error: "rsync error" },
+          expectedUrl: "/projects/4?tab=sync&env=10",
+        },
+        {
+          eventType: "monitor.down",
+          payload: {
+            monitorId: 22,
+            url: "https://site.test",
+            statusCode: 500,
+          },
+          expectedUrl: "/monitors/22",
+        },
+        {
+          eventType: "security.critical_found",
+          payload: { projectId: 4, environmentId: 10, score: 45 },
+          expectedUrl: "/projects/4?tab=security&env=10",
+        },
+        {
+          eventType: "invoice.overdue",
+          payload: {
+            invoiceId: 91,
+            invoiceNumber: "INV-2026-091",
+            totalAmount: 250,
+          },
+          expectedUrl: "/invoices/91",
+        },
+        {
+          eventType: "security.ssh_login",
+          payload: { serverId: 7, serverName: "prod-1", user: "deploy" },
+          expectedUrl: "/servers/7",
+        },
+      ];
+
+      for (const tc of cases) {
+        prisma.userNotification.createMany.mockClear();
+        const job = makeJob(JOB_TYPES.NOTIFICATION_SEND, {
+          eventType: tc.eventType,
+          payload: tc.payload,
+        });
+        await processor.process(job);
+
+        expect(prisma.userNotification.createMany).toHaveBeenCalledWith({
+          data: [
+            expect.objectContaining({
+              user_id: BigInt(1),
+              type: tc.eventType,
+              action_url: tc.expectedUrl,
+            }),
+          ],
+        });
+      }
+    });
+  });
 });
