@@ -48,7 +48,7 @@ import { DriftTab } from "./project-detail/DriftTab";
 import { ThemesTab } from "./project-detail/ThemesTab";
 import { WpCoreTab } from "./project-detail/WpCoreTab";
 import { RemoteOpsTab } from "./project-detail/remote-ops/RemoteOpsTab";
-import { SecurityTab } from "./project-detail/SecurityTab";
+import { SecurityTab } from "./project-detail/security/SecurityTab";
 import { GitDeployTab } from "./project-detail/GitDeployTab";
 import { EnvironmentQuickBar } from "./project-detail/EnvironmentQuickBar";
 import { ProjectFormDialog } from "./ProjectsPage";
