@@ -18,6 +18,7 @@ export interface Environment {
   type: string;
   url: string;
   root_path: string;
+  php_version?: string | null;
   backup_path: string | null;
   google_drive_folder_id: string | null;
   protected_tables: string[];

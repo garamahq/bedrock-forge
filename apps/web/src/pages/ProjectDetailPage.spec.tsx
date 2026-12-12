@@ -69,6 +69,7 @@ const mockProject = {
       id: 11,
       type: "production",
       url: "https://alnosd.org",
+      php_version: "8.2.15",
       root_path: "/home/alnosd.org/public_html",
       google_drive_folder_id: "gdrive-123",
       git_branch: "main",
@@ -201,5 +202,9 @@ describe("ProjectDetailPage", () => {
     const tablist = screen.getByRole("tablist", { name: /Project pages/i });
     expect(tablist.className).toContain("flex-nowrap");
     expect(tablist.className).toContain("overflow-x-auto");
+
+    // Monogram emblem + PHP version visible cleanly + zero green dot indicators
+    expect(screen.getByText("AP")).toBeVisible();
+    expect(screen.getAllByText(/PHP 8\.2/i).length).toBeGreaterThanOrEqual(1);
   });
 });

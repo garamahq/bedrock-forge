@@ -57,6 +57,7 @@ const sampleProjects = [
         id: 6,
         url: "https://misaha.ly",
         type: "production",
+        php_version: "8.3",
         server: { id: 2, name: "lamah-prod", ip_address: "10.0.0.3" },
         monitors: [{ last_status: 200, last_is_up: true, uptime_pct: "100" }],
         backups: [],
@@ -137,6 +138,13 @@ describe("ProjectsPage UI/UX overhaul", () => {
     const grid = projectTitleLink.closest(".grid");
     expect(grid?.className).toContain("xl:grid-cols-3");
     expect(grid?.className).toContain("2xl:grid-cols-4");
+
+    // Project monogram, PHP version chip, and zero glowing green dots/animate-ping
+    expect(screen.getByText("MP")).toBeVisible();
+    expect(screen.getByText("AS")).toBeVisible();
+    expect(screen.getAllByText(/PHP 8\.3/i).length).toBeGreaterThanOrEqual(1);
+    expect(container.querySelector(".animate-ping")).toBeNull();
+    expect(container.querySelector(".bg-success.rounded-full")).toBeNull();
   });
 
   it("debounces live search, offers Reset filters in toolbar and filtered empty state, and switches between Grid and List view", async () => {

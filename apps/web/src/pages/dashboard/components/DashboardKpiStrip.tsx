@@ -23,7 +23,6 @@ interface KpiCardProps {
   href: string;
   icon: React.ReactNode;
   subtext: string;
-  indicator?: "online";
   valueClassName?: string;
   isLoading?: boolean;
   visual?: React.ReactNode;
@@ -35,14 +34,13 @@ function KpiCard({
   href,
   icon,
   subtext,
-  indicator,
   valueClassName = "",
   isLoading = false,
   visual,
 }: KpiCardProps): React.ReactElement {
   return (
     <Link to={href} className="block h-full">
-      <div className="group h-full flex flex-col justify-between rounded-xl border border-border/75 bg-card p-3.5 shadow-2xs transition-[border-color,box-shadow] duration-150 hover:border-primary/40 hover:shadow-sm">
+      <div className="group h-full flex flex-col justify-between rounded-xl border border-border/65 bg-card p-3.5 shadow-2xs transition-[border-color,box-shadow] duration-150 hover:border-border hover:shadow-sm">
         <div className="flex items-start justify-between gap-2">
           <div className="min-w-0">
             <p className="text-xs font-medium text-muted-foreground">{label}</p>
@@ -55,12 +53,6 @@ function KpiCard({
               >
                 {isLoading ? <Skeleton className="h-7 w-12" /> : (value ?? "—")}
               </div>
-              {indicator === "online" && (
-                <span
-                  className="h-2 w-2 rounded-full bg-success shrink-0"
-                  aria-hidden="true"
-                />
-              )}
             </div>
           </div>
           <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-muted/70 text-foreground transition-colors group-hover:bg-primary/10 group-hover:text-primary shrink-0">
@@ -157,7 +149,6 @@ export function DashboardKpiStrip({
             ? `${summary?.clients.total ?? 0} client accounts linked`
             : "No servers registered"
         }
-        indicator={(summary?.servers.total ?? 0) > 0 ? "online" : undefined}
         visual={
           <div
             className="h-1.5 w-full rounded-full bg-muted overflow-hidden"

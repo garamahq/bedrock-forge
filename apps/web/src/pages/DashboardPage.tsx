@@ -24,6 +24,7 @@ import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
 import { Skeleton } from "@/components/ui/skeleton";
 import { StatusBadge } from "@/components/ui/status-badge";
+import { ProjectMonogram } from "@/components/ProjectMonogram";
 import { PageHeader, ErrorState } from "@/components/crud";
 import { ChartTooltip } from "@/components/charts/ChartTooltip";
 import { usePrefersReducedMotion } from "@/hooks/usePrefersReducedMotion";
@@ -279,15 +280,11 @@ export function DashboardPage(): React.ReactElement {
           isLoading ? (
             <StatusBadge
               status="pending"
-              showDot
-              pulse
               label="Checking fleet…"
             />
           ) : (
             <StatusBadge
               status={hasIssues ? "failed" : "online"}
-              showDot
-              pulse={hasIssues}
               label={
                 hasIssues
                   ? `${issueCount} Attention Needed`
@@ -644,8 +641,6 @@ export function DashboardPage(): React.ReactElement {
             <div className="divide-y divide-border/40">
               {(summary?.recentJobs || []).slice(0, 6).map((job) => {
                 const cancelUrl = getCancelEndpoint(job);
-                const isLive =
-                  job.status === "active" || job.status === "queued";
 
                 return (
                   <div
@@ -653,6 +648,12 @@ export function DashboardPage(): React.ReactElement {
                     className="flex items-center justify-between gap-4 px-5 py-3 hover:bg-muted/30 transition-colors text-xs"
                   >
                     <div className="flex items-center gap-3 min-w-0">
+                      {job.environment?.project?.name && (
+                        <ProjectMonogram
+                          name={job.environment.project.name}
+                          size="sm"
+                        />
+                      )}
                       <div className="min-w-0">
                         <div className="flex items-center gap-2">
                           <p className="font-medium text-foreground truncate capitalize">
@@ -700,8 +701,6 @@ export function DashboardPage(): React.ReactElement {
 
                       <StatusBadge
                         status={job.status}
-                        showDot
-                        pulse={isLive}
                         className="text-xs"
                       />
                     </div>

@@ -33,6 +33,7 @@ export interface DashboardEnvironment {
   id: number;
   type: string;
   url: string;
+  php_version?: string | null;
   google_drive_folder_id: string | null;
   project: { id: number; name: string };
   server: { name: string };

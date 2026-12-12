@@ -1,7 +1,10 @@
 import React from "react";
 import { Link } from "react-router-dom";
 import {
+  AlertCircle,
   Archive,
+  CheckCircle2,
+  Clock,
   ExternalLink,
   HardDrive,
   Layers,
@@ -12,6 +15,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { isMonitorWorking } from "@bedrock-forge/shared";
+import { ProjectMonogram } from "@/components/ProjectMonogram";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
@@ -43,37 +47,43 @@ export function ProjectMonitorDot({
   if (!monitor) {
     return (
       <span
-        className="h-2 w-2 rounded-full bg-muted-foreground/40 shrink-0"
+        className="inline-flex items-center text-muted-foreground/55 shrink-0"
         title="No monitor"
         role="img"
         aria-label="No monitor configured"
-      />
+      >
+        <Clock className="h-3.5 w-3.5" />
+      </span>
     );
   }
   const s = monitor.last_status;
   if (s === null && monitor.last_is_up == null) {
     return (
       <span
-        className="h-2 w-2 rounded-full bg-muted-foreground/40 shrink-0"
+        className="inline-flex items-center text-muted-foreground/55 shrink-0"
         title="Pending"
         role="img"
         aria-label="Monitor check pending"
-      />
+      >
+        <Clock className="h-3.5 w-3.5" />
+      </span>
     );
   }
   if (isMonitorWorking(monitor)) {
     return (
       <span
-        className="h-2 w-2 rounded-full bg-success shrink-0"
+        className="inline-flex items-center text-muted-foreground shrink-0"
         title={`Working (HTTP ${s})`}
         role="img"
         aria-label={`Working, HTTP ${s}`}
-      />
+      >
+        <CheckCircle2 className="h-3.5 w-3.5" />
+      </span>
     );
   }
   return (
     <span
-      className="h-2 w-2 rounded-full bg-destructive shrink-0"
+      className="inline-flex items-center text-destructive shrink-0"
       title={
         monitor.last_error
           ? `Down (HTTP ${s} — ${monitor.last_error})`
@@ -85,7 +95,9 @@ export function ProjectMonitorDot({
           ? `Down, HTTP ${s}: ${monitor.last_error}`
           : `Down, HTTP ${s}`
       }
-    />
+    >
+      <AlertCircle className="h-3.5 w-3.5" />
+    </span>
   );
 }
 
@@ -127,15 +139,16 @@ export function ProjectCard({
     >
       <CardHeader className="p-4 pb-3">
         <div className="flex items-start justify-between gap-2.5">
-          <div className="flex items-start gap-2.5 min-w-0 flex-1">
+          <div className="flex items-center gap-2.5 min-w-0 flex-1">
             {isAdmin && (
               <Checkbox
                 checked={selected}
                 onCheckedChange={(v) => onSelect(!!v)}
                 aria-label={`Select ${project.name}`}
-                className="mt-0.5 shrink-0"
+                className="shrink-0"
               />
             )}
+            <ProjectMonogram name={project.name} size="md" />
             <div className="min-w-0 flex-1">
               <Link
                 to={`/projects/${project.id}`}
@@ -159,9 +172,7 @@ export function ProjectCard({
                     : "warning"
               }
               label={project.status}
-              showDot
-              pulse={project.status === "active"}
-              className="text-xs shadow-xs"
+              className="text-xs"
             />
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
@@ -237,6 +248,14 @@ export function ProjectCard({
                     </span>
                     <ExternalLink className="h-3 w-3 shrink-0 opacity-70" />
                   </a>
+                  {env.php_version && (
+                    <Badge
+                      variant="secondary"
+                      className="text-[11px] font-mono px-1.5 py-0 shrink-0"
+                    >
+                      PHP {env.php_version}
+                    </Badge>
+                  )}
                   <Badge
                     variant="outline"
                     className="text-xs px-1.5 py-0 shrink-0 capitalize"

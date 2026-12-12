@@ -15,8 +15,10 @@ import {
   Plus,
   Copy,
   Check,
+  RefreshCw,
 } from "lucide-react";
 import { JOB_TYPES, WS_EVENTS } from "@bedrock-forge/shared";
+import { api } from "@/lib/api-client";
 import { useWebSocketEvent, useSubscribeEnvironment } from "@/lib/websocket";
 import { toast } from "@/hooks/use-toast";
 import { showEnhancedErrorToast } from "@/lib/error-explanation";
@@ -56,12 +58,35 @@ export function EnvironmentCard({
   const qc = useQueryClient();
   const [showAddTag, setShowAddTag] = useState(false);
   const [copiedPath, setCopiedPath] = useState(false);
+  const [detectingPhp, setDetectingPhp] = useState(false);
 
   function copyRootPath() {
     if (!env.root_path) return;
     void navigator.clipboard.writeText(env.root_path);
     setCopiedPath(true);
     window.setTimeout(() => setCopiedPath(false), 1800);
+  }
+
+  async function detectPhpVersion() {
+    setDetectingPhp(true);
+    try {
+      const info = await api.get<{ php_version?: string }>(
+        `/projects/${projectId}/environments/${env.id}/php-info`,
+      );
+      if (info.php_version) {
+        toast({ title: `Detected PHP ${info.php_version}` });
+      }
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: ["environments", projectId] }),
+        qc.invalidateQueries({ queryKey: ["project", projectId] }),
+        qc.invalidateQueries({ queryKey: ["projects"] }),
+        qc.invalidateQueries({ queryKey: ["environments-all"] }),
+      ]);
+    } catch (err) {
+      showEnhancedErrorToast(err, "PHP version check failed");
+    } finally {
+      setDetectingPhp(false);
+    }
   }
 
   // Subscribe to WS room so real-time progress events reach this card
@@ -158,11 +183,15 @@ export function EnvironmentCard({
           <div className="min-w-0 space-y-1.5">
             <div className="flex items-center gap-2 flex-wrap">
               <StatusBadge status={env.type} className="text-xs font-mono" />
-              <StatusBadge
-                status={env.server.status}
-                showDot
-                className="text-xs"
-              />
+              <StatusBadge status={env.server.status} className="text-xs" />
+              {env.php_version && (
+                <Badge
+                  variant="secondary"
+                  className="text-[11px] font-mono px-1.5 py-0"
+                >
+                  PHP {env.php_version}
+                </Badge>
+              )}
             </div>
             <a
               href={env.url}
@@ -346,6 +375,20 @@ export function EnvironmentCard({
               <ScanLine className="h-3.5 w-3.5 mr-1.5 text-muted-foreground" />
             )}
             Scan
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            size="icon"
+            className="h-8 w-8 shrink-0 hover:bg-muted/80"
+            disabled={detectingPhp}
+            onClick={() => void detectPhpVersion()}
+            title="Detect remote PHP version"
+            aria-label={`Detect PHP version for ${env.type}`}
+          >
+            <RefreshCw
+              className={`h-3.5 w-3.5 text-muted-foreground ${detectingPhp ? "animate-spin" : ""}`}
+            />
           </Button>
         </div>
       </CardContent>

@@ -31,11 +31,11 @@ import {
   Plus,
   Trash2,
   GitBranch,
-  FolderKanban,
   Layers,
   Server as ServerIcon,
 } from "lucide-react";
 import { api } from "@/lib/api-client";
+import { ProjectMonogram } from "@/components/ProjectMonogram";
 import { useBillingSettings } from "@/hooks/useBillingSettings";
 import { AlertDialog } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
@@ -99,6 +99,7 @@ interface Environment {
   id: number;
   type: string;
   url?: string;
+  php_version?: string | null;
   is_bedrock?: boolean | null;
   root_path?: string;
   backup_path?: string;
@@ -183,7 +184,6 @@ function ProjectHeader({
           <StatusBadge
             status="online"
             label="Active"
-            showDot
             className="px-2.5 py-0.5 text-xs"
           />
         );
@@ -192,7 +192,6 @@ function ProjectHeader({
           <StatusBadge
             status="warning"
             label="Inactive"
-            showDot
             className="px-2.5 py-0.5 text-xs"
           />
         );
@@ -215,9 +214,7 @@ function ProjectHeader({
     <div className="rounded-xl border border-border/75 bg-card p-5 shadow-2xs space-y-4">
       <div className="flex flex-wrap items-start gap-4 justify-between">
         <div className="flex items-start gap-3.5 min-w-0">
-          <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary border border-primary/20">
-            <FolderKanban className="h-5 w-5" />
-          </div>
+          <ProjectMonogram name={project.name} size="lg" />
           <div className="min-w-0 space-y-1.5">
             <div className="flex items-center gap-2.5 flex-wrap">
               <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-foreground break-words">
@@ -311,22 +308,22 @@ function ProjectHeader({
                   aria-pressed={isSelected}
                   className="inline-flex items-center gap-2 px-2.5 py-1.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-l-lg"
                 >
-                  <span
-                    className={`h-2 w-2 rounded-full shrink-0 ${
-                      env.server.status === "online"
-                        ? "bg-success"
-                        : "bg-warning"
-                    }`}
-                    aria-hidden="true"
-                  />
+                  <ServerIcon className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
                   <span className="capitalize font-semibold text-foreground">
                     {env.type}
                   </span>
                   <span className="font-mono text-[11px] truncate max-w-[180px]">
                     {host}
                   </span>
-                  <span className="hidden sm:inline-flex items-center gap-1 text-[11px] text-muted-foreground">
-                    <ServerIcon className="h-3 w-3" />
+                  {env.php_version && (
+                    <Badge
+                      variant="secondary"
+                      className="text-[11px] font-mono px-1.5 py-0"
+                    >
+                      PHP {env.php_version}
+                    </Badge>
+                  )}
+                  <span className="hidden sm:inline text-[11px] text-muted-foreground">
                     {env.server.name}
                   </span>
                 </button>

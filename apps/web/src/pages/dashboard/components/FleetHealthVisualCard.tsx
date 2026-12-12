@@ -172,8 +172,8 @@ export function FleetHealthVisualCard({
 
               <div className="flex-1 space-y-1.5 text-xs min-w-0">
                 <div className="flex items-center justify-between px-2.5 py-1.5 rounded-lg bg-muted/40">
-                  <span className="flex items-center gap-1.5 truncate">
-                    <span className="h-2 w-2 rounded-full bg-success shrink-0" />
+                  <span className="flex items-center gap-2 truncate">
+                    <span className="h-3 w-1 rounded-sm bg-success shrink-0" />
                     <span className="truncate">Healthy (80+)</span>
                   </span>
                   <span className="font-semibold text-foreground tabular-nums">
@@ -181,8 +181,8 @@ export function FleetHealthVisualCard({
                   </span>
                 </div>
                 <div className="flex items-center justify-between px-2.5 py-1.5 rounded-lg bg-muted/40">
-                  <span className="flex items-center gap-1.5 truncate">
-                    <span className="h-2 w-2 rounded-full bg-warning shrink-0" />
+                  <span className="flex items-center gap-2 truncate">
+                    <span className="h-3 w-1 rounded-sm bg-warning shrink-0" />
                     <span className="truncate">Warning (50–79)</span>
                   </span>
                   <span className="font-semibold text-foreground tabular-nums">
@@ -190,8 +190,8 @@ export function FleetHealthVisualCard({
                   </span>
                 </div>
                 <div className="flex items-center justify-between px-2.5 py-1.5 rounded-lg bg-muted/40">
-                  <span className="flex items-center gap-1.5 truncate">
-                    <span className="h-2 w-2 rounded-full bg-destructive shrink-0" />
+                  <span className="flex items-center gap-2 truncate">
+                    <span className="h-3 w-1 rounded-sm bg-destructive shrink-0" />
                     <span className="truncate">Critical (&lt;50)</span>
                   </span>
                   <span className="font-semibold text-foreground tabular-nums">

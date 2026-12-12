@@ -52,6 +52,7 @@ function makeEnvironments(count: number): DashboardEnvironment[] {
     id: idx + 1,
     type: idx % 2 === 0 ? "production" : "staging",
     url: `https://site-${idx + 1}.example.com`,
+    php_version: idx === 0 ? "8.3" : idx === 1 ? "8.2" : null,
     google_drive_folder_id: idx === 1 ? null : `drive-folder-${idx + 1}`,
     project: { id: idx + 100, name: `Project ${idx + 1}` },
     server: { name: `srv-${(idx % 3) + 1}` },
@@ -520,9 +521,12 @@ describe("DashboardPage & widgets", () => {
     expect(screen.getByText(/Backup Recency/i)).toBeVisible();
     expect(screen.getByText(/Plugin Scans/i)).toBeVisible();
 
-    // Fleet Readiness & Mix visual card visible
+    // Fleet Readiness & Mix visual card + PHP runtime distribution visible
     expect(screen.getByText(/Fleet Readiness & Mix/i)).toBeVisible();
     expect(screen.getByText(/Offsite Drive Coverage/i)).toBeVisible();
+    expect(screen.getByText(/PHP Runtime Mix/i)).toBeVisible();
+    expect(screen.getAllByText(/PHP 8\.3/i).length).toBeGreaterThanOrEqual(1);
+    expect(document.querySelector("span.rounded-full.bg-success")).toBeNull();
 
     // Toggle to 7d Trend AreaChart
     const trendBtn = screen.getByRole("button", { name: /7d Trend/i });

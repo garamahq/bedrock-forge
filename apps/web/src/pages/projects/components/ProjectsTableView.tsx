@@ -19,6 +19,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { StatusBadge } from "@/components/ui/status-badge";
+import { ProjectMonogram } from "@/components/ProjectMonogram";
 import type { Project } from "../types";
 import { formatRelativeBackupTime, ProjectMonitorDot } from "./ProjectCard";
 
@@ -56,16 +57,19 @@ export function ProjectsTableView({
       id: "project",
       header: "Project",
       render: (p) => (
-        <div className="min-w-0">
-          <Link
-            to={`/projects/${p.id}`}
-            className="font-semibold text-sm text-foreground hover:text-primary hover:underline block truncate"
-          >
-            {p.name}
-          </Link>
-          <span className="text-xs text-muted-foreground block truncate">
-            {p.client.name}
-          </span>
+        <div className="flex items-center gap-2.5 min-w-0">
+          <ProjectMonogram name={p.name} size="sm" />
+          <div className="min-w-0">
+            <Link
+              to={`/projects/${p.id}`}
+              className="font-semibold text-sm text-foreground hover:text-primary hover:underline block truncate"
+            >
+              {p.name}
+            </Link>
+            <span className="text-xs text-muted-foreground block truncate">
+              {p.client.name}
+            </span>
+          </div>
         </div>
       ),
     },
@@ -82,8 +86,6 @@ export function ProjectsTableView({
                 : "warning"
           }
           label={p.status}
-          showDot
-          pulse={p.status === "active"}
           className="text-xs"
         />
       ),
@@ -102,6 +104,14 @@ export function ProjectsTableView({
               >
                 {env.type}
               </Badge>
+              {env.php_version && (
+                <Badge
+                  variant="secondary"
+                  className="text-[11px] font-mono px-1.5 py-0 shrink-0"
+                >
+                  PHP {env.php_version}
+                </Badge>
+              )}
               <a
                 href={env.url}
                 target="_blank"

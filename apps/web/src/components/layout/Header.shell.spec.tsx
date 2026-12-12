@@ -153,5 +153,10 @@ describe("Header shell breadcrumbs and account menu", () => {
     expect(bellBtn).toHaveTextContent("99+");
     const badge = bellBtn.querySelector(".rounded-full");
     expect(badge?.className ?? "").not.toContain("-top-1");
+
+    // Live status renders calm icon + text without glowing green circle
+    const liveStatus = screen.getByLabelText("WebSocket connected");
+    expect(liveStatus).toHaveTextContent(/Live/i);
+    expect(liveStatus.querySelector(".bg-success")).toBeNull();
   });
 });

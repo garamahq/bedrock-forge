@@ -1,5 +1,6 @@
 import React from "react";
-import { Layers, HardDrive, Activity } from "lucide-react";
+import { Layers, HardDrive, Activity, Cpu } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import type { DashboardEnvironment } from "./QuickBackupDialog";
@@ -85,6 +86,18 @@ export function FleetCoverageVisualCard({
   const monitorCoveragePct =
     total > 0 ? Math.min(100, Math.round((monitorCount / total) * 100)) : 0;
 
+  const phpBuckets = new Map<string, number>();
+  for (const env of environments) {
+    const raw = env.php_version?.trim();
+    const label = raw ? `PHP ${raw}` : "Unscanned";
+    phpBuckets.set(label, (phpBuckets.get(label) ?? 0) + 1);
+  }
+  const phpEntries = Array.from(phpBuckets.entries()).sort((a, b) => {
+    if (a[0] === "Unscanned") return 1;
+    if (b[0] === "Unscanned") return -1;
+    return b[1] - a[1];
+  });
+
   return (
     <Card className="flex flex-col justify-between">
       <CardHeader className="pb-3 border-b border-border/50">
@@ -150,19 +163,43 @@ export function FleetCoverageVisualCard({
               </div>
               <div className="flex flex-wrap items-center gap-3 text-[11px] text-muted-foreground">
                 <span className="inline-flex items-center gap-1.5">
-                  <span className="h-2 w-2 rounded-full bg-primary" />
+                  <span className="h-2 w-2 rounded-sm bg-primary" />
                   Production ({prodCount})
                 </span>
                 <span className="inline-flex items-center gap-1.5">
-                  <span className="h-2 w-2 rounded-full bg-info" />
+                  <span className="h-2 w-2 rounded-sm bg-info" />
                   Staging ({stagingCount})
                 </span>
                 {otherCount > 0 && (
                   <span className="inline-flex items-center gap-1.5">
-                    <span className="h-2 w-2 rounded-full bg-muted-foreground/50" />
+                    <span className="h-2 w-2 rounded-sm bg-muted-foreground/50" />
                     Other ({otherCount})
                   </span>
                 )}
+              </div>
+            </div>
+
+            {/* PHP Runtime Mix */}
+            <div className="space-y-1.5 pt-2.5 border-t border-border/50">
+              <div className="flex items-center justify-between text-xs">
+                <span className="inline-flex items-center gap-1.5 font-medium text-foreground">
+                  <Cpu className="h-3.5 w-3.5 text-muted-foreground" />
+                  PHP Runtime Mix
+                </span>
+                <span className="text-[11px] text-muted-foreground tabular-nums">
+                  {phpEntries.filter(([k]) => k !== "Unscanned").reduce((s, [, c]) => s + c, 0)}/{total} detected
+                </span>
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {phpEntries.map(([label, count]) => (
+                  <Badge
+                    key={label}
+                    variant={label === "Unscanned" ? "outline" : "secondary"}
+                    className="text-[11px] font-mono px-2 py-0.5 tabular-nums"
+                  >
+                    {label} · {count}
+                  </Badge>
+                ))}
               </div>
             </div>
 

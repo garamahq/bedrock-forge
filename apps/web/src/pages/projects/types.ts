@@ -12,6 +12,7 @@ export interface ProjectEnvironment {
   id: number;
   url: string;
   type: string;
+  php_version?: string | null;
   server: { id: number; name: string; ip_address: string };
   monitors: {
     last_status: number | null;

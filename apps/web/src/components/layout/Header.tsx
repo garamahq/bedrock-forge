@@ -11,6 +11,9 @@ import {
   Moon,
   Sun,
   Settings,
+  Radio,
+  WifiOff,
+  RefreshCw,
 } from "lucide-react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useAuthStore } from "@/store/auth.store";
@@ -76,13 +79,6 @@ function WsStatusDot() {
     };
   }, []);
 
-  const dotClass =
-    status === "connected"
-      ? "bg-success"
-      : status === "reconnecting"
-        ? "bg-warning animate-pulse"
-        : "bg-destructive";
-
   const label =
     status === "connected"
       ? "WebSocket connected"
@@ -101,9 +97,15 @@ function WsStatusDot() {
     <span
       title={label}
       aria-label={label}
-      className="inline-flex items-center gap-1.5 h-8 rounded-full border border-border/70 bg-muted/40 px-2.5 text-xs font-medium shrink-0 whitespace-nowrap"
+      className="inline-flex items-center gap-1.5 px-2 text-xs font-medium text-muted-foreground shrink-0 whitespace-nowrap select-none"
     >
-      <span className={`h-2 w-2 rounded-full shrink-0 ${dotClass}`} />
+      {status === "connected" ? (
+        <Radio className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
+      ) : status === "reconnecting" ? (
+        <RefreshCw className="h-3.5 w-3.5 text-warning" aria-hidden="true" />
+      ) : (
+        <WifiOff className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
+      )}
       <span
         className={
           status === "reconnecting"

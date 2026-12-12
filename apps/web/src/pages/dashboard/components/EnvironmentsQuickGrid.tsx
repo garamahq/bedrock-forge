@@ -3,13 +3,13 @@ import { Link } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { StatusBadge } from "@/components/ui/status-badge";
+import { ProjectMonogram } from "@/components/ProjectMonogram";
 import { cn } from "@/lib/utils";
 import {
   Globe,
   HardDrive,
   ExternalLink,
   Server,
-  FolderKanban,
   CheckCircle2,
   ArrowUpRight,
   RefreshCw,
@@ -228,9 +228,9 @@ export function EnvironmentsQuickGrid({
                     <div className="flex items-start justify-between gap-2">
                       <Link
                         to={`/projects/${env.project.id}`}
-                        className="font-semibold text-sm text-foreground hover:text-primary transition-colors flex items-center gap-1.5 truncate group/title"
+                        className="font-semibold text-sm text-foreground hover:text-primary transition-colors flex items-center gap-2 truncate group/title"
                       >
-                        <FolderKanban className="h-3.5 w-3.5 shrink-0 text-muted-foreground group-hover/title:text-primary transition-colors" />
+                        <ProjectMonogram name={env.project.name} size="sm" />
                         <span className="truncate">{env.project.name}</span>
                       </Link>
 
@@ -259,9 +259,14 @@ export function EnvironmentsQuickGrid({
                     {/* Meta: Server & Storage */}
                     <div className="space-y-1.5 pt-2 text-xs text-muted-foreground border-t border-border/50">
                       <div className="flex items-center justify-between gap-2">
-                        <span className="flex items-center gap-1 truncate font-mono text-xs">
+                        <span className="flex items-center gap-1.5 truncate font-mono text-xs">
                           <Server className="h-3 w-3 opacity-75 shrink-0" />
                           <span className="truncate">{env.server.name}</span>
+                          {env.php_version && (
+                            <span className="text-[11px] text-muted-foreground/90 border border-border/60 rounded px-1 py-0 bg-muted/50 shrink-0">
+                              PHP {env.php_version}
+                            </span>
+                          )}
                         </span>
 
                         {env.google_drive_folder_id ? (
@@ -291,7 +296,7 @@ export function EnvironmentsQuickGrid({
                       <Button
                         size="sm"
                         variant="outline"
-                        className="text-xs flex-1 gap-1.5 border-info/30 bg-info/10 text-info cursor-not-allowed opacity-90"
+                        className="text-xs flex-1 gap-1.5 border-border/70 bg-muted/50 text-info cursor-not-allowed opacity-90"
                         disabled
                         title="An operation is currently in progress for this environment"
                       >

@@ -82,13 +82,7 @@ export function PriorityTriageCard({
   const categoryChips = summarizeAttentionCategories(attentionItems);
 
   return (
-    <Card
-      className={
-        hasCritical
-          ? "border-destructive/30 bg-destructive/[0.03]"
-          : "border-warning/25 bg-card"
-      }
-    >
+    <Card className="border-border/70 bg-card shadow-2xs">
       <CardHeader className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 py-3 px-4 border-b border-border/50">
         <div className="flex flex-wrap items-center gap-2 min-w-0">
           <CardTitle className="text-sm font-semibold flex items-center gap-2 shrink-0">
