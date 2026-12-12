@@ -168,14 +168,14 @@ export function EnvironmentQuickBar({
               value={String(currentEnv.id)}
               onValueChange={(val) => onSelectEnv(Number(val))}
             >
-              <SelectTrigger className="h-8 w-full sm:w-48 md:w-52 text-xs font-medium bg-background border-border/60 hover:border-border transition-colors">
+              <SelectTrigger className="h-8 w-full sm:w-48 md:w-52 text-xs font-medium bg-background border-border/75 hover:border-border transition-colors">
                 <SelectValue placeholder="Select environment" />
               </SelectTrigger>
               <SelectContent>
                 {environments.map((e) => (
                   <SelectItem key={e.id} value={String(e.id)} className="text-xs">
                     <span className="capitalize font-semibold">{e.type}</span>
-                    <span className="text-muted-foreground ml-1.5 text-[11px]">
+                    <span className="text-muted-foreground ml-1.5 text-xs">
                       ({e.server?.name || "Server"})
                     </span>
                   </SelectItem>
@@ -186,7 +186,7 @@ export function EnvironmentQuickBar({
             {/* Environment type badge */}
             <StatusBadge
               status={currentEnv.type}
-              className="text-[11px] px-2 py-0.5 shadow-xs"
+              className="text-xs shadow-2xs"
             />
 
             {/* Git Branch / Release badge if configured */}
@@ -194,12 +194,12 @@ export function EnvironmentQuickBar({
               currentEnv.git_branch) && (
               <Badge
                 variant="outline"
-                className="text-[11px] font-mono gap-1 text-muted-foreground border-border/60 bg-muted/30"
+                className="text-xs font-mono gap-1 text-muted-foreground border-border/70 bg-muted/35"
               >
                 {currentEnv.git_deploy_source === "latest_release" ? (
-                  <Tag className="h-3 w-3 text-primary/70" />
+                  <Tag className="h-3 w-3 text-primary/80" />
                 ) : (
-                  <GitBranch className="h-3 w-3 text-primary/70" />
+                  <GitBranch className="h-3 w-3 text-primary/80" />
                 )}
                 <span className="truncate max-w-[110px] sm:max-w-[140px]">
                   {currentEnv.git_deploy_source === "latest_release"
@@ -207,7 +207,7 @@ export function EnvironmentQuickBar({
                     : currentEnv.git_branch}
                 </span>
                 {currentEnv.git_current_commit && (
-                  <span className="opacity-60 text-[10px] tabular-nums">
+                  <span className="opacity-70 text-xs tabular-nums">
                     @{currentEnv.git_current_commit.substring(0, 7)}
                   </span>
                 )}
@@ -220,7 +220,7 @@ export function EnvironmentQuickBar({
                 status="warning"
                 label="Maintenance Mode On"
                 pulse
-                className="text-[11px] shadow-xs"
+                className="text-xs shadow-2xs"
               />
             )}
           </div>
@@ -232,13 +232,13 @@ export function EnvironmentQuickBar({
               <Button
                 variant="outline"
                 size="sm"
-                className="h-8 text-xs gap-1.5 px-2.5 sm:px-3 hover:bg-accent/60 border-border/60 hover:border-border transition-all shadow-xs"
+                className="gap-1.5 px-2.5 sm:px-3 hover:bg-accent/70 border-border/75 hover:border-border shadow-2xs"
                 asChild
               >
                 <a href={currentEnv.url} target="_blank" rel="noopener noreferrer">
                   <Globe className="h-3.5 w-3.5 text-muted-foreground" />
                   <span>Site</span>
-                  <ExternalLink className="h-2.5 w-2.5 opacity-60 hidden xs:inline" />
+                  <ExternalLink className="h-3 w-3 opacity-60 hidden sm:inline" />
                 </a>
               </Button>
             )}
@@ -250,7 +250,7 @@ export function EnvironmentQuickBar({
                   <Button
                     variant="outline"
                     size="sm"
-                    className="h-8 text-xs gap-1.5 px-2.5 sm:px-3 hover:bg-accent/60 border-border/60 hover:border-border transition-all shadow-xs"
+                    className="gap-1.5 px-2.5 sm:px-3 hover:bg-accent/70 border-border/75 hover:border-border shadow-2xs"
                     asChild
                   >
                     <a
@@ -260,7 +260,7 @@ export function EnvironmentQuickBar({
                     >
                       <Lock className="h-3.5 w-3.5 text-warning" />
                       <span>Admin</span>
-                      <ExternalLink className="h-2.5 w-2.5 opacity-60 hidden xs:inline" />
+                      <ExternalLink className="h-3 w-3 opacity-60 hidden sm:inline" />
                     </a>
                   </Button>
                 </TooltipTrigger>
@@ -274,7 +274,7 @@ export function EnvironmentQuickBar({
                 <Button
                   variant="outline"
                   size="sm"
-                  className="h-8 text-xs gap-1.5 px-2.5 sm:px-3 hover:border-primary/50 hover:bg-primary/5 transition-all shadow-xs"
+                  className="gap-1.5 px-2.5 sm:px-3 hover:border-primary/50 hover:bg-primary/5 shadow-2xs"
                   onClick={() => flushCacheMutation.mutate()}
                   disabled={flushCacheMutation.isPending}
                 >
@@ -283,7 +283,7 @@ export function EnvironmentQuickBar({
                   ) : (
                     <Zap className="h-3.5 w-3.5 text-warning" />
                   )}
-                  <span>Flush<span className="hidden xs:inline"> Cache</span></span>
+                  <span>Flush<span className="hidden sm:inline"> Cache</span></span>
                 </Button>
               </TooltipTrigger>
               <TooltipContent>
@@ -297,10 +297,10 @@ export function EnvironmentQuickBar({
                 <Button
                   variant={isMaintActive ? "default" : "outline"}
                   size="sm"
-                  className={`h-8 text-xs gap-1.5 px-2.5 sm:px-3 transition-all shadow-xs ${
+                  className={`gap-1.5 px-2.5 sm:px-3 shadow-2xs ${
                     isMaintActive
                       ? "bg-warning hover:bg-warning/90 text-warning-foreground border-transparent"
-                      : "border-border/60 hover:border-border hover:bg-accent/60"
+                      : "border-border/75 hover:border-border hover:bg-accent/70"
                   }`}
                   onClick={() => toggleMaintMutation.mutate(!isMaintActive)}
                   disabled={toggleMaintMutation.isPending || isMaintFetching}
@@ -323,12 +323,12 @@ export function EnvironmentQuickBar({
         </div>
 
         {/* Bottom bar: Root path & server specs */}
-        <div className="flex items-center justify-between text-xs text-muted-foreground/80 border-t border-border/30 pt-2 flex-wrap gap-2">
+        <div className="flex items-center justify-between text-xs text-muted-foreground border-t border-border/40 pt-2 flex-wrap gap-2">
           <div className="flex items-center gap-2 min-w-0 max-w-full">
             <HardDrive className="h-3.5 w-3.5 shrink-0 opacity-70" />
             <span className="shrink-0 font-medium">Path:</span>
             <code
-              className="font-mono text-[11px] bg-muted/60 px-1.5 py-0.5 rounded truncate max-w-[170px] xs:max-w-[240px] sm:max-w-md cursor-pointer hover:bg-muted"
+              className="font-mono text-xs bg-muted/60 px-1.5 py-0.5 rounded truncate max-w-[190px] sm:max-w-md cursor-pointer hover:bg-muted"
               title="Click to copy path"
               onClick={handleCopyPath}
             >
@@ -337,7 +337,7 @@ export function EnvironmentQuickBar({
             <button
               type="button"
               onClick={handleCopyPath}
-              className="text-muted-foreground hover:text-foreground transition-colors p-0.5"
+              className="rounded-md p-1 text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring transition-colors cursor-pointer"
               title="Copy root path"
               aria-label="Copy root path"
             >
@@ -349,7 +349,7 @@ export function EnvironmentQuickBar({
             </button>
           </div>
 
-          <div className="flex items-center gap-3 text-[11px]">
+          <div className="flex items-center gap-3 text-xs">
             <span>Server: <strong className="font-medium text-foreground">{currentEnv.server?.name || "Server"}</strong></span>
             {currentEnv.server?.ip_address && (
               <span className="font-mono opacity-70">({currentEnv.server.ip_address})</span>

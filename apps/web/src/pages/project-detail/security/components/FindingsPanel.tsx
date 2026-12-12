@@ -55,7 +55,7 @@ export function FindingsPanel({
             <p className="text-xs font-semibold text-foreground">
               Clean Health Check
             </p>
-            <p className="text-[11px] opacity-75">
+            <p className="text-xs text-muted-foreground">
               No vulnerabilities or configuration weaknesses detected.
             </p>
           </div>

@@ -478,10 +478,10 @@ export function GitDeployTab({
                   type="button"
                   size="sm"
                   variant={deploySource === "branch" ? "default" : "ghost"}
-                  className="h-7 px-2.5 text-xs gap-1"
+                  className="px-2.5 text-xs gap-1"
                   onClick={() => setDeploySource("branch")}
                 >
-                  <GitBranch className="h-3 w-3" />
+                  <GitBranch className="h-3.5 w-3.5" />
                   Branch
                 </Button>
                 <Button
@@ -490,10 +490,10 @@ export function GitDeployTab({
                   variant={
                     deploySource === "latest_release" ? "default" : "ghost"
                   }
-                  className="h-7 px-2.5 text-xs gap-1"
+                  className="px-2.5 text-xs gap-1"
                   onClick={() => setDeploySource("latest_release")}
                 >
-                  <Tag className="h-3 w-3" />
+                  <Tag className="h-3.5 w-3.5" />
                   Latest Release
                 </Button>
               </div>
@@ -505,7 +505,7 @@ export function GitDeployTab({
                 <div className="space-y-1.5">
                   <Label htmlFor="deploy-release-tag" className="text-xs">
                     Release Tag{" "}
-                    <span className="text-muted-foreground text-[10px]">
+                    <span className="text-muted-foreground text-xs font-normal">
                       (blank = latest remote tag)
                     </span>
                   </Label>
@@ -535,7 +535,7 @@ export function GitDeployTab({
               <div className="space-y-1.5">
                 <Label htmlFor="deploy-commit-sha" className="text-xs">
                   Specific Commit SHA{" "}
-                  <span className="text-muted-foreground text-[10px]">
+                  <span className="text-muted-foreground text-xs font-normal">
                     (optional)
                   </span>
                 </Label>
@@ -550,9 +550,9 @@ export function GitDeployTab({
             </div>
 
             {/* Deploy Pipeline Options */}
-            <div className="rounded-lg border border-border/40 bg-muted/20 p-3 space-y-2.5 text-xs">
-              <span className="font-semibold text-foreground uppercase tracking-wider text-[10px]">
-                Deployment Pipeline Tasks:
+            <div className="rounded-lg border border-border/50 bg-muted/20 p-3 space-y-2.5 text-xs">
+              <span className="font-semibold text-foreground text-xs block">
+                Deployment Pipeline Tasks
               </span>
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <label className="flex items-center gap-2 cursor-pointer">
@@ -735,7 +735,7 @@ export function GitDeployTab({
                   </div>
                 )}
 
-                <div className="p-3 bg-muted/30 rounded-lg border border-border/30 space-y-1.5 text-muted-foreground text-[11px] leading-relaxed">
+                <div className="p-3 bg-muted/30 rounded-lg border border-border/30 space-y-1.5 text-muted-foreground text-xs leading-relaxed">
                   <p className="font-semibold text-foreground">
                     Quick GitHub Setup:
                   </p>
@@ -846,7 +846,7 @@ export function GitDeployTab({
                   </Button>
                 </div>
 
-                <div className="p-3 bg-muted/30 rounded-lg border border-border/30 space-y-1.5 text-muted-foreground text-[11px] leading-relaxed">
+                <div className="p-3 bg-muted/30 rounded-lg border border-border/30 space-y-1.5 text-muted-foreground text-xs leading-relaxed">
                   <p className="font-semibold text-foreground">
                     Adding to GitHub:
                   </p>

@@ -9,6 +9,7 @@ import {
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import {
   Card,
   CardContent,
@@ -82,11 +83,11 @@ export function HardeningPanel({
               >
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-xs font-semibold">{preset.label}</span>
-                  <Badge variant="outline" className="text-[10px]">
+                  <Badge variant="outline" className="text-xs">
                     {preset.actions.length} actions
                   </Badge>
                 </div>
-                <p className="mt-1 text-[11px] text-muted-foreground">
+                <p className="mt-1 text-xs text-muted-foreground">
                   {preset.description}
                 </p>
               </button>
@@ -95,20 +96,19 @@ export function HardeningPanel({
 
           {groupedHardeningActions.map((group) => (
             <div key={group.group} className="space-y-2">
-              <p className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground">
+              <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
                 {group.label}
               </p>
               {group.actions.map((action) => (
                 <label
                   key={action.id}
-                  className="flex cursor-pointer items-start gap-3 rounded-lg border border-border/40 p-2.5 transition-colors hover:bg-muted/40"
+                  className="flex cursor-pointer items-start gap-3 rounded-lg border border-border/60 p-2.5 transition-colors hover:bg-muted/40"
                 >
-                  <input
-                    type="checkbox"
+                  <Checkbox
                     checked={selectedHardening.includes(action.id)}
-                    onChange={() => onToggleHardening(action.id)}
+                    onCheckedChange={() => onToggleHardening(action.id)}
                     disabled={isHardeningPending}
-                    className="mt-1 h-3.5 w-3.5 rounded accent-primary"
+                    className="mt-0.5"
                   />
                   <div className="space-y-0.5">
                     <span className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
@@ -121,7 +121,7 @@ export function HardeningPanel({
                               ? "warning"
                               : "success"
                         }
-                        className="h-4 px-1.5 text-[10px]"
+                        className="px-1.5 py-0 text-xs"
                       >
                         {action.risk === "risky"
                           ? "Opt-in"
@@ -130,10 +130,10 @@ export function HardeningPanel({
                             : "Safe"}
                       </Badge>
                     </span>
-                    <span className="block text-[11px] leading-normal text-muted-foreground">
+                    <span className="block text-xs leading-normal text-muted-foreground">
                       {action.description}
                     </span>
-                    <span className="block text-[11px] leading-normal text-muted-foreground/80">
+                    <span className="block text-xs leading-normal text-muted-foreground/85">
                       {action.preview}
                     </span>
                   </div>
@@ -144,7 +144,7 @@ export function HardeningPanel({
         </CardContent>
       </Card>
 
-      <Card className="border-border/50 shadow-sm flex flex-col">
+      <Card className="border-border/75 shadow-2xs flex flex-col">
         <CardHeader>
           <CardTitle className="text-sm font-semibold flex items-center gap-2">
             <Terminal className="h-4 w-4 text-primary" />
@@ -157,19 +157,19 @@ export function HardeningPanel({
         </CardHeader>
         <CardContent className="flex-1 flex flex-col min-h-[300px]">
           {!hardenExecId ? (
-            <div className="flex-1 flex flex-col items-center justify-center border-2 border-dashed rounded-lg p-6 text-center text-muted-foreground">
-              <Terminal className="h-8 w-8 opacity-25 mb-2" />
+            <div className="flex-1 flex flex-col items-center justify-center border border-dashed border-border/80 rounded-xl p-6 text-center text-muted-foreground">
+              <Terminal className="h-8 w-8 opacity-35 mb-2" />
               <p className="text-xs font-medium">
                 No active hardening execution running.
               </p>
-              <p className="text-[11px] opacity-75 mt-0.5">
+              <p className="text-xs opacity-80 mt-0.5">
                 Select hardening actions and click &quot;Apply Hardening&quot; to
                 begin.
               </p>
             </div>
           ) : (
             <div className="flex-1 flex flex-col space-y-4">
-              <div className="flex items-center justify-between border bg-muted/40 px-3 py-2 rounded-lg text-xs">
+              <div className="flex items-center justify-between border border-border/70 bg-muted/40 px-3 py-2 rounded-lg text-xs">
                 <div className="flex items-center gap-2">
                   {!hardenDone ? (
                     <Loader2 className="h-3.5 w-3.5 animate-spin text-primary" />
@@ -182,7 +182,7 @@ export function HardeningPanel({
                     Status: {hardenJobLog?.status ?? "Queued"}
                   </span>
                 </div>
-                <span className="text-muted-foreground font-mono text-[10px]">
+                <span className="text-muted-foreground font-mono text-xs">
                   Job ID: #{hardenExecId}
                 </span>
               </div>
@@ -232,7 +232,7 @@ export function HardeningPanel({
                         key={index}
                         className="border-b border-border/50 pb-2 last:border-b-0"
                       >
-                        <div className="flex justify-between items-center text-[10px] text-muted-foreground mb-0.5">
+                        <div className="flex justify-between items-center text-xs text-muted-foreground mb-0.5">
                           <span>
                             {(log.step ?? "step").replace(/_/g, " ")}
                           </span>
@@ -240,7 +240,7 @@ export function HardeningPanel({
                             {(log.hardenStatus ?? "info").toUpperCase()}
                           </span>
                         </div>
-                        <p className="text-[11px] text-foreground/90 break-words leading-relaxed">
+                        <p className="text-xs text-foreground break-words leading-relaxed">
                           {log.detail}
                         </p>
                       </div>

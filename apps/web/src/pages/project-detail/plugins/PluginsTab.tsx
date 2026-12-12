@@ -856,7 +856,6 @@ export function PluginsTab({
               <StatusBadge
                 status={githubReadiness.configured ? "ready" : "warning"}
                 label={githubReadiness.configured ? "Ready" : "Not set"}
-                className="text-[10px]"
               />
             )}
           </Link>
@@ -893,7 +892,7 @@ export function PluginsTab({
           <Button
             size="sm"
             variant="ghost"
-            className="h-7 px-2 text-xs gap-1.5 text-muted-foreground"
+            className="px-2.5 text-xs gap-1.5 text-muted-foreground"
             disabled={
               !selectedEnvId ||
               composerReadMutation.isPending ||
@@ -996,7 +995,7 @@ export function PluginsTab({
                     key={key}
                     type="button"
                     onClick={() => setPluginFilter(key)}
-                    className={`px-2.5 py-1 rounded-full text-xs font-medium transition-all duration-150 ${
+                    className={`px-2.5 py-1 rounded-full text-xs font-medium transition-colors cursor-pointer ${
                       pluginFilter === key
                         ? "bg-primary text-primary-foreground shadow-sm"
                         : "text-muted-foreground hover:bg-muted hover:text-foreground"
@@ -1032,7 +1031,7 @@ export function PluginsTab({
                   key={key}
                   type="button"
                   onClick={() => setStatusFilter(key)}
-                  className={`px-2.5 py-1 rounded-full text-xs font-medium transition-all duration-150 ${
+                  className={`px-2.5 py-1 rounded-full text-xs font-medium transition-colors cursor-pointer ${
                     statusFilter === key
                       ? "bg-primary text-primary-foreground shadow-sm"
                       : "text-muted-foreground hover:bg-muted hover:text-foreground"
@@ -1058,7 +1057,7 @@ export function PluginsTab({
                   key={key}
                   type="button"
                   onClick={() => setUpdateFilter(key)}
-                  className={`px-2.5 py-1 rounded-full text-xs font-medium transition-all duration-150 ${
+                  className={`px-2.5 py-1 rounded-full text-xs font-medium transition-colors cursor-pointer ${
                     updateFilter === key
                       ? "bg-primary text-primary-foreground shadow-sm"
                       : "text-muted-foreground hover:bg-muted hover:text-foreground"
@@ -1067,7 +1066,7 @@ export function PluginsTab({
                   {label}
                   {count > 0 && (
                     <span
-                      className={`ml-1 px-1.5 py-0.5 text-[10px] rounded-full font-bold ${
+                      className={`ml-1 px-1.5 py-0.5 text-xs rounded-full font-semibold ${
                         updateFilter === key
                           ? "bg-primary-foreground text-primary"
                           : "bg-warning/15 text-warning border border-warning/30"
@@ -1113,7 +1112,7 @@ export function PluginsTab({
             </div>
           )}
 
-          <div className="border rounded-lg overflow-hidden">
+          <div className="border border-border/75 bg-card rounded-xl overflow-hidden shadow-2xs">
             <div className="overflow-x-auto">
               <table className="w-full text-sm">
               <thead className="border-b bg-muted/40">
@@ -1317,7 +1316,7 @@ export function PluginsTab({
                               <Button
                                 size="sm"
                                 variant="ghost"
-                                className="h-7 px-2 text-xs text-muted-foreground hover:bg-muted"
+                                className="px-2.5 text-xs text-muted-foreground hover:bg-muted"
                                 disabled={isManaging}
                                 onClick={() =>
                                   setActionDialogState({
@@ -1333,7 +1332,7 @@ export function PluginsTab({
                               <Button
                                 size="sm"
                                 variant="ghost"
-                                className="h-7 px-2 text-xs text-primary font-medium hover:bg-primary/5"
+                                className="px-2.5 text-xs text-primary font-medium hover:bg-primary/5"
                                 disabled={isManaging}
                                 onClick={() =>
                                   setActionDialogState({
@@ -1352,7 +1351,7 @@ export function PluginsTab({
                               <Button
                                 size="sm"
                                 variant="ghost"
-                                className="h-7 px-2 text-xs text-muted-foreground hover:bg-muted"
+                                className="px-2.5 text-xs text-muted-foreground hover:bg-muted"
                                 disabled={isManaging}
                                 onClick={() => {
                                   setEditConstraintPlugin(p);
@@ -1372,7 +1371,7 @@ export function PluginsTab({
                                 <Button
                                   size="sm"
                                   variant="ghost"
-                                  className="h-7 px-2 text-xs text-primary hover:text-primary hover:bg-primary/10"
+                                  className="px-2.5 text-xs text-primary hover:text-primary hover:bg-primary/10"
                                   disabled={isManaging}
                                   onClick={() =>
                                     setActionDialogState({
@@ -1396,7 +1395,7 @@ export function PluginsTab({
                                 <Button
                                   size="sm"
                                   variant="ghost"
-                                  className="h-7 px-2 text-xs text-primary hover:text-primary hover:bg-primary/10"
+                                  className="px-2.5 text-xs text-primary hover:text-primary hover:bg-primary/10"
                                   disabled={isManaging}
                                   onClick={() =>
                                     setLinkGithubInitial({
@@ -1420,7 +1419,7 @@ export function PluginsTab({
                               <Button
                                 size="sm"
                                 variant="ghost"
-                                className="h-7 px-2 text-xs hover:bg-muted"
+                                className="px-2.5 text-xs hover:bg-muted"
                                 disabled={isManaging}
                                 onClick={() =>
                                   setActionDialogState({
@@ -1447,7 +1446,7 @@ export function PluginsTab({
                                 <Button
                                   size="sm"
                                   variant="ghost"
-                                  className="h-7 px-2 text-xs text-warning hover:text-warning hover:bg-warning/10"
+                                  className="px-2.5 text-xs text-warning hover:text-warning hover:bg-warning/10"
                                   disabled={
                                     isManaging || updateCustomMutation.isPending
                                   }
@@ -1477,7 +1476,7 @@ export function PluginsTab({
                               <Button
                                 size="sm"
                                 variant="ghost"
-                                className="h-7 px-2 text-xs text-destructive hover:text-destructive hover:bg-destructive/5"
+                                className="px-2.5 text-xs text-destructive hover:text-destructive hover:bg-destructive/5"
                                 disabled={isManaging}
                                 onClick={() => {
                                   if (customPlugin) {
@@ -1502,7 +1501,7 @@ export function PluginsTab({
                               <Button
                                 size="sm"
                                 variant="ghost"
-                                className="h-7 px-2 text-xs text-destructive hover:text-destructive hover:bg-destructive/5"
+                                className="px-2.5 text-xs text-destructive hover:text-destructive hover:bg-destructive/5"
                                 disabled={isManaging}
                                 onClick={() =>
                                   setActionDialogState({
@@ -1606,7 +1605,7 @@ export function PluginsTab({
                                         <Button
                                           size="sm"
                                           variant="outline"
-                                          className="h-7 px-2.5 text-xs gap-1.5"
+                                          className="px-2.5 text-xs gap-1.5"
                                           onClick={() =>
                                             setLinkGithubInitial({
                                               name: p.name,

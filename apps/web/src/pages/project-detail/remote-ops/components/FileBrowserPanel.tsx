@@ -192,7 +192,7 @@ export function FileBrowserPanel({
                     type="button"
                     size="sm"
                     variant={isActive ? "secondary" : "ghost"}
-                    className="h-7 px-2.5 text-xs"
+                    className="px-2.5 text-xs"
                     onClick={() => onNavigatePath(root.path)}
                   >
                     {root.label}
@@ -269,7 +269,7 @@ export function FileBrowserPanel({
                       className="flex min-w-0 flex-1 items-center gap-2 text-left text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded"
                     >
                       {item.type === "directory" ? (
-                        <Folder className="h-4 w-4 shrink-0 text-amber-500" />
+                        <Folder className="h-4 w-4 shrink-0 text-warning" />
                       ) : (
                         <FileCode2 className="h-4 w-4 shrink-0 text-muted-foreground" />
                       )}

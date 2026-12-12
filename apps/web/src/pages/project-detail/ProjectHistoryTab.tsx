@@ -130,11 +130,11 @@ export function ProjectHistoryTab({ projectId }: { projectId: number }) {
                 <div className="min-w-0 flex-1 space-y-1">
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="text-sm font-medium">{formatAction(event)}</span>
-                    <Badge variant="outline" className="text-[10px] capitalize">
+                    <Badge variant="outline" className="text-xs capitalize">
                       {event.kind === "operation" ? "Operation" : "Change"}
                     </Badge>
                     {event.status && (
-                      <Badge variant="outline" className={`text-[10px] capitalize ${statusTone(event.status)}`}>
+                      <Badge variant="outline" className={`text-xs capitalize ${statusTone(event.status)}`}>
                         {event.status.replace(/_/g, " ")}
                       </Badge>
                     )}

@@ -152,7 +152,7 @@ export function EnvEditorPanel({
                             type="button"
                             variant="ghost"
                             size="icon"
-                            className="h-6 w-6"
+                            className="h-8 w-8"
                             aria-label={`Reveal ${variable.key}`}
                             onClick={() => setRevealKey(variable.key)}
                           >

@@ -136,23 +136,23 @@ export function AddPluginDialog({
               </div>
             )}
             {searchResults.length > 0 && (
-              <div className="border rounded-md divide-y max-h-48 overflow-y-auto bg-muted/10 mt-1.5">
+              <div className="border border-border/75 rounded-xl divide-y divide-border/50 max-h-48 overflow-y-auto bg-card mt-1.5">
                 {searchResults.map((p) => (
                   <div
                     key={p.slug}
                     className="p-2.5 flex items-start justify-between gap-4 hover:bg-muted/30 transition-colors text-xs"
                   >
-                    <div className="space-y-0.5">
+                    <div className="space-y-0.5 min-w-0">
                       <span className="font-semibold text-foreground">
                         {p.name}
                       </span>
-                      <span className="text-[10px] bg-muted px-1 py-0.5 rounded text-muted-foreground ml-1.5 font-mono">
+                      <span className="text-xs bg-muted px-1.5 py-0.5 rounded text-muted-foreground ml-1.5 font-mono">
                         {p.slug}
                       </span>
-                      <p className="text-muted-foreground line-clamp-1 text-[11px]">
+                      <p className="text-muted-foreground line-clamp-1 text-xs">
                         {p.short_description}
                       </p>
-                      <p className="text-[10px] text-muted-foreground/80">
+                      <p className="text-xs text-muted-foreground/85">
                         By {p.author}
                       </p>
                     </div>
@@ -160,7 +160,7 @@ export function AddPluginDialog({
                       type="button"
                       size="sm"
                       variant="outline"
-                      className="h-7 text-xs px-2 shrink-0"
+                      className="px-2.5 shrink-0"
                       onClick={() => {
                         setSlug(p.slug);
                         setSearchQuery("");

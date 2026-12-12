@@ -32,7 +32,7 @@ export function EnvCard({
         <StatusBadge
           status={isProd ? "critical" : env.type}
           label={env.type}
-          className="text-[11px] px-2 py-0"
+          className="text-xs"
         />
       </div>
       <p className="text-xs text-muted-foreground flex items-center gap-1.5">

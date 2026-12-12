@@ -667,14 +667,14 @@ export function ThemesTab({
                         <Button
                           size="sm"
                           variant="ghost"
-                          className="h-7 px-2 text-xs"
+                          className="px-2.5 text-xs"
                           onClick={() => enqueueManage("activate", theme.slug)}
                           disabled={isBusy}
                         >
                           {isBusy ? (
-                            <Loader2 className="h-3 w-3 animate-spin" />
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
                           ) : (
-                            <CheckCircle2 className="h-3 w-3 mr-1" />
+                            <CheckCircle2 className="h-3.5 w-3.5 mr-1" />
                           )}
                           Activate
                         </Button>
@@ -682,14 +682,14 @@ export function ThemesTab({
                           <Button
                             size="sm"
                             variant="ghost"
-                            className="h-7 px-2 text-xs"
+                            className="px-2.5 text-xs"
                             onClick={() => enqueueManage("update", theme.slug)}
                             disabled={isBusy}
                           >
                             {isBusy ? (
-                              <Loader2 className="h-3 w-3 animate-spin" />
+                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
                             ) : (
-                              <RefreshCw className="h-3 w-3 mr-1" />
+                              <RefreshCw className="h-3.5 w-3.5 mr-1" />
                             )}
                             Update
                           </Button>
@@ -697,14 +697,15 @@ export function ThemesTab({
                         <Button
                           size="sm"
                           variant="ghost"
-                          className="h-7 px-2 text-xs text-destructive hover:text-destructive"
+                          className="px-2.5 text-xs text-destructive hover:text-destructive"
+                          aria-label={`Delete ${theme.name}`}
                           onClick={() => enqueueManage("delete", theme.slug)}
                           disabled={isBusy}
                         >
                           {isBusy ? (
-                            <Loader2 className="h-3 w-3 animate-spin" />
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
                           ) : (
-                            <Trash2 className="h-3 w-3" />
+                            <Trash2 className="h-3.5 w-3.5" />
                           )}
                         </Button>
                       </div>

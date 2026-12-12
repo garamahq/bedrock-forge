@@ -492,7 +492,7 @@ function ProjectCard({
 
   return (
     <Card
-      className={`group relative cursor-pointer hover:border-primary/40 hover:shadow-lg transition-all duration-300 hover:-translate-y-0.5 bg-card/90 backdrop-blur-sm border-border/60 ${
+      className={`group relative cursor-pointer hover:border-primary/40 hover:shadow-lg transition-[border-color,box-shadow,transform] duration-200 hover:-translate-y-0.5 bg-card border-border/75 ${
         selected ? "border-primary bg-primary/5 ring-1 ring-primary shadow-sm" : ""
       }`}
       onClick={onClick}
@@ -621,19 +621,19 @@ function ProjectCard({
               </a>
               <Badge
                 variant="outline"
-                className="text-[10px] px-1.5 py-0 shrink-0"
+                className="text-xs px-1.5 py-0 shrink-0 capitalize"
               >
                 {env.type}
               </Badge>
               {lastBackup ? (
                 <span
-                  className="text-[10px] text-muted-foreground shrink-0"
+                  className="text-xs text-muted-foreground shrink-0 tabular-nums"
                   title={`Last backup: ${lastBackup.status}`}
                 >
                   {relativeTime(lastBackup.created_at)}
                 </span>
               ) : (
-                <span className="text-[10px] text-warning shrink-0">
+                <span className="text-xs text-warning shrink-0">
                   no backup
                 </span>
               )}
@@ -892,7 +892,7 @@ export function ProjectsPage() {
   };
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-6">
       <PageHeader title="Projects">
         <DropdownMenu>
           <DropdownMenuTrigger asChild>

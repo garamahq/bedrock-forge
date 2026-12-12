@@ -88,7 +88,7 @@ export function PostureSummaryRow({
               <span className="text-3xl font-extrabold tracking-tight">
                 {score !== null ? score : "—"}
               </span>
-              <span className="text-[10px] font-bold uppercase tracking-widest opacity-80 mt-[-2px]">
+              <span className="text-xs font-bold uppercase tracking-wider opacity-80 mt-0.5">
                 SCORE
               </span>
             </div>
@@ -194,7 +194,7 @@ export function PostureSummaryRow({
               href="https://github.com/garamahq/wp-secure-guard"
               target="_blank"
               rel="noreferrer"
-              className="text-[11px] text-muted-foreground hover:text-foreground flex items-center gap-1"
+              className="text-xs text-muted-foreground hover:text-foreground flex items-center gap-1"
             >
               garamahq/wp-secure-guard
               <ExternalLink className="h-3 w-3" />
@@ -205,7 +205,7 @@ export function PostureSummaryRow({
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-3 pt-1 text-xs">
-          <div className="rounded-lg bg-muted/40 p-3 border border-border/40 space-y-2">
+          <div className="rounded-lg bg-muted/40 p-3 border border-border/50 space-y-2">
             <div className="flex items-center justify-between">
               <span className="text-muted-foreground">Plugin Status:</span>
               {openFindings.some(
@@ -213,11 +213,11 @@ export function PostureSummaryRow({
                   f.category === "SECURE_GUARD" &&
                   f.title.toLowerCase().includes("not active"),
               ) ? (
-                <Badge variant="warning" className="text-[10px]">
+                <Badge variant="warning" className="text-xs">
                   Not Active
                 </Badge>
               ) : (
-                <Badge variant="success" className="text-[10px]">
+                <Badge variant="success" className="text-xs">
                   Active & Protected
                 </Badge>
               )}
@@ -229,11 +229,11 @@ export function PostureSummaryRow({
                   f.category === "SECURE_GUARD" &&
                   f.title.toLowerCase().includes("watchdog"),
               ) ? (
-                <Badge variant="secondary" className="text-[10px]">
+                <Badge variant="secondary" className="text-xs">
                   Not Deployed
                 </Badge>
               ) : (
-                <Badge variant="success" className="text-[10px]">
+                <Badge variant="success" className="text-xs">
                   Deployed & Enforcing
                 </Badge>
               )}
@@ -242,7 +242,7 @@ export function PostureSummaryRow({
 
           <div className="space-y-2 pt-1">
             <div className="flex items-center gap-2">
-              <Label className="text-[11px] shrink-0 text-muted-foreground">
+              <Label className="text-xs shrink-0 text-muted-foreground">
                 Preset:
               </Label>
               <Select

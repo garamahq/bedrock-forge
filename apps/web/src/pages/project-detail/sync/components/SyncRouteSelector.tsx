@@ -50,7 +50,7 @@ function EnvEndpointCard({
             {title}
           </span>
           {hint && (
-            <span className="text-[11px] text-muted-foreground truncate">
+            <span className="text-xs text-muted-foreground truncate">
               {hint}
             </span>
           )}
@@ -59,7 +59,7 @@ function EnvEndpointCard({
           <StatusBadge
             status={isProdTarget ? "critical" : selected.type}
             label={selected.type}
-            className="text-[11px] px-2 py-0"
+            className="text-xs"
           />
         )}
       </div>
@@ -96,16 +96,16 @@ function EnvEndpointCard({
             {isTarget && (
               <Badge
                 variant={selected.google_drive_folder_id ? "success" : "warning"}
-                className="text-[10px] px-1.5 py-0 gap-1 shrink-0"
+                className="text-xs px-2 py-0.5 gap-1 shrink-0"
               >
-                <HardDrive className="h-2.5 w-2.5" />
+                <HardDrive className="h-3 w-3" />
                 {selected.google_drive_folder_id ? "Drive ready" : "No Drive"}
               </Badge>
             )}
           </div>
           {selected.url && (
-            <p className="flex items-center gap-1.5 text-primary truncate font-mono text-[11px]">
-              <Globe className="h-3 w-3 shrink-0 opacity-70" />
+            <p className="flex items-center gap-1.5 text-primary truncate font-mono text-xs">
+              <Globe className="h-3.5 w-3.5 shrink-0 opacity-70" />
               <span className="truncate">{selected.url}</span>
             </p>
           )}
@@ -142,7 +142,7 @@ export function SyncRouteSelector({
     <div className="rounded-xl border border-border/75 bg-card/60 p-4 sm:p-5 space-y-3 shadow-2xs">
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-2">
-          <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-primary/10 text-primary text-[11px] font-bold tabular-nums">
+          <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-primary/10 text-primary text-xs font-bold tabular-nums">
             1
           </span>
           <h4 className="text-sm font-semibold">Select Source &amp; Target</h4>
@@ -153,7 +153,7 @@ export function SyncRouteSelector({
             variant="ghost"
             size="sm"
             onClick={onSwap}
-            className="h-7 px-2 text-xs gap-1 text-muted-foreground hover:text-foreground"
+            className="px-2.5 text-xs gap-1 text-muted-foreground hover:text-foreground"
           >
             <ArrowLeftRight className="h-3.5 w-3.5" />
             Swap

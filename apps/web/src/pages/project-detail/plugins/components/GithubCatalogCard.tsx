@@ -51,11 +51,11 @@ export function GithubCatalogCard({
   onTogglePlugin,
 }: GithubCatalogCardProps) {
   return (
-    <div id="github-catalog-section" className="border rounded-lg overflow-hidden">
-      <div className="flex flex-wrap items-center gap-2 px-4 py-2.5 border-b bg-muted/20">
+    <div id="github-catalog-section" className="border border-border/75 bg-card rounded-xl overflow-hidden shadow-2xs">
+      <div className="flex flex-wrap items-center gap-2 px-4 py-3 border-b border-border/60 bg-muted/30">
         <div className="flex items-center gap-2">
           <GitBranch className="h-4 w-4 text-primary" />
-          <span className="text-sm font-medium">GitHub Catalog</span>
+          <span className="text-sm font-semibold">GitHub Catalog</span>
           <Badge variant="secondary" className="text-xs tabular-nums">
             {rows.length}
           </Badge>
@@ -65,7 +65,6 @@ export function GithubCatalogCard({
               label={
                 githubTokenConfigured ? "Token configured" : "No GitHub token"
               }
-              className="text-[10px]"
             />
           )}
         </div>
@@ -76,35 +75,35 @@ export function GithubCatalogCard({
           <Button
             size="sm"
             variant="outline"
-            className="h-7 px-2 text-xs gap-1"
+            className="px-2.5 text-xs gap-1.5"
             asChild
           >
             <Link to="/settings/integrations?subtab=github">
-              <Key className="h-3 w-3" />
+              <Key className="h-3.5 w-3.5" />
               GitHub Token
             </Link>
           </Button>
           <Button
             size="sm"
             variant="outline"
-            className="h-7 px-2 text-xs gap-1"
+            className="px-2.5 text-xs gap-1.5"
             onClick={onOpenRegister}
           >
-            <Plus className="h-3 w-3" />
+            <Plus className="h-3.5 w-3.5" />
             Register GitHub Plugin
           </Button>
           {rows.length > 0 && (
             <Button
               size="sm"
               variant="ghost"
-              className="h-7 px-2 text-xs gap-1.5"
+              className="px-2.5 text-xs gap-1.5"
               onClick={onCheckVersions}
               disabled={!selectedEnvId || isManaging || isCheckingVersions}
             >
               {isCheckingVersions ? (
-                <Loader2 className="h-3 w-3 animate-spin" />
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
               ) : (
-                <RefreshCw className="h-3 w-3" />
+                <RefreshCw className="h-3.5 w-3.5" />
               )}
               Check versions
             </Button>
@@ -157,7 +156,7 @@ export function GithubCatalogCard({
                       <span className="font-medium">{row.catalog.name}</span>
                       <Badge
                         variant="outline"
-                        className="text-[10px] capitalize"
+                        className="text-xs capitalize"
                       >
                         {row.catalog.type}
                       </Badge>
@@ -177,7 +176,7 @@ export function GithubCatalogCard({
                       <span className="truncate">{row.catalog.repo_url}</span>
                       <ExternalLink className="h-3 w-3 shrink-0" />
                     </a>
-                    <p className="font-mono text-[11px] text-muted-foreground/80">
+                    <p className="font-mono text-xs text-muted-foreground/85">
                       path: {row.catalog.repo_path || "."}
                     </p>
                   </td>
@@ -224,7 +223,7 @@ export function GithubCatalogCard({
                           <Button
                             size="sm"
                             variant="ghost"
-                            className="h-7 px-2 text-xs text-muted-foreground hover:bg-muted"
+                            className="px-2.5 text-xs text-muted-foreground hover:bg-muted"
                             disabled={isManaging}
                             onClick={() =>
                               onTogglePlugin(row.catalog.slug, "deactivate")
@@ -236,7 +235,7 @@ export function GithubCatalogCard({
                           <Button
                             size="sm"
                             variant="ghost"
-                            className="h-7 px-2 text-xs text-primary font-medium hover:bg-primary/5"
+                            className="px-2.5 text-xs text-primary font-medium hover:bg-primary/5"
                             disabled={isManaging}
                             onClick={() =>
                               onTogglePlugin(row.catalog.slug, "activate")
@@ -249,18 +248,18 @@ export function GithubCatalogCard({
                         <Button
                           size="sm"
                           variant="ghost"
-                          className="h-7 px-2 text-xs text-primary font-medium hover:bg-primary/5"
+                          className="px-2.5 text-xs text-primary font-medium hover:bg-primary/5"
                           disabled={isManaging || isInstalling}
                           onClick={() => onInstall(row.catalog.id)}
                         >
-                          <Plus className="h-3 w-3 mr-1" />
+                          <Plus className="h-3.5 w-3.5 mr-1" />
                           Install Release
                         </Button>
                       ) : (
                         <Button
                           size="sm"
                           variant="ghost"
-                          className={`h-7 px-2 text-xs ${
+                          className={`px-2.5 text-xs ${
                             row.updateAvailable
                               ? "text-warning hover:text-warning hover:bg-warning/10 font-medium"
                               : "hover:bg-muted"
@@ -269,7 +268,7 @@ export function GithubCatalogCard({
                           onClick={() => onUpdate(row.catalog.id)}
                           title="Deploy latest GitHub Release tag onto this environment"
                         >
-                          <RotateCcw className="h-3 w-3 mr-1" />
+                          <RotateCcw className="h-3.5 w-3.5 mr-1" />
                           {row.updateAvailable
                             ? `Update to ${row.latestVersion}`
                             : !row.entry && row.scanned
@@ -281,12 +280,12 @@ export function GithubCatalogCard({
                         <Button
                           size="sm"
                           variant="ghost"
-                          className="h-7 px-2 text-xs text-destructive hover:text-destructive hover:bg-destructive/5"
+                          className="px-2.5 text-xs text-destructive hover:text-destructive hover:bg-destructive/5"
                           disabled={isManaging || isUninstalling}
                           onClick={() => onUninstall(row.catalog.id)}
                           title="Remove custom plugin from this environment"
                         >
-                          <Trash2 className="h-3 w-3 mr-1" />
+                          <Trash2 className="h-3.5 w-3.5 mr-1" />
                           Remove
                         </Button>
                       )}

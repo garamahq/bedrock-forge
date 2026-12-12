@@ -237,7 +237,7 @@ export function SchedulePanel({
                           }
                           className="rounded accent-primary"
                         />
-                        <span className="text-[11px] truncate">{label}</span>
+                        <span className="text-xs truncate">{label}</span>
                       </label>
                     );
                   })}

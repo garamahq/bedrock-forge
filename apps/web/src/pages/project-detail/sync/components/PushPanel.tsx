@@ -188,7 +188,7 @@ export function PushPanel({
       {/* Step 2: Scope & Protections */}
       <div className="rounded-xl border border-border/75 bg-card/60 p-4 sm:p-5 space-y-4 shadow-2xs">
         <div className="flex items-center gap-2">
-          <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-primary/10 text-primary text-[11px] font-bold tabular-nums">
+          <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-primary/10 text-primary text-xs font-bold tabular-nums">
             2
           </span>
           <h4 className="text-sm font-semibold">What to sync</h4>
@@ -200,10 +200,10 @@ export function PushPanel({
               key={value}
               type="button"
               onClick={() => setScope(value as Scope)}
-              className={`rounded-xl border p-3.5 text-left transition-all duration-150 space-y-1 ${
+              className={`rounded-xl border p-3.5 text-left transition-[border-color,background-color,box-shadow] duration-150 space-y-1 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
                 scope === value
                   ? "border-primary/80 bg-primary/10 shadow-xs ring-1 ring-primary/30"
-                  : "border-border/60 bg-background/60 hover:border-border hover:bg-muted/40"
+                  : "border-border/70 bg-background/60 hover:border-border hover:bg-muted/40"
               }`}
             >
               <div className="flex items-center gap-2 text-sm font-semibold">
@@ -229,18 +229,18 @@ export function PushPanel({
             </div>
             <div className="flex flex-wrap gap-1.5">
               {target.protected_tables?.map((t) => (
-                <Badge key={`tbl-${t}`} variant="secondary" className="font-mono text-[11px]">
+                <Badge key={`tbl-${t}`} variant="secondary" className="font-mono text-xs">
                   Table: {t}
                 </Badge>
               ))}
               {target.protected_post_types?.map((cpt) => (
-                <Badge key={`cpt-${cpt}`} variant="outline" className="font-mono text-[11px]">
+                <Badge key={`cpt-${cpt}`} variant="outline" className="font-mono text-xs">
                   Post type: {cpt}
                 </Badge>
               ))}
               {target.sql_protection_queries &&
                 target.sql_protection_queries.length > 0 && (
-                  <Badge variant="outline" className="text-[11px]">
+                  <Badge variant="outline" className="text-xs">
                     {target.sql_protection_queries.length} post-import SQL query/queries
                   </Badge>
                 )}

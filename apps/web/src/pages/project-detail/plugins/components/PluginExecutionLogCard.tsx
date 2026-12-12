@@ -21,7 +21,7 @@ export function PluginExecutionLogCard({
   onResetAndRefresh,
 }: PluginExecutionLogCardProps): React.ReactElement {
   return (
-    <Card className="border border-border/80 bg-card/60 backdrop-blur-sm shadow-sm transition-colors duration-300 overflow-hidden">
+    <Card className="border-border/75 bg-card shadow-2xs transition-colors overflow-hidden">
       <CardHeader className="flex flex-row items-center justify-between space-y-0 py-3 px-4 bg-muted/40 border-b border-border/60">
         <div className="flex items-center gap-2">
           <Terminal className="h-4 w-4 text-primary animate-pulse" />
@@ -35,21 +35,18 @@ export function PluginExecutionLogCard({
               status="running"
               showDot
               pulse
-              className="text-[10px]"
             />
           )}
           {status === "completed" && (
             <StatusBadge
               status="completed"
               label="Success"
-              className="text-[10px]"
             />
           )}
           {status === "failed" && (
             <StatusBadge
               status="failed"
               label="Failed"
-              className="text-[10px]"
             />
           )}
           <Button

@@ -124,7 +124,7 @@ export function PreflightReportCard({
                   <p className="font-medium leading-snug">{item.title}</p>
                   {isAlertRow && (
                     <span
-                      className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-medium shrink-0 ${meta.badge}`}
+                      className={`inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-medium shrink-0 ${meta.badge}`}
                     >
                       {meta.rowLabel}
                     </span>
@@ -146,10 +146,10 @@ export function PreflightReportCard({
                           type="button"
                           variant="outline"
                           size="sm"
-                          className="h-7 text-xs gap-1.5"
+                          className="text-xs gap-1.5"
                           onClick={onConfigureTarget}
                         >
-                          <Settings className="h-3 w-3" />
+                          <Settings className="h-3.5 w-3.5" />
                           Configure Environment
                         </Button>
                       ) : configureEnvironmentHref ? (
@@ -157,10 +157,10 @@ export function PreflightReportCard({
                           asChild
                           variant="outline"
                           size="sm"
-                          className="h-7 text-xs gap-1.5"
+                          className="text-xs gap-1.5"
                         >
                           <Link to={configureEnvironmentHref}>
-                            <Settings className="h-3 w-3" />
+                            <Settings className="h-3.5 w-3.5" />
                             Configure Environment
                           </Link>
                         </Button>

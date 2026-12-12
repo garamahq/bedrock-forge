@@ -233,7 +233,7 @@ function ProjectHeader({
           <Button
             variant="outline"
             size="sm"
-            className="shadow-sm hover:bg-accent/60 transition-all duration-200 border-border/60 hover:border-border"
+            className="shadow-2xs hover:bg-accent/70 border-border/75 hover:border-border"
             onClick={onEdit}
           >
             <Pencil className="h-3.5 w-3.5 mr-1.5 text-muted-foreground" />
@@ -591,7 +591,7 @@ export function ProjectDetailPage() {
           <div className="space-y-1">
             <div className="h-2 rounded-full bg-muted overflow-hidden">
               <div
-                className={`h-2 rounded-full transition-all duration-300 ${
+                className={`h-2 rounded-full transition-[width,background-color] duration-300 ${
                   jobStatus === "failed"
                     ? "bg-destructive"
                     : jobStatus === "completed"
@@ -679,7 +679,7 @@ export function ProjectDetailPage() {
                   "None configured"}
               </p>
               {project.github_repo && (
-                <p className="text-[11px] font-mono text-muted-foreground mt-1 truncate">
+                <p className="text-xs font-mono text-muted-foreground mt-1 truncate">
                   {project.github_repo}
                 </p>
               )}
@@ -689,8 +689,8 @@ export function ProjectDetailPage() {
 
         {/* Project Notes Column */}
         <div className="flex w-full">
-          <Card className="border border-border/40 rounded-xl shadow-sm backdrop-blur-sm bg-card overflow-hidden w-full flex flex-col h-full">
-            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-3 border-b border-border/20 px-5 py-4 shrink-0">
+          <Card className="border-border/75 bg-card overflow-hidden w-full flex flex-col h-full">
+            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-3 border-b border-border/50 px-5 py-4 shrink-0">
               <CardTitle className="text-sm font-semibold tracking-tight">
                 Project Notes
               </CardTitle>
@@ -776,8 +776,8 @@ export function ProjectDetailPage() {
 
         {/* Quick Links Column */}
         <div className="flex w-full">
-          <Card className="border border-border/40 rounded-xl shadow-sm backdrop-blur-sm bg-card overflow-hidden w-full flex flex-col h-full">
-            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-3 border-b border-border/20 px-5 py-4 shrink-0">
+          <Card className="border-border/75 bg-card overflow-hidden w-full flex flex-col h-full">
+            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-3 border-b border-border/50 px-5 py-4 shrink-0">
               <CardTitle className="text-sm font-semibold tracking-tight">
                 Quick Links & Custom Info
               </CardTitle>
@@ -809,13 +809,13 @@ export function ProjectDetailPage() {
                   {project.links.map((link, idx) => (
                     <div
                       key={idx}
-                      className="group flex items-center justify-between p-2.5 rounded-lg border border-border/20 bg-muted/10 hover:bg-muted/30 transition-all animate-in fade-in-50 duration-200"
+                      className="group flex items-center justify-between p-2.5 rounded-lg border border-border/50 bg-muted/20 hover:bg-muted/40 transition-colors"
                     >
                       {link.isText ? (
                         <div className="flex items-start gap-2.5 text-sm text-foreground font-medium min-w-0 flex-1 mr-2">
                           <FileText className="h-4 w-4 text-muted-foreground shrink-0 mt-0.5" />
                           <div className="min-w-0 flex-1">
-                            <span className="text-xs text-muted-foreground/70 block font-normal tracking-wide uppercase text-[10px] mb-0.5">
+                            <span className="text-xs text-muted-foreground block font-medium mb-0.5">
                               {link.label}
                             </span>
                             <span className="break-all whitespace-pre-wrap select-text text-xs leading-relaxed font-mono bg-muted/40 px-1.5 py-0.5 rounded border border-border/10 inline-block w-full">
@@ -960,7 +960,7 @@ export function ProjectDetailPage() {
               <Globe className="h-3.5 w-3.5 opacity-80" />
               Environments
               {environments.length > 0 && (
-                <span className="ml-0.5 text-[11px] bg-muted px-1.5 py-0 rounded-full font-semibold tabular-nums border border-border/50">
+                <span className="ml-0.5 text-xs bg-muted px-1.5 py-0 rounded-full font-semibold tabular-nums border border-border/60">
                   {environments.length}
                 </span>
               )}

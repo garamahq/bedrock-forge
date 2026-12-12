@@ -120,7 +120,7 @@ export function EnvironmentCard({
   }
 
   return (
-    <Card className="flex flex-col border-border/60 hover:border-border transition-all duration-200 shadow-xs hover:shadow-md bg-card/90 backdrop-blur-sm">
+    <Card className="flex flex-col border-border/75 hover:border-border transition-[border-color,box-shadow] duration-200 shadow-2xs hover:shadow-md bg-card">
       {isProvisioning && (
         <div className="px-4 py-2 bg-info/10 border-b border-info/25 flex items-center gap-2 text-sm text-info rounded-t-lg">
           <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" />
@@ -254,7 +254,7 @@ export function EnvironmentCard({
                     setShowAddTag(false);
                   }}
                 >
-                  <SelectTrigger className="h-6 text-xs w-32">
+                  <SelectTrigger className="h-8 text-xs w-36">
                     <SelectValue placeholder="Add tag…" />
                   </SelectTrigger>
                   <SelectContent>

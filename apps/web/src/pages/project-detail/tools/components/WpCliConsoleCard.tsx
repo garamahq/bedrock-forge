@@ -165,7 +165,7 @@ export function WpCliConsoleCard({
                         <PresetIcon className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
                         <span>{p.label}</span>
                       </span>
-                      <span className="text-muted-foreground text-[10px] block font-mono">
+                      <span className="text-muted-foreground text-xs block font-mono">
                         wp {p.command}
                       </span>
                     </SelectItem>
@@ -210,7 +210,7 @@ export function WpCliConsoleCard({
         {/* History Pills */}
         {history.length > 0 && (
           <div className="flex items-center gap-1.5 flex-wrap text-xs text-muted-foreground">
-            <span className="text-[11px] font-medium shrink-0">Recent:</span>
+            <span className="text-xs font-medium shrink-0">Recent:</span>
             {history.map((h, i) => (
               <button
                 key={i}
@@ -219,7 +219,7 @@ export function WpCliConsoleCard({
                   setCommand(h);
                   if (selectedEnvId) cliMutation.mutate(h);
                 }}
-                className="font-mono text-[11px] bg-muted/50 hover:bg-muted text-muted-foreground hover:text-foreground px-2 py-0.5 rounded border border-border/40 transition-colors truncate max-w-[200px]"
+                className="font-mono text-xs bg-muted/50 hover:bg-muted text-muted-foreground hover:text-foreground px-2 py-0.5 rounded border border-border/50 transition-colors truncate max-w-[200px] cursor-pointer"
               >
                 {h}
               </button>
@@ -237,7 +237,7 @@ export function WpCliConsoleCard({
                 <span className="w-2.5 h-2.5 rounded-full bg-warning/75 inline-block" />
                 <span className="w-2.5 h-2.5 rounded-full bg-success/75 inline-block" />
               </div>
-              <span className="text-muted-foreground font-mono text-[11px]">
+              <span className="text-muted-foreground font-mono text-xs">
                 {output ? output.command : "console output"}
               </span>
             </div>
@@ -246,11 +246,11 @@ export function WpCliConsoleCard({
               <div className="flex items-center gap-2">
                 <Badge
                   variant={output.exitCode === 0 ? "success" : "destructive"}
-                  className="text-[10px] px-1.5 py-0 font-mono"
+                  className="text-xs px-1.5 py-0 font-mono"
                 >
                   exit {output.exitCode}
                 </Badge>
-                <span className="text-[11px] text-muted-foreground font-mono tabular-nums flex items-center gap-1">
+                <span className="text-xs text-muted-foreground font-mono tabular-nums flex items-center gap-1">
                   <Clock className="h-3 w-3" />
                   {output.durationMs < 1000
                     ? `${output.durationMs}ms`

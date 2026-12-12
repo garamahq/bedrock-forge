@@ -332,7 +332,7 @@ export function DriftTab({
                       <Button
                         variant="ghost"
                         size="sm"
-                        className="text-xs h-6"
+                        className="text-xs"
                         onClick={() => setShowMatchingPlugins((v) => !v)}
                       >
                         {showMatchingPlugins ? "Hide matching" : "Show all"}
@@ -370,7 +370,7 @@ export function DriftTab({
                                 <td className="px-3 py-1.5 font-mono break-all">
                                   {p.name || p.slug}
                                   {p.name && (
-                                    <span className="text-muted-foreground ml-1 text-[10px]">
+                                    <span className="text-muted-foreground ml-1 text-xs">
                                       ({p.slug})
                                     </span>
                                   )}
@@ -387,7 +387,7 @@ export function DriftTab({
                                     <StatusBadge
                                       status={p.status}
                                       variant={STATUS_VARIANT_MAP[p.status]}
-                                      className="text-[10px]"
+                                      className="text-xs"
                                     />
                                   </span>
                                 </td>

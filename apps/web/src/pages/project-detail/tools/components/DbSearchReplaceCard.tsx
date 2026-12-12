@@ -214,13 +214,13 @@ export function DbSearchReplaceCard({
         {result && (
           <div className="mt-4 rounded-lg border border-border/60 bg-muted/35 text-foreground overflow-hidden">
             <div className="flex items-center justify-between px-3 py-2 border-b border-border/60 bg-muted/60 text-xs">
-              <span className="font-mono text-[11px] text-muted-foreground">
+              <span className="font-mono text-xs text-muted-foreground">
                 {result.dryRun ? "Dry Run Report" : "Live Replacement Report"}
               </span>
               <div className="flex items-center gap-2">
                 <Badge
                   variant={result.exitCode === 0 ? "success" : "destructive"}
-                  className="text-[10px] px-1.5 py-0 font-mono"
+                  className="text-xs px-1.5 py-0 font-mono"
                 >
                   exit {result.exitCode}
                 </Badge>

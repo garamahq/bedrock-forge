@@ -39,7 +39,7 @@ export function JobProgressPanel({
                 <Button
                   variant="outline"
                   size="sm"
-                  className="h-7 text-xs gap-1.5 text-destructive border-destructive/40 hover:bg-destructive/10"
+                  className="text-xs gap-1.5 text-destructive border-destructive/40 hover:bg-destructive/10"
                   disabled={isCancelling}
                   onClick={onCancel}
                 >
@@ -49,9 +49,9 @@ export function JobProgressPanel({
               )}
             </div>
           </div>
-          <div className="w-full bg-muted rounded-full h-2">
+          <div className="w-full bg-muted rounded-full h-2 overflow-hidden">
             <div
-              className="bg-primary h-2 rounded-full transition-all"
+              className="bg-primary h-2 rounded-full transition-[width] duration-300"
               style={{ width: `${progress.progress}%` }}
             />
           </div>

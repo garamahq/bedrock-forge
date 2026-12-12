@@ -347,7 +347,7 @@ export function UpdatesSyncPanel({
                 type="button"
                 size="sm"
                 variant={mode === "selective" ? "default" : "ghost"}
-                className="h-7 px-2.5 text-xs"
+                className="px-2.5 text-xs"
                 onClick={() => setMode("selective")}
               >
                 <SlidersHorizontal className="h-3.5 w-3.5 mr-1.5" />
@@ -357,7 +357,7 @@ export function UpdatesSyncPanel({
                 type="button"
                 size="sm"
                 variant={mode === "lockfile" ? "default" : "ghost"}
-                className="h-7 px-2.5 text-xs"
+                className="px-2.5 text-xs"
                 onClick={() => setMode("lockfile")}
               >
                 <Lock className="h-3.5 w-3.5 mr-1.5" />

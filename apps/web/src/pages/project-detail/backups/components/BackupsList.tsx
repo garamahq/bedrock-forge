@@ -49,21 +49,21 @@ export function BackupsList({
   }
 
   return (
-    <div className="border border-border/60 rounded-xl overflow-hidden shadow-xs bg-card/60 backdrop-blur-sm">
+    <div className="border border-border/75 rounded-xl overflow-hidden shadow-2xs bg-card">
       <div className="overflow-x-auto">
         <table className="w-full text-sm">
-        <thead className="border-b border-border/50 bg-muted/40">
+        <thead className="border-b border-border/60 bg-muted/45">
           <tr>
-            <th className="text-left px-4 py-3 text-xs font-semibold text-muted-foreground uppercase tracking-wider">
+            <th className="text-left px-4 py-2.5 text-xs font-semibold text-muted-foreground">
               Type
             </th>
-            <th className="text-left px-4 py-3 text-xs font-semibold text-muted-foreground uppercase tracking-wider">
+            <th className="text-left px-4 py-2.5 text-xs font-semibold text-muted-foreground">
               Size
             </th>
-            <th className="text-left px-4 py-3 text-xs font-semibold text-muted-foreground uppercase tracking-wider">
+            <th className="text-left px-4 py-2.5 text-xs font-semibold text-muted-foreground">
               Status
             </th>
-            <th className="text-left px-4 py-3 text-xs font-semibold text-muted-foreground uppercase tracking-wider">
+            <th className="text-left px-4 py-2.5 text-xs font-semibold text-muted-foreground">
               Created
             </th>
             <th className="w-36" />
