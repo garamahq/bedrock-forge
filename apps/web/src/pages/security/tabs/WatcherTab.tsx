@@ -70,7 +70,7 @@ export function WatcherTab({ servers }: { servers: ServerSummary[] }) {
       <div className="bg-card p-5 rounded-lg border border-border shadow-sm space-y-2">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2.5">
-            <Radio className="h-5 w-5 text-success animate-pulse" />
+            <Radio className="h-5 w-5 text-muted-foreground" />
             <h3 className="font-semibold text-sm text-foreground">
               Continuous Threat Watcher & Real-Time Security Telemetry
             </h3>

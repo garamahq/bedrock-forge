@@ -1,5 +1,5 @@
 import React from "react";
-import { Globe, Shield, Type } from "lucide-react";
+import { AlertCircle, CheckCircle2, Clock, Globe, Shield, Type } from "lucide-react";
 import { isMonitorWorking } from "@bedrock-forge/shared";
 import type { Monitor } from "../types";
 
@@ -11,16 +11,12 @@ export function StatusDot({
   isUp?: boolean | null;
 }): React.ReactElement {
   if (status === null && (isUp === null || isUp === undefined)) {
-    return <span className="inline-block w-2 h-2 rounded-full bg-muted" />;
+    return <Clock className="h-3.5 w-3.5 text-muted-foreground/60 inline-block shrink-0" />;
   }
-  return (
-    <span
-      className={`inline-block w-2 h-2 rounded-full ${
-        isMonitorWorking({ last_status: status, last_is_up: isUp })
-          ? "bg-success"
-          : "bg-destructive"
-      }`}
-    />
+  return isMonitorWorking({ last_status: status, last_is_up: isUp }) ? (
+    <CheckCircle2 className="h-3.5 w-3.5 text-muted-foreground inline-block shrink-0" />
+  ) : (
+    <AlertCircle className="h-3.5 w-3.5 text-destructive inline-block shrink-0" />
   );
 }
 
@@ -43,7 +39,7 @@ export function SslBadge({
       ? "text-destructive"
       : days <= 30
         ? "text-warning"
-        : "text-success";
+        : "text-muted-foreground";
   return (
     <span
       title={`SSL: ${days}d remaining${monitor.ssl_issuer ? " · " + monitor.ssl_issuer : ""}`}
@@ -71,7 +67,7 @@ export function DnsBadge({
   return (
     <span title={`DNS: ${monitor.dns_resolves ? "resolves" : "FAILED"}`}>
       <Globe
-        className={`h-3 w-3 ${monitor.dns_resolves ? "text-success" : "text-destructive"}`}
+        className={`h-3 w-3 ${monitor.dns_resolves ? "text-muted-foreground" : "text-destructive"}`}
       />
     </span>
   );

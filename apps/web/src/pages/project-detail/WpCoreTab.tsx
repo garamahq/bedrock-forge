@@ -600,7 +600,6 @@ export function WpCoreTab({ environments }: { environments: Environment[] }) {
               <StatusBadge
                 status={hasUpdate ? "warning" : "ready"}
                 label={hasUpdate ? "Update available" : "Up to date"}
-                showDot
                 className="text-xs"
               />
             </div>

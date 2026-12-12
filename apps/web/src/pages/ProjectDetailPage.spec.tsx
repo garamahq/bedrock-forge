@@ -40,7 +40,7 @@ beforeAll(() => {
 
 const mockProject = {
   id: 4,
-  name: "Alnosd Portal",
+  name: "Misaha (Roots Bedrock)",
   status: "active",
   client: { id: 1, name: "Lamah Client" },
   hosting_package: { id: 1, name: "Managed Pro", price_monthly: 50 },
@@ -120,7 +120,7 @@ describe("ProjectDetailPage", () => {
   it("hides EnvironmentQuickBar on project-wide tabs (environments, sync) and shows it on single-env tabs (deploy)", async () => {
     renderWithProviders(<ProjectDetailPage />);
 
-    expect(await screen.findByText("Alnosd Portal")).toBeVisible();
+    expect(await screen.findByText("Misaha (Roots Bedrock)")).toBeVisible();
     expect(screen.queryByText("Active environment")).not.toBeInTheDocument();
 
     await userEvent.click(screen.getByRole("tab", { name: /Git & Deploy/i }));
@@ -137,7 +137,7 @@ describe("ProjectDetailPage", () => {
     apiMocks.put.mockResolvedValue({ ...mockProject, links: [] });
 
     renderWithProviders(<ProjectDetailPage />);
-    expect(await screen.findByText("Alnosd Portal")).toBeVisible();
+    expect(await screen.findByText("Misaha (Roots Bedrock)")).toBeVisible();
 
     const deleteLinkBtn = screen.getByRole("button", { name: /Delete Docs/i });
     await user.click(deleteLinkBtn);
@@ -168,7 +168,7 @@ describe("ProjectDetailPage", () => {
   it("renders a Radix combobox switcher for mobile project navigation and switches tabs", async () => {
     const user = userEvent.setup();
     renderWithProviders(<ProjectDetailPage />);
-    expect(await screen.findByText("Alnosd Portal")).toBeVisible();
+    expect(await screen.findByText("Misaha (Roots Bedrock)")).toBeVisible();
 
     const mobileAreaSelect = screen.getByRole("combobox", {
       name: /Project area/i,
@@ -184,7 +184,7 @@ describe("ProjectDetailPage", () => {
   it("renders unified Hero card, Plan & Stack summary, interactive environment pills, and single-row scrollable TabsList", async () => {
     const user = userEvent.setup();
     renderWithProviders(<ProjectDetailPage />);
-    expect(await screen.findByText("Alnosd Portal")).toBeVisible();
+    expect(await screen.findByText("Misaha (Roots Bedrock)")).toBeVisible();
 
     // Consolidated Plan & Stack card instead of 3 disjointed boxes
     expect(screen.getByText(/Plan & Stack/i)).toBeVisible();
@@ -203,8 +203,11 @@ describe("ProjectDetailPage", () => {
     expect(tablist.className).toContain("flex-nowrap");
     expect(tablist.className).toContain("overflow-x-auto");
 
-    // Monogram emblem + PHP version visible cleanly + zero green dot indicators
-    expect(screen.getByText("AP")).toBeVisible();
+    // Monogram emblem + PHP version visible cleanly + PHP Detect button for unscanned env
+    expect(screen.getByText("MR")).toBeVisible();
     expect(screen.getAllByText(/PHP 8\.2/i).length).toBeGreaterThanOrEqual(1);
+    expect(
+      screen.getByRole("button", { name: /Detect PHP version for staging/i }),
+    ).toBeVisible();
   });
 });

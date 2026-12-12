@@ -2,6 +2,7 @@ import React from "react";
 import { Link } from "react-router-dom";
 import { ExternalLink, FolderKanban, Globe } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
+import { ProjectMonogram } from "@/components/ProjectMonogram";
 import type { ServerEnvironment } from "../types";
 
 const ENV_TYPE_VARIANT: Record<string, "default" | "secondary" | "outline"> = {
@@ -45,7 +46,7 @@ export function ServerEnvironmentsTab({
         <div key={project.id} className="rounded-xl border border-border/75 bg-card overflow-hidden shadow-2xs">
           <div className="bg-muted/40 px-4 py-2.5 flex items-center justify-between">
             <div className="flex items-center gap-2">
-              <FolderKanban className="h-4 w-4 text-muted-foreground" />
+              <ProjectMonogram name={project.name} size="sm" />
               <Link
                 to={`/projects/${project.id}`}
                 className="font-medium text-sm hover:text-primary transition-colors"

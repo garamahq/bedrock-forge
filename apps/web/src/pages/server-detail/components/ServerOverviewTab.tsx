@@ -148,13 +148,13 @@ export function ServerOverviewTab({
           {stats.alerts.map((alert, i) => (
             <div
               key={i}
-              className={`flex items-center gap-3 p-3 rounded-lg border text-sm font-medium ${
+              className={`flex items-center gap-3 p-3 rounded-lg border text-sm font-medium border-border/70 ${
                 alert.level === "critical"
-                  ? "bg-destructive/10 border-destructive/30 text-destructive"
-                  : "bg-warning/10 border-warning/30 text-warning"
+                  ? "bg-destructive/10 text-destructive"
+                  : "bg-warning/10 text-warning"
               }`}
             >
-              <Activity className="h-4 w-4 shrink-0 animate-pulse" />
+              <Activity className="h-4 w-4 shrink-0" />
               <span className="flex-1">{alert.message}</span>
               {stats.top_processes && stats.top_processes.length > 0 && (
                 <Button

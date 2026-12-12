@@ -187,4 +187,34 @@ describe("ProjectsPage UI/UX overhaul", () => {
     expect(table.closest(".overflow-x-auto")).not.toBeNull();
     expect(within(table).getByText("Misaha Portal")).toBeVisible();
   });
+
+  it("navigates to project detail when clicking anywhere on a ProjectCard body", async () => {
+    const { MemoryRouter, Routes, Route } = await import("react-router-dom");
+    const { QueryClient, QueryClientProvider } = await import(
+      "@tanstack/react-query"
+    );
+    const { render } = await import("@testing-library/react");
+    const user = userEvent.setup();
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+
+    render(
+      <QueryClientProvider client={qc}>
+        <MemoryRouter initialEntries={["/projects"]}>
+          <Routes>
+            <Route path="/projects" element={<ProjectsPage />} />
+            <Route
+              path="/projects/:id"
+              element={<div>Navigated to project detail</div>}
+            />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+
+    const clientLabel = await screen.findByText("Alnosd");
+    await user.click(clientLabel);
+    expect(
+      await screen.findByText("Navigated to project detail"),
+    ).toBeVisible();
+  });
 });

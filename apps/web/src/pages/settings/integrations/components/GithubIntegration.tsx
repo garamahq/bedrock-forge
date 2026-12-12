@@ -100,13 +100,11 @@ export function GithubIntegration() {
                     <StatusBadge
                       status="ready"
                       label="Token Configured"
-                      showDot
                     />
                   ) : (
                     <StatusBadge
                       status="warning"
                       label="Not Configured"
-                      showDot
                     />
                   )}
                 </div>

@@ -135,22 +135,20 @@ function formatDateTime(value: string): string {
 
 function JobStatusBadge({ status }: { status: string }) {
   if (status === "active") {
-    return <SharedStatusBadge status="active" label="Running" showDot pulse />;
+    return <SharedStatusBadge status="active" label="Running" />;
   }
   if (status === "dead_letter") {
     return (
       <SharedStatusBadge
         status="failed"
         label="Dead Letter"
-        showDot
-        className="bg-destructive/15 border-destructive/35"
       />
     );
   }
   if (status === "discarded") {
     return <SharedStatusBadge status="discarded" label="Removed" />;
   }
-  return <SharedStatusBadge status={status} showDot />;
+  return <SharedStatusBadge status={status} />;
 }
 
 function durationLabel(

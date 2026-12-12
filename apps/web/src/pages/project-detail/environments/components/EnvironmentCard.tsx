@@ -4,7 +4,6 @@ import {
   Pencil,
   Trash2,
   Server,
-  Globe,
   ExternalLink,
   FolderOpen,
   HardDrive,
@@ -23,7 +22,6 @@ import { useWebSocketEvent, useSubscribeEnvironment } from "@/lib/websocket";
 import { toast } from "@/hooks/use-toast";
 import { showEnhancedErrorToast } from "@/lib/error-explanation";
 import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import {
@@ -178,20 +176,31 @@ export function EnvironmentCard({
           </a>
         </div>
       )}
-      <CardHeader className="pb-3 border-b border-border/45">
+      <CardHeader className="p-4 pb-3 border-b border-border/45">
         <div className="flex items-start justify-between gap-2">
           <div className="min-w-0 space-y-1.5">
-            <div className="flex items-center gap-2 flex-wrap">
+            <div className="flex items-center gap-1.5 flex-wrap">
               <StatusBadge status={env.type} className="text-xs font-mono" />
-              <StatusBadge status={env.server.status} className="text-xs" />
-              {env.php_version && (
-                <Badge
-                  variant="secondary"
-                  className="text-[11px] font-mono px-1.5 py-0"
-                >
-                  PHP {env.php_version}
-                </Badge>
+              {env.server.status !== "online" && (
+                <StatusBadge status={env.server.status} className="text-xs" />
               )}
+              <button
+                type="button"
+                disabled={detectingPhp}
+                onClick={() => void detectPhpVersion()}
+                title={
+                  env.php_version
+                    ? "Refresh detected PHP version"
+                    : "Detect remote PHP version"
+                }
+                aria-label={`Detect PHP version for ${env.type}`}
+                className="inline-flex items-center gap-1 rounded-full border border-border/70 bg-muted/50 px-2 py-0.5 text-[11px] font-mono text-muted-foreground hover:text-foreground hover:border-border transition-colors cursor-pointer disabled:opacity-60"
+              >
+                <span>{env.php_version ? `PHP ${env.php_version}` : "PHP — Detect"}</span>
+                <RefreshCw
+                  className={`h-2.5 w-2.5 ${detectingPhp ? "animate-spin" : ""}`}
+                />
+              </button>
             </div>
             <a
               href={env.url}
@@ -229,28 +238,15 @@ export function EnvironmentCard({
           </div>
         </div>
       </CardHeader>
-      <CardContent className="flex flex-col gap-2.5 flex-1">
-        <div className="flex items-start gap-2 text-sm">
-          <Server className="h-3.5 w-3.5 mt-0.5 shrink-0 text-muted-foreground" />
-          <div>
-            <p className="font-medium leading-none">{env.server.name}</p>
-            <p className="text-xs text-muted-foreground mt-0.5">
-              {env.server.ip_address}
-            </p>
-          </div>
-        </div>
-
-        <div className="flex items-center gap-2 text-sm">
-          <Globe className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-          <a
-            href={env.url}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="text-primary hover:underline truncate flex items-center gap-1"
-          >
-            {env.url}
-            <ExternalLink className="h-3 w-3 shrink-0" />
-          </a>
+      <CardContent className="p-4 pt-3 flex flex-col gap-2.5 flex-1">
+        <div className="flex items-center justify-between gap-2 text-xs">
+          <span className="inline-flex items-center gap-1.5 font-medium text-foreground truncate">
+            <Server className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+            <span className="truncate">{env.server.name}</span>
+          </span>
+          <span className="text-muted-foreground font-mono shrink-0">
+            {env.server.ip_address}
+          </span>
         </div>
 
         <div className="flex items-center gap-2 text-sm min-w-0">
@@ -375,20 +371,6 @@ export function EnvironmentCard({
               <ScanLine className="h-3.5 w-3.5 mr-1.5 text-muted-foreground" />
             )}
             Scan
-          </Button>
-          <Button
-            type="button"
-            variant="outline"
-            size="icon"
-            className="h-8 w-8 shrink-0 hover:bg-muted/80"
-            disabled={detectingPhp}
-            onClick={() => void detectPhpVersion()}
-            title="Detect remote PHP version"
-            aria-label={`Detect PHP version for ${env.type}`}
-          >
-            <RefreshCw
-              className={`h-3.5 w-3.5 text-muted-foreground ${detectingPhp ? "animate-spin" : ""}`}
-            />
           </Button>
         </div>
       </CardContent>

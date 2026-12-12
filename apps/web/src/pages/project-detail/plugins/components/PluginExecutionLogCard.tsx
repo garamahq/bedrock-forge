@@ -24,19 +24,13 @@ export function PluginExecutionLogCard({
     <Card className="border-border/75 bg-card shadow-2xs transition-colors overflow-hidden">
       <CardHeader className="flex flex-row items-center justify-between space-y-0 py-3 px-4 bg-muted/40 border-b border-border/60">
         <div className="flex items-center gap-2">
-          <Terminal className="h-4 w-4 text-primary animate-pulse" />
+          <Terminal className="h-4 w-4 text-primary" />
           <CardTitle className="text-xs font-semibold text-foreground uppercase tracking-wider">
             Execution Progress & Log
           </CardTitle>
         </div>
         <div className="flex items-center gap-2">
-          {status === "running" && (
-            <StatusBadge
-              status="running"
-              showDot
-              pulse
-            />
-          )}
+          {status === "running" && <StatusBadge status="running" />}
           {status === "completed" && (
             <StatusBadge
               status="completed"

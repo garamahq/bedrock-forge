@@ -1,5 +1,5 @@
 import React from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import {
   AlertCircle,
   Archive,
@@ -124,16 +124,30 @@ export function ProjectCard({
   onSelect,
   isAdmin,
 }: ProjectCardProps): React.ReactElement {
+  const navigate = useNavigate();
   const servers = [
     ...new Map(
       project.environments.map((e) => [e.server.id, e.server]),
     ).values(),
   ];
 
+  function handleCardClick(e: React.MouseEvent<HTMLDivElement>) {
+    const target = e.target as HTMLElement | null;
+    if (
+      target?.closest(
+        'a, button, input, select, textarea, [role="checkbox"], [role="menuitem"], [role="button"]',
+      )
+    ) {
+      return;
+    }
+    navigate(`/projects/${project.id}`);
+  }
+
   return (
     <Card
+      onClick={handleCardClick}
       className={cn(
-        "group relative flex flex-col justify-between transition-[border-color,box-shadow] duration-150 hover:border-primary/40 hover:shadow-md bg-card border-border/75",
+        "group relative cursor-pointer flex flex-col justify-between transition-[border-color,box-shadow] duration-150 hover:border-border hover:shadow-md bg-card border-border/75",
         selected && "border-primary bg-primary/5 ring-1 ring-primary shadow-sm",
       )}
     >
@@ -185,7 +199,10 @@ export function ProjectCard({
                   <MoreHorizontal className="h-4 w-4" />
                 </Button>
               </DropdownMenuTrigger>
-              <DropdownMenuContent align="end">
+              <DropdownMenuContent
+                align="end"
+                onClick={(e) => e.stopPropagation()}
+              >
                 <DropdownMenuItem onClick={onEdit}>
                   <Pencil className="h-4 w-4 mr-2" />
                   Edit

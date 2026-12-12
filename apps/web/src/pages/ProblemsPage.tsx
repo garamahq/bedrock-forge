@@ -316,7 +316,7 @@ export function ProblemsPage() {
       </div>
 
       {securityError && (
-        <div className="flex items-center justify-between gap-3 rounded-xl border border-warning/35 bg-warning/10 p-3 text-sm">
+        <div className="flex items-center justify-between gap-3 rounded-xl border border-border/70 bg-muted/40 p-3 text-sm">
           <p className="text-muted-foreground">
             Security findings or incidents could not be loaded. Operational
             issues are still available.

@@ -16,8 +16,9 @@ const SIZE_CLASSES = {
 
 export function getProjectInitials(name: string): string {
   const words = name
+    .replace(/[^a-zA-Z0-9\u0600-\u06FF\s]/g, " ")
     .trim()
-    .split(/[\s\-_&./]+/)
+    .split(/\s+/)
     .filter(Boolean);
   if (words.length >= 2) {
     return `${words[0][0]}${words[1][0]}`.toUpperCase();

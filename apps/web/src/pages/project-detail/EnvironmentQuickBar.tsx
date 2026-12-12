@@ -219,7 +219,6 @@ export function EnvironmentQuickBar({
               <StatusBadge
                 status="warning"
                 label="Maintenance Mode On"
-                pulse
                 className="text-xs shadow-2xs"
               />
             )}

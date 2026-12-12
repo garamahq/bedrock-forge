@@ -710,12 +710,12 @@ export function ProjectDetailPage() {
       )}
 
       {/* Top Details, Notes & Links Grid */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 items-stretch">
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-3.5 items-stretch">
         {/* Consolidated Plan & Stack Column */}
         <Card className="border-border/75 bg-card overflow-hidden flex flex-col">
-          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-3 border-b border-border/50 px-4 py-3 shrink-0">
-            <CardTitle className="text-sm font-semibold tracking-tight flex items-center gap-2">
-              <Layers className="h-4 w-4 text-primary" />
+          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2 border-b border-border/50 px-3.5 py-2.5 shrink-0">
+            <CardTitle className="text-xs font-semibold tracking-tight uppercase text-muted-foreground flex items-center gap-1.5">
+              <Layers className="h-3.5 w-3.5 text-primary" />
               Plan &amp; Stack
             </CardTitle>
             {(project.hosting_package || project.support_package) && (
@@ -728,48 +728,30 @@ export function ProjectDetailPage() {
               </Badge>
             )}
           </CardHeader>
-          <CardContent className="p-4 space-y-2.5 flex-1 text-xs">
-            <div className="flex items-center justify-between rounded-lg bg-muted/35 px-3 py-2">
-              <span className="text-muted-foreground">Hosting Tier</span>
-              <span className="font-medium text-foreground truncate max-w-[180px]">
-                {project.hosting_package ? (
-                  <>
-                    {project.hosting_package.name}{" "}
-                    <span className="text-muted-foreground font-normal tabular-nums">
-                      ({formatMoney(project.hosting_package.price_monthly)})
-                    </span>
-                  </>
-                ) : (
-                  <span className="text-muted-foreground italic">None</span>
-                )}
+          <CardContent className="p-3 grid grid-cols-2 gap-2 flex-1 text-xs">
+            <div className="rounded-lg bg-muted/35 px-2.5 py-1.5 min-w-0">
+              <span className="block text-[11px] text-muted-foreground">Hosting</span>
+              <span className="font-medium text-foreground truncate block">
+                {project.hosting_package ? project.hosting_package.name : "None"}
               </span>
             </div>
-            <div className="flex items-center justify-between rounded-lg bg-muted/35 px-3 py-2">
-              <span className="text-muted-foreground">Support Tier</span>
-              <span className="font-medium text-foreground truncate max-w-[180px]">
-                {project.support_package ? (
-                  <>
-                    {project.support_package.name}{" "}
-                    <span className="text-muted-foreground font-normal tabular-nums">
-                      ({formatMoney(project.support_package.price_monthly)})
-                    </span>
-                  </>
-                ) : (
-                  <span className="text-muted-foreground italic">None</span>
-                )}
+            <div className="rounded-lg bg-muted/35 px-2.5 py-1.5 min-w-0">
+              <span className="block text-[11px] text-muted-foreground">Support</span>
+              <span className="font-medium text-foreground truncate block">
+                {project.support_package ? project.support_package.name : "None"}
               </span>
             </div>
-            <div className="flex items-center justify-between rounded-lg bg-muted/35 px-3 py-2">
-              <span className="text-muted-foreground">Environments</span>
-              <span className="font-medium text-foreground capitalize">
+            <div className="rounded-lg bg-muted/35 px-2.5 py-1.5 min-w-0">
+              <span className="block text-[11px] text-muted-foreground">Environments</span>
+              <span className="font-medium text-foreground capitalize truncate block">
                 {project.environments.length > 0
                   ? `${project.environments.length} (${project.environments.map((e) => e.type).join(", ")})`
-                  : "None configured"}
+                  : "None"}
               </span>
             </div>
-            <div className="flex items-center justify-between rounded-lg bg-muted/35 px-3 py-2">
-              <span className="text-muted-foreground">Created</span>
-              <span className="font-medium text-foreground tabular-nums">
+            <div className="rounded-lg bg-muted/35 px-2.5 py-1.5 min-w-0">
+              <span className="block text-[11px] text-muted-foreground">Created</span>
+              <span className="font-medium text-foreground tabular-nums block">
                 {new Date(project.created_at).toLocaleDateString("en-US", {
                   month: "short",
                   day: "numeric",
@@ -783,23 +765,23 @@ export function ProjectDetailPage() {
         {/* Project Notes Column */}
         <div className="flex w-full">
           <Card className="border-border/75 bg-card overflow-hidden w-full flex flex-col h-full">
-            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-3 border-b border-border/50 px-4 py-3 shrink-0">
-              <CardTitle className="text-sm font-semibold tracking-tight">
+            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2 border-b border-border/50 px-3.5 py-2 shrink-0">
+              <CardTitle className="text-xs font-semibold tracking-tight uppercase text-muted-foreground">
                 Project Notes
               </CardTitle>
               {!isEditingNotes && (
                 <Button
                   variant="ghost"
                   size="icon"
-                  className="h-8 w-8 hover:bg-muted"
+                  className="h-7 w-7 hover:bg-muted"
                   aria-label="Edit project notes"
                   onClick={() => setIsEditingNotes(true)}
                 >
-                  <Pencil className="h-4 w-4 text-muted-foreground" />
+                  <Pencil className="h-3.5 w-3.5 text-muted-foreground" />
                 </Button>
               )}
             </CardHeader>
-            <CardContent className="p-4 flex-1 overflow-y-auto min-h-[96px]">
+            <CardContent className="p-3 flex-1 overflow-y-auto min-h-[68px]">
               {isEditingNotes ? (
                 <div className="space-y-3 h-full flex flex-col">
                   <Textarea
@@ -870,14 +852,14 @@ export function ProjectDetailPage() {
         {/* Quick Links Column */}
         <div className="flex w-full">
           <Card className="border-border/75 bg-card overflow-hidden w-full flex flex-col h-full">
-            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-3 border-b border-border/50 px-4 py-3 shrink-0">
-              <CardTitle className="text-sm font-semibold tracking-tight">
+            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2 border-b border-border/50 px-3.5 py-2 shrink-0">
+              <CardTitle className="text-xs font-semibold tracking-tight uppercase text-muted-foreground">
                 Quick Links &amp; Custom Info
               </CardTitle>
               <Button
                 variant="ghost"
                 size="icon"
-                className="h-8 w-8 hover:bg-muted"
+                className="h-7 w-7 hover:bg-muted"
                 aria-label="Add project reference"
                 onClick={() => {
                   setEditingLinkIndex(null);
@@ -888,10 +870,10 @@ export function ProjectDetailPage() {
                   setLinkDialogOpen(true);
                 }}
               >
-                <Plus className="h-4 w-4 text-muted-foreground" />
+                <Plus className="h-3.5 w-3.5 text-muted-foreground" />
               </Button>
             </CardHeader>
-            <CardContent className="p-4 flex-1 overflow-y-auto min-h-[96px]">
+            <CardContent className="p-3 flex-1 overflow-y-auto min-h-[68px]">
               {!project.links || project.links.length === 0 ? (
                 <p className="text-muted-foreground italic text-xs">
                   No quick links or custom info added yet. Click the plus icon

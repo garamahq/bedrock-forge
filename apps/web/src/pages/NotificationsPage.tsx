@@ -641,7 +641,6 @@ export function NotificationsPage() {
         <StatusBadge
           status={c.active ? "online" : "inactive"}
           label={c.active ? "Active" : "Inactive"}
-          showDot
         />
       ),
     },
