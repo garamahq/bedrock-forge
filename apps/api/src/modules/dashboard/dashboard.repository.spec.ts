@@ -75,4 +75,65 @@ describe("DashboardRepository", () => {
       "https://down.example.test — HTTP 500",
     );
   });
+
+  it("includes a 7-day dailyTrend series in get24hSummary alongside 24h counters", async () => {
+    const now = new Date();
+    const yesterday = new Date(now.getTime() - 24 * 60 * 60 * 1000);
+
+    const prisma = {
+      backup: {
+        count: jest.fn().mockResolvedValueOnce(2).mockResolvedValueOnce(1),
+        findMany: jest.fn().mockResolvedValue([
+          { status: "completed", created_at: now },
+          { status: "completed", created_at: yesterday },
+          { status: "failed", created_at: yesterday },
+        ]),
+      },
+      monitorLog: {
+        count: jest.fn().mockResolvedValue(1),
+        findMany: jest
+          .fn()
+          .mockResolvedValueOnce([{ duration_seconds: 120 }])
+          .mockResolvedValueOnce([{ occurred_at: now }]),
+      },
+      jobExecution: {
+        count: jest.fn().mockResolvedValueOnce(3).mockResolvedValueOnce(4),
+        findMany: jest.fn().mockResolvedValue([
+          { queue_name: "sync", created_at: now },
+          { queue_name: "plugin-updates", created_at: yesterday },
+        ]),
+      },
+    };
+
+    const repo = new DashboardRepository(prisma as unknown as PrismaService);
+    const result = await repo.get24hSummary();
+
+    expect(result.backupsSucceeded).toBe(2);
+    expect(result.backupsFailed).toBe(1);
+    expect(result.monitorDownEvents).toBe(1);
+    expect(result.monitorDownMinutesTotal).toBe(2);
+    expect(result.syncOperations).toBe(3);
+    expect(result.pluginUpdates).toBe(4);
+    expect(result.dailyTrend).toHaveLength(7);
+
+    const todayKey = now.toISOString().slice(0, 10);
+    const yesterdayKey = yesterday.toISOString().slice(0, 10);
+    const todayPoint = result.dailyTrend.find((d) => d.date === todayKey);
+    const yesterdayPoint = result.dailyTrend.find(
+      (d) => d.date === yesterdayKey,
+    );
+
+    expect(todayPoint).toMatchObject({
+      date: todayKey,
+      backupsOk: 1,
+      syncOps: 1,
+      downEvents: 1,
+    });
+    expect(yesterdayPoint).toMatchObject({
+      date: yesterdayKey,
+      backupsOk: 1,
+      backupsFailed: 1,
+      pluginUpdates: 1,
+    });
+  });
 });
