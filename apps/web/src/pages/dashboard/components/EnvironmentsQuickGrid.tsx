@@ -155,11 +155,12 @@ export function EnvironmentsQuickGrid({
           <div className="relative w-full md:max-w-xs">
             <Search className="h-3.5 w-3.5 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <Input
+              type="search"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Filter environments by project, URL, or server…"
               aria-label="Filter environments"
-              className="h-8.5 pl-8 text-xs bg-card/60"
+              className="pl-8 text-xs bg-card/70"
             />
           </div>
           <div className="flex items-center gap-1.5 flex-wrap">
@@ -171,17 +172,17 @@ export function EnvironmentsQuickGrid({
                   type="button"
                   onClick={() => setFilter(chip.id)}
                   className={cn(
-                    "inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-medium transition-colors",
+                    "inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                     active
                       ? "border-primary/40 bg-primary/10 text-primary"
-                      : "border-border/60 bg-card/60 text-muted-foreground hover:text-foreground hover:border-border",
+                      : "border-border/70 bg-card text-muted-foreground hover:text-foreground hover:border-border",
                   )}
                 >
                   <span>{chip.label}</span>
                   {chip.count !== undefined && (
                     <span
                       className={cn(
-                        "rounded-full px-1.5 py-0.2 text-[10px] tabular-nums",
+                        "rounded-full px-1.5 py-0.5 text-xs leading-none tabular-nums",
                         active
                           ? "bg-primary/15 text-primary"
                           : "bg-muted text-muted-foreground",
@@ -221,7 +222,7 @@ export function EnvironmentsQuickGrid({
               return (
                 <div
                   key={env.id}
-                  className="group relative flex flex-col justify-between rounded-xl border border-border/70 bg-card p-4 transition-all duration-150 hover:border-primary/40 hover:shadow-sm"
+                  className="group relative flex flex-col justify-between rounded-xl border border-border/75 bg-card p-4 shadow-2xs transition-[border-color,box-shadow] duration-150 hover:border-primary/40 hover:shadow-sm"
                 >
                   <div className="space-y-3">
                     {/* Header: Project name & Environment Badge */}
@@ -236,7 +237,7 @@ export function EnvironmentsQuickGrid({
 
                       <StatusBadge
                         status={env.type}
-                        className="text-[10px] uppercase shrink-0 px-1.5 py-0.5"
+                        className="text-xs capitalize shrink-0"
                       />
                     </div>
 
@@ -246,27 +247,27 @@ export function EnvironmentsQuickGrid({
                         href={env.url}
                         target="_blank"
                         rel="noreferrer"
-                        className="inline-flex items-center gap-1 truncate text-muted-foreground hover:text-foreground transition-colors font-mono text-[11px]"
+                        className="inline-flex items-center gap-1 truncate text-muted-foreground hover:text-foreground transition-colors font-mono text-xs"
                         title={env.url}
                       >
                         <span className="truncate">
                           {env.url.replace(/^https?:\/\//, "")}
                         </span>
-                        <ExternalLink className="h-2.5 w-2.5 opacity-50 shrink-0" />
+                        <ExternalLink className="h-3 w-3 opacity-60 shrink-0" />
                       </a>
                     </div>
 
                     {/* Meta: Server & Storage */}
-                    <div className="space-y-1.5 pt-2 text-[11px] text-muted-foreground border-t border-border/40">
+                    <div className="space-y-1.5 pt-2 text-xs text-muted-foreground border-t border-border/50">
                       <div className="flex items-center justify-between gap-2">
-                        <span className="flex items-center gap-1 truncate font-mono text-[11px]">
-                          <Server className="h-3 w-3 opacity-70 shrink-0" />
+                        <span className="flex items-center gap-1 truncate font-mono text-xs">
+                          <Server className="h-3 w-3 opacity-75 shrink-0" />
                           <span className="truncate">{env.server.name}</span>
                         </span>
 
                         {env.google_drive_folder_id ? (
                           <span
-                            className="inline-flex items-center gap-1 text-[10px] text-success font-medium shrink-0"
+                            className="inline-flex items-center gap-1 text-xs text-success font-medium shrink-0"
                             title="Google Drive backup destination verified"
                           >
                             <CheckCircle2 className="h-3 w-3 shrink-0" />
@@ -274,7 +275,7 @@ export function EnvironmentsQuickGrid({
                           </span>
                         ) : (
                           <span
-                            className="inline-flex items-center gap-1 text-[10px] text-warning font-medium shrink-0"
+                            className="inline-flex items-center gap-1 text-xs text-warning font-medium shrink-0"
                             title="No Google Drive folder assigned"
                           >
                             <AlertTriangle className="h-3 w-3 shrink-0" />
@@ -286,26 +287,26 @@ export function EnvironmentsQuickGrid({
                   </div>
 
                   {/* Footer Quick Actions */}
-                  <div className="mt-4 pt-2.5 border-t border-border/40 flex items-center gap-2">
+                  <div className="mt-4 pt-2.5 border-t border-border/50 flex items-center gap-2">
                     {isRunning ? (
                       <Button
                         size="sm"
                         variant="outline"
-                        className="h-7 text-xs flex-1 gap-1 border-info/30 bg-info/10 text-info cursor-not-allowed opacity-90"
+                        className="text-xs flex-1 gap-1.5 border-info/30 bg-info/10 text-info cursor-not-allowed opacity-90"
                         disabled
                         title="An operation is currently in progress for this environment"
                       >
-                        <RefreshCw className="h-3 w-3 animate-spin" />
+                        <RefreshCw className="h-3.5 w-3.5 animate-spin" />
                         In Progress
                       </Button>
                     ) : (
                       <Button
                         size="sm"
                         variant="outline"
-                        className="h-7 text-xs flex-1 gap-1 border-border/70 hover:border-primary/50 hover:bg-primary/5 text-foreground"
+                        className="text-xs flex-1 gap-1.5 border-border/80 hover:border-primary/50 hover:bg-primary/5 text-foreground"
                         onClick={() => setBackupEnvId(env.id)}
                       >
-                        <HardDrive className="h-3 w-3 text-primary" />
+                        <HardDrive className="h-3.5 w-3.5 text-primary" />
                         Backup
                       </Button>
                     )}
@@ -313,7 +314,7 @@ export function EnvironmentsQuickGrid({
                       asChild
                       size="sm"
                       variant="ghost"
-                      className="h-7 text-xs flex-1 text-muted-foreground hover:text-foreground"
+                      className="text-xs flex-1 text-muted-foreground hover:text-foreground"
                     >
                       <Link to={`/projects/${env.project.id}`}>Project</Link>
                     </Button>

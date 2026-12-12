@@ -2,15 +2,9 @@ import { useEffect, useState, type FormEvent } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useSearchParams } from "react-router-dom";
 import {
-  CheckCircle2,
-  XCircle,
-  Clock,
-  Loader2,
   ClipboardList,
   Search,
   X,
-  AlertTriangle,
-  Trash2,
 } from "lucide-react";
 import { QUEUES } from "@bedrock-forge/shared";
 import { api } from "@/lib/api-client";
@@ -24,12 +18,16 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Progress } from "@/components/ui/progress";
+import { Skeleton } from "@/components/ui/skeleton";
+import { StatusBadge as SharedStatusBadge } from "@/components/ui/status-badge";
+import { EmptyState } from "@/components/ui/EmptyState";
 import {
   ExecutionLogPanel,
   ExpandLogButton,
 } from "@/components/ui/execution-log-panel";
 import { useWebSocketEvent } from "@/lib/websocket";
-import { ErrorState, PageHeader } from "@/components/crud";
+import { ErrorState, PageHeader, Pagination } from "@/components/crud";
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 
@@ -135,58 +133,24 @@ function formatDateTime(value: string): string {
 
 // ─── Sub-components ──────────────────────────────────────────────────────────
 
-function StatusBadge({ status }: { status: string }) {
-  if (status === "completed")
+function JobStatusBadge({ status }: { status: string }) {
+  if (status === "active") {
+    return <SharedStatusBadge status="active" label="Running" showDot pulse />;
+  }
+  if (status === "dead_letter") {
     return (
-      <Badge variant="success" className="gap-1">
-        <CheckCircle2 className="h-3 w-3" />
-        Completed
-      </Badge>
+      <SharedStatusBadge
+        status="failed"
+        label="Dead Letter"
+        showDot
+        className="bg-destructive/15 border-destructive/35"
+      />
     );
-  if (status === "failed")
-    return (
-      <Badge variant="destructive" className="gap-1">
-        <XCircle className="h-3 w-3" />
-        Failed
-      </Badge>
-    );
-  if (status === "dead_letter")
-    return (
-      <Badge
-        variant="destructive"
-        className="gap-1 bg-red-950/70 text-red-300 border-red-800 hover:bg-red-950/70"
-      >
-        <AlertTriangle className="h-3 w-3" />
-        Dead Letter
-      </Badge>
-    );
-  if (status === "active")
-    return (
-      <Badge variant="info" className="gap-1">
-        <Loader2 className="h-3 w-3 animate-spin" />
-        Running
-      </Badge>
-    );
-  if (status === "queued")
-    return (
-      <Badge variant="secondary" className="gap-1">
-        <Clock className="h-3 w-3" />
-        Queued
-      </Badge>
-    );
-  if (status === "discarded")
-    return (
-      <Badge variant="secondary" className="gap-1">
-        <Trash2 className="h-3 w-3" />
-        Removed
-      </Badge>
-    );
-  return (
-    <Badge variant="secondary" className="gap-1">
-      <Clock className="h-3 w-3" />
-      Pending
-    </Badge>
-  );
+  }
+  if (status === "discarded") {
+    return <SharedStatusBadge status="discarded" label="Removed" />;
+  }
+  return <SharedStatusBadge status={status} showDot />;
 }
 
 function durationLabel(
@@ -216,7 +180,7 @@ function ExecutionRow({ row }: { row: JobExecutionRow }) {
       <tr className="border-b last:border-0 hover:bg-muted/40 transition-colors">
         {/* Status */}
         <td className="py-3 pl-4 pr-2 whitespace-nowrap">
-          <StatusBadge status={row.status} />
+          <JobStatusBadge status={row.status} />
         </td>
 
         {/* Queue */}
@@ -278,13 +242,8 @@ function ExecutionRow({ row }: { row: JobExecutionRow }) {
             )}
             {row.status === "active" && row.progress != null ? (
               <div className="flex items-center gap-2">
-                <div className="w-16 bg-muted rounded-full h-1.5">
-                  <div
-                    className="bg-primary h-1.5 rounded-full"
-                    style={{ width: `${row.progress}%` }}
-                  />
-                </div>
-                <span className="text-muted-foreground">{row.progress}%</span>
+                <Progress value={row.progress} className="w-16 h-1.5" />
+                <span className="text-muted-foreground tabular-nums">{row.progress}%</span>
               </div>
             ) : row.status === "failed" && row.last_error ? (
               <span
@@ -496,7 +455,7 @@ export function ActivityPage() {
                 className="h-9 pl-9"
               />
             </div>
-            <Button type="submit" variant="outline" size="sm" className="h-9">
+            <Button type="submit" variant="outline">
               Search
             </Button>
           </form>
@@ -591,100 +550,88 @@ export function ActivityPage() {
       )}
 
       {/* Table */}
-      <div className="border border-border/60 rounded-xl overflow-x-auto shadow-xs bg-card/90 backdrop-blur-sm">
-        <table className="w-full text-sm">
-          <thead className="border-b border-border/50 bg-muted/40">
-            <tr>
-              <th className="text-left py-3 pl-4 pr-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground whitespace-nowrap">
-                Status
-              </th>
-              <th className="text-left py-3 px-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground whitespace-nowrap">
-                Queue
-              </th>
-              <th className="text-left py-3 px-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                Environment / Project
-              </th>
-              <th className="text-left py-3 px-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground whitespace-nowrap">
-                Client
-              </th>
-              <th className="text-left py-3 px-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground whitespace-nowrap">
-                Started
-              </th>
-              <th className="text-left py-3 px-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground whitespace-nowrap">
-                Duration
-              </th>
-              <th className="text-left py-3 px-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                Details
-              </th>
-              <th className="py-3 pr-4 pl-2" />
-            </tr>
-          </thead>
+      <div className="border border-border/75 rounded-xl overflow-hidden shadow-2xs bg-card">
+        <div className="overflow-x-auto">
+          <table className="w-full text-sm">
+            <thead className="border-b border-border/60 bg-muted/45">
+              <tr>
+                <th className="text-left py-2.5 pl-4 pr-2 text-xs font-semibold text-muted-foreground whitespace-nowrap">
+                  Status
+                </th>
+                <th className="text-left py-2.5 px-2 text-xs font-semibold text-muted-foreground whitespace-nowrap">
+                  Queue
+                </th>
+                <th className="text-left py-2.5 px-2 text-xs font-semibold text-muted-foreground">
+                  Environment / Project
+                </th>
+                <th className="text-left py-2.5 px-2 text-xs font-semibold text-muted-foreground whitespace-nowrap">
+                  Client
+                </th>
+                <th className="text-left py-2.5 px-2 text-xs font-semibold text-muted-foreground whitespace-nowrap">
+                  Started
+                </th>
+                <th className="text-left py-2.5 px-2 text-xs font-semibold text-muted-foreground whitespace-nowrap">
+                  Duration
+                </th>
+                <th className="text-left py-2.5 px-2 text-xs font-semibold text-muted-foreground">
+                  Details
+                </th>
+                <th className="py-2.5 pr-4 pl-2" />
+              </tr>
+            </thead>
 
-          <tbody>
-            {isError && !data ? (
-              <tr>
-                <td colSpan={8} className="px-4 py-2">
-                  <ErrorState
-                    title="Could not load activity"
-                    onRetry={() => void refetch()}
-                    className="py-8"
-                  />
-                </td>
-              </tr>
-            ) : isLoading ? (
-              <tr>
-                <td colSpan={8} className="py-12 text-center">
-                  <Loader2 className="h-6 w-6 animate-spin mx-auto text-muted-foreground" />
-                </td>
-              </tr>
-            ) : !data || data.data.length === 0 ? (
-              <tr>
-                <td
-                  colSpan={8}
-                  className="py-12 text-center text-muted-foreground text-sm"
-                >
-                  <ClipboardList className="h-8 w-8 mx-auto mb-2 opacity-40" />
-                  No jobs match these filters
-                </td>
-              </tr>
-            ) : (
-              data.data.map((row) => <ExecutionRow key={row.id} row={row} />)
-            )}
-          </tbody>
-        </table>
+            <tbody>
+              {isError && !data ? (
+                <tr>
+                  <td colSpan={8} className="px-4 py-2">
+                    <ErrorState
+                      title="Could not load activity"
+                      onRetry={() => void refetch()}
+                      className="py-8"
+                    />
+                  </td>
+                </tr>
+              ) : isLoading ? (
+                Array.from({ length: 6 }).map((_, ri) => (
+                  <tr key={ri} className="border-b border-border/40 last:border-0">
+                    {Array.from({ length: 8 }).map((_, ci) => (
+                      <td key={ci} className="py-3 px-3">
+                        <Skeleton className="h-4 w-full" />
+                      </td>
+                    ))}
+                  </tr>
+                ))
+              ) : !data || data.data.length === 0 ? (
+                <tr>
+                  <td colSpan={8} className="p-4">
+                    <EmptyState
+                      icon={ClipboardList}
+                      title="No jobs match these filters"
+                      description="Adjust the queue, status, or search filter to see job executions."
+                      className="border-0 bg-transparent py-10"
+                    />
+                  </td>
+                </tr>
+              ) : (
+                data.data.map((row) => <ExecutionRow key={row.id} row={row} />)
+              )}
+            </tbody>
+          </table>
+        </div>
       </div>
 
       {/* Pagination */}
       {data && data.total > LIMIT && (
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <p className="text-xs text-muted-foreground">
+        <div className="space-y-2">
+          <Pagination
+            page={page}
+            totalPages={totalPages}
+            onPageChange={goToPage}
+          />
+          <p className="text-xs text-muted-foreground text-center tabular-nums">
             Showing {(page - 1) * LIMIT + 1}–
-            {Math.min(page * LIMIT, data.total)} of {data.total}
+            {Math.min(page * LIMIT, data.total)} of {data.total} jobs
           </p>
-          <nav
-            className="flex items-center gap-2"
-            aria-label="Activity pagination"
-          >
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={page <= 1}
-              onClick={() => goToPage(page - 1)}
-            >
-              Previous
-            </Button>
-            <span className="text-xs text-muted-foreground">
-              {page} / {totalPages}
-            </span>
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={page >= totalPages}
-              onClick={() => goToPage(page + 1)}
-            >
-              Next
-            </Button>
-          </nav>
         </div>
       )}
     </div>

@@ -7,11 +7,13 @@ import {
   ExternalLink,
   Search,
   ShieldAlert,
+  X,
 } from "lucide-react";
 import { Link } from "react-router-dom";
 import { api } from "@/lib/api-client";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { EmptyState } from "@/components/ui/EmptyState";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Pagination, ErrorState, PageHeader } from "@/components/crud";
 import { Input } from "@/components/ui/input";
@@ -93,8 +95,8 @@ const SEVERITY_CONFIG = {
     icon: AlertTriangle,
     label: "Warning",
     badgeVariant: "warning" as const,
-    rowClass: "border-l-4 border-l-yellow-500",
-    iconClass: "text-yellow-500",
+    rowClass: "border-l-4 border-l-warning",
+    iconClass: "text-warning",
   },
   info: {
     icon: Info,
@@ -252,7 +254,7 @@ export function ProblemsPage() {
   };
 
   return (
-    <div className="space-y-6 max-w-5xl">
+    <div className="space-y-6">
       <PageHeader
         title="Work Queue"
         description="Open operational issues and security findings, linked directly to their source records."
@@ -261,16 +263,30 @@ export function ProblemsPage() {
 
       <div className="flex flex-col sm:flex-row gap-3">
         <div className="relative flex-1">
-          <Search className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
+          <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
           <Input
+            type="search"
             value={searchQuery}
             onChange={(event) => {
               setSearchQuery(event.target.value);
               setPage(1);
             }}
             placeholder="Search issues, sites, resources…"
-            className="pl-9"
+            className="pl-9 pr-8"
           />
+          {searchQuery && (
+            <button
+              type="button"
+              onClick={() => {
+                setSearchQuery("");
+                setPage(1);
+              }}
+              aria-label="Clear work queue search"
+              className="absolute right-2 top-1/2 -translate-y-1/2 rounded-md p-1 text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring transition-colors cursor-pointer"
+            >
+              <X className="h-3.5 w-3.5" aria-hidden="true" />
+            </button>
+          )}
         </div>
         <Select
           value={sourceFilter}
@@ -300,7 +316,7 @@ export function ProblemsPage() {
       </div>
 
       {securityError && (
-        <div className="flex items-center justify-between gap-3 rounded-md border border-amber-500/30 bg-amber-500/5 p-3 text-sm">
+        <div className="flex items-center justify-between gap-3 rounded-xl border border-warning/35 bg-warning/10 p-3 text-sm">
           <p className="text-muted-foreground">
             Security findings or incidents could not be loaded. Operational
             issues are still available.
@@ -327,54 +343,42 @@ export function ProblemsPage() {
       {/* Summary badges and filters */}
       {!isLoading && !isError && items.length > 0 && (
         <div className="flex items-center gap-4 flex-wrap">
-          <div className="flex gap-1 bg-muted p-1 rounded-md">
-            <Button
-              variant={severityFilter === null ? "secondary" : "ghost"}
-              size="sm"
-              className="h-7 text-xs px-2"
-              onClick={() => {
-                setSeverityFilter(null);
-                setPage(1);
-              }}
-            >
-              All
-            </Button>
-            <Button
-              variant={severityFilter === "critical" ? "secondary" : "ghost"}
-              size="sm"
-              className="h-7 text-xs px-2"
-              onClick={() => {
-                setSeverityFilter("critical");
-                setPage(1);
-              }}
-            >
-              Critical
-            </Button>
-            <Button
-              variant={severityFilter === "warning" ? "secondary" : "ghost"}
-              size="sm"
-              className="h-7 text-xs px-2"
-              onClick={() => {
-                setSeverityFilter("warning");
-                setPage(1);
-              }}
-            >
-              Warning
-            </Button>
-            <Button
-              variant={severityFilter === "info" ? "secondary" : "ghost"}
-              size="sm"
-              className="h-7 text-xs px-2"
-              onClick={() => {
-                setSeverityFilter("info");
-                setPage(1);
-              }}
-            >
-              Info
-            </Button>
+          <div
+            className="inline-flex flex-wrap gap-1 bg-muted/70 border border-border/70 p-1 rounded-xl"
+            role="group"
+            aria-label="Filter by severity"
+          >
+            {(
+              [
+                { value: null, label: "All" },
+                { value: "critical" as const, label: "Critical" },
+                { value: "warning" as const, label: "Warning" },
+                { value: "info" as const, label: "Info" },
+              ] as const
+            ).map((opt) => {
+              const active = severityFilter === opt.value;
+              return (
+                <Button
+                  key={opt.label}
+                  variant={active ? "outline" : "ghost"}
+                  size="sm"
+                  className={
+                    active
+                      ? "bg-card text-foreground shadow-2xs border-border/80 hover:bg-card"
+                      : "text-muted-foreground hover:text-foreground"
+                  }
+                  onClick={() => {
+                    setSeverityFilter(opt.value);
+                    setPage(1);
+                  }}
+                >
+                  {opt.label}
+                </Button>
+              );
+            })}
           </div>
 
-          <div className="flex gap-3 flex-wrap">
+          <div className="flex gap-2.5 flex-wrap">
             {counts.critical > 0 && (
               <Badge variant="destructive">{counts.critical} critical</Badge>
             )}
@@ -393,7 +397,7 @@ export function ProblemsPage() {
       {isLoading ? (
         <div className="space-y-3">
           {[1, 2, 3].map((i) => (
-            <Skeleton key={i} className="h-16 rounded-lg" />
+            <Skeleton key={i} className="h-16 rounded-xl" />
           ))}
         </div>
       ) : isError ? (
@@ -403,89 +407,91 @@ export function ProblemsPage() {
           onRetry={() => void attentionQuery.refetch()}
         />
       ) : sorted.length === 0 ? (
-        <div className="border rounded-lg p-8 text-center">
-          <AlertTriangle className="h-8 w-8 text-muted-foreground mx-auto mb-3" />
-          <p className="font-medium">No queue items match</p>
-          <p className="text-sm text-muted-foreground mt-1">
-            Try another search or clear the selected filters.
-          </p>
-        </div>
+        <EmptyState
+          icon={AlertTriangle}
+          title="No queue items match"
+          description="Try another search or clear the selected filters."
+        />
       ) : (
         <>
-          <div className="border border-border/60 rounded-xl divide-y divide-border/40 overflow-hidden shadow-xs bg-card/90 backdrop-blur-sm">
+          <div className="border border-border/75 rounded-xl divide-y divide-border/50 overflow-hidden shadow-2xs bg-card">
             {paged.map((item) => {
               const cfg = SEVERITY_CONFIG[item.severity];
               const SeverityIcon = cfg.icon;
               return (
                 <div
                   key={item.id}
-                  className={`flex items-start gap-4 px-4 py-3 bg-card hover:bg-muted/30 transition-colors ${cfg.rowClass}`}
+                  className={`flex flex-col sm:flex-row sm:items-start justify-between gap-3 px-4 py-3.5 bg-card hover:bg-muted/30 transition-colors ${cfg.rowClass}`}
                 >
-                  <SeverityIcon
-                    className={`h-4 w-4 shrink-0 mt-0.5 ${cfg.iconClass}`}
-                  />
-                  <div className="flex-1 min-w-0">
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <span className="font-medium text-sm">{item.title}</span>
-                      <Badge variant={cfg.badgeVariant} className="text-xs">
-                        {item.type
-                          .replace(/^(security_|backup_|monitor_)/, "")
-                          .replace(/_/g, " ")}
-                      </Badge>
-                      <Badge variant="outline" className="text-xs">
-                        {item.source}
-                      </Badge>
-                      {item.status && (
-                        <Badge
-                          variant="secondary"
-                          className="text-xs capitalize"
-                        >
-                          {item.status.replace(/_/g, " ")}
+                  <div className="flex items-start gap-3 flex-1 min-w-0">
+                    <SeverityIcon
+                      className={`h-4 w-4 shrink-0 mt-0.5 ${cfg.iconClass}`}
+                      aria-hidden="true"
+                    />
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="font-medium text-sm text-foreground">
+                          {item.title}
+                        </span>
+                        <Badge variant={cfg.badgeVariant} className="text-xs capitalize">
+                          {item.type
+                            .replace(/^(security_|backup_|monitor_)/, "")
+                            .replace(/_/g, " ")}
                         </Badge>
+                        <Badge variant="outline" className="text-xs">
+                          {item.source}
+                        </Badge>
+                        {item.status && (
+                          <Badge
+                            variant="secondary"
+                            className="text-xs capitalize"
+                          >
+                            {item.status.replace(/_/g, " ")}
+                          </Badge>
+                        )}
+                      </div>
+                      <p className="text-xs text-muted-foreground mt-1 line-clamp-2">
+                        {item.description}
+                      </p>
+                      {(item.projectName || item.targetName) && (
+                        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 mt-1 text-xs text-muted-foreground">
+                          {item.projectName && (
+                            <span>
+                              Project:{" "}
+                              {item.projectId ? (
+                                <Link
+                                  to={`/projects/${item.projectId}`}
+                                  className="text-primary hover:underline inline-flex items-center gap-0.5"
+                                >
+                                  {item.projectName}
+                                  <ExternalLink className="h-3 w-3" />
+                                </Link>
+                              ) : (
+                                item.projectName
+                              )}
+                            </span>
+                          )}
+                          {item.targetName && (
+                            <span>Target: {item.targetName}</span>
+                          )}
+                        </div>
                       )}
                     </div>
-                    <p className="text-xs text-muted-foreground mt-0.5 line-clamp-2">
-                      {item.description}
-                    </p>
-                    {item.projectName && (
-                      <p className="text-xs text-muted-foreground mt-0.5">
-                        Project:{" "}
-                        {item.projectId ? (
-                          <Link
-                            to={`/projects/${item.projectId}`}
-                            className="text-primary hover:underline inline-flex items-center gap-0.5"
-                          >
-                            {item.projectName}
-                            <ExternalLink className="h-2.5 w-2.5" />
-                          </Link>
-                        ) : (
-                          item.projectName
-                        )}
-                      </p>
-                    )}
-                    {item.targetName && (
-                      <p className="text-xs text-muted-foreground mt-0.5">
-                        Target: {item.targetName}
-                      </p>
-                    )}
                   </div>
-                  <Button
-                    asChild
-                    variant="outline"
-                    size="sm"
-                    className="shrink-0"
-                  >
-                    <Link to={item.href}>
-                      <ShieldAlert className="h-3.5 w-3.5 mr-1.5" />
-                      Review
-                    </Link>
-                  </Button>
-                  <Badge
-                    variant={cfg.badgeVariant}
-                    className="shrink-0 text-xs capitalize"
-                  >
-                    {item.severity}
-                  </Badge>
+                  <div className="flex items-center gap-2 shrink-0 self-end sm:self-center">
+                    <Badge
+                      variant={cfg.badgeVariant}
+                      className="text-xs capitalize"
+                    >
+                      {cfg.label}
+                    </Badge>
+                    <Button asChild variant="outline" size="sm">
+                      <Link to={item.href}>
+                        <ShieldAlert className="h-3.5 w-3.5 mr-1.5" />
+                        Review
+                      </Link>
+                    </Button>
+                  </div>
                 </div>
               );
             })}

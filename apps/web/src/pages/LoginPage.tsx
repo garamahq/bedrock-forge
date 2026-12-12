@@ -7,6 +7,7 @@ import { z } from "zod";
 import { Eye, EyeOff, Loader2 } from "lucide-react";
 import { api } from "@/lib/api-client";
 import { useAuthStore } from "@/store/auth.store";
+import { BrandMark } from "@/components/BrandMark";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -95,9 +96,7 @@ export function LoginPage() {
       <div className="w-full max-w-sm">
         {/* Logo */}
         <div className="text-center mb-6">
-          <div className="inline-flex items-center justify-center w-12 h-12 rounded-2xl bg-primary text-primary-foreground text-xl font-bold mb-3 shadow-md shadow-primary/20 ring-1 ring-primary/25">
-            B
-          </div>
+          <BrandMark size="lg" className="mb-3" />
           <h1 className="text-2xl font-bold tracking-tight text-foreground">
             Bedrock Forge
           </h1>
@@ -106,7 +105,7 @@ export function LoginPage() {
           </p>
         </div>
 
-        <Card className="border-border/80 shadow-lg shadow-black/5">
+        <Card className="border-border/80 shadow-lg shadow-black/5 dark:shadow-black/30">
           <CardHeader className="pb-4">
             <CardTitle className="text-base font-semibold">
               {mfaRequired ? "Two-Factor Authentication" : "Sign in"}
@@ -130,6 +129,7 @@ export function LoginPage() {
                     pattern="[0-9]*"
                     maxLength={6}
                     placeholder="000000"
+                    className="text-center font-mono text-lg tracking-[0.35em]"
                     value={mfaCode}
                     onChange={(e) =>
                       setMfaCode(e.target.value.replace(/\D/g, ""))
@@ -170,7 +170,7 @@ export function LoginPage() {
                       setMfaCode("");
                       setError("");
                     }}
-                    className="text-xs text-muted-foreground hover:text-foreground underline transition-colors"
+                    className="text-xs text-muted-foreground hover:text-foreground underline rounded-md px-2 py-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring transition-colors cursor-pointer"
                   >
                     Back to login
                   </button>
@@ -185,7 +185,7 @@ export function LoginPage() {
                       id="email"
                       {...register("email")}
                       type="email"
-                      placeholder="admin@bedrockforge.local"
+                      placeholder="you@company.com"
                       autoComplete="email"
                       aria-invalid={errors.email ? "true" : undefined}
                       aria-describedby={errors.email ? "login-email-error" : undefined}
@@ -219,7 +219,7 @@ export function LoginPage() {
                       <button
                         type="button"
                         onClick={() => setShowPassword((v) => !v)}
-                        className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground transition-colors"
+                        className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-md p-1 text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring transition-colors cursor-pointer"
                       >
                         {showPassword ? (
                           <EyeOff className="h-4 w-4" />

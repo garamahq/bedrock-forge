@@ -201,7 +201,7 @@ export function QuickBackupDialog({
                   <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
                   <span>
                     Off-site destination folder verified:{" "}
-                    <code className="font-mono text-[11px] opacity-90">
+                    <code className="font-mono text-xs opacity-90">
                       {activeEnv.google_drive_folder_id}
                     </code>
                   </span>

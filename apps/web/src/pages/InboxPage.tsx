@@ -32,7 +32,7 @@ export function InboxPage() {
   const hasUnread = items.some((item) => !item.is_read);
 
   return (
-    <div className="space-y-6 max-w-4xl">
+    <div className="space-y-6">
       <PageHeader
         title="Notification Inbox"
         description="Operational alerts and incidents assigned to your account."
@@ -51,14 +51,18 @@ export function InboxPage() {
 
       <div className="flex items-center justify-between gap-3 flex-wrap">
         <div
-          className="inline-flex rounded-lg border border-border/70 bg-muted/40 p-1 gap-1"
+          className="inline-flex rounded-xl border border-border/70 bg-muted/70 p-1 gap-1"
           role="group"
           aria-label="Notification filter"
         >
           <Button
-            variant={!unreadOnly ? "secondary" : "ghost"}
+            variant={!unreadOnly ? "outline" : "ghost"}
             size="sm"
-            className="h-8 text-xs"
+            className={
+              !unreadOnly
+                ? "bg-card text-foreground shadow-2xs border-border/80 hover:bg-card"
+                : "text-muted-foreground hover:text-foreground"
+            }
             onClick={() => {
               setUnreadOnly(false);
               setPage(1);
@@ -67,9 +71,13 @@ export function InboxPage() {
             All
           </Button>
           <Button
-            variant={unreadOnly ? "secondary" : "ghost"}
+            variant={unreadOnly ? "outline" : "ghost"}
             size="sm"
-            className="h-8 text-xs"
+            className={
+              unreadOnly
+                ? "bg-card text-foreground shadow-2xs border-border/80 hover:bg-card"
+                : "text-muted-foreground hover:text-foreground"
+            }
             onClick={() => {
               setUnreadOnly(true);
               setPage(1);
@@ -110,7 +118,7 @@ export function InboxPage() {
         />
       ) : (
         <>
-          <div className="border border-border/70 rounded-xl divide-y divide-border/40 bg-card overflow-hidden shadow-xs">
+          <div className="border border-border/75 rounded-xl divide-y divide-border/50 bg-card overflow-hidden shadow-2xs">
             {items.map((item) => (
               <div
                 key={item.id}

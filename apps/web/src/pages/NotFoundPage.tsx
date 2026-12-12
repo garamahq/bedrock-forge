@@ -1,12 +1,14 @@
 import { Link } from "react-router-dom";
+import { BrandMark } from "@/components/BrandMark";
 import { Button } from "@/components/ui/button";
 import { useDocumentTitle } from "@/hooks/useDocumentTitle";
 
 export function NotFoundPage() {
   useDocumentTitle("Page Not Found");
   return (
-    <div className="flex flex-col items-center justify-center min-h-dvh bg-background bf-surface-grid gap-6 text-center px-4">
-      <div className="rounded-2xl border border-border/75 bg-card p-8 shadow-sm max-w-md space-y-3">
+    <div className="flex flex-col items-center justify-center min-h-[calc(100dvh-8.5rem)] rounded-2xl border border-border/50 bg-background/60 bf-surface-grid gap-6 text-center px-4 py-12">
+      <div className="rounded-2xl border border-border/80 bg-card p-8 shadow-sm max-w-md space-y-3">
+        <BrandMark size="md" className="mx-auto mb-2" />
         <p className="text-xs font-mono font-semibold text-primary tracking-wider">
           HTTP 404
         </p>
