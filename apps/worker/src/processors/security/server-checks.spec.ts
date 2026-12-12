@@ -176,5 +176,29 @@ describe("Server Checks - Deep Collectors", () => {
       const toolsFindings = await runSecurityToolsAudit(exec);
       expect(toolsFindings.some((f) => f.category === "SECURITY_TOOLS")).toBe(true);
     });
+
+    it("ignores Imunify360 crons, LiteSpeed /tmp daemons, firewalld restart, and cloud-init root sudo", async () => {
+      const exec = createMockExecutor({
+        "/etc/crontab":
+          "*/5 * * * * root bash -c 'sleep $((RANDOM % 60))' ; /opt/imunify360/venv/share/imunify360/scripts/check-detached.py > /dev/null 2>&1",
+        "grep -E '(/tmp|/var/tmp|/dev/shm)'":
+          "lrwxrwxrwx 1 root root 0 /proc/100/cwd -> /tmp/lscpd\nlrwxrwxrwx 1 nobody nogroup 0 /proc/101/cwd -> /tmp/lsmcd",
+        "grep -i '(deleted)'":
+          "lrwxrwxrwx 1 root root 0 /proc/683/exe -> /usr/bin/python3.10 (deleted)",
+        "/proc/683/cmdline": "/usr/bin/python3 /usr/sbin/firewalld --nofork",
+        NOPASSWD: "/etc/sudoers.d/90-cloud-init-users:root ALL=(ALL) NOPASSWD:ALL",
+      });
+
+      const cronFindings = await runCronAudit(exec);
+      expect(cronFindings.some((f) => f.category === "CRON_JOBS")).toBe(false);
+
+      const procFindings = await runProcessAudit(exec);
+      expect(procFindings.some((f) => f.category === "PROCESS_ANOMALY")).toBe(false);
+      expect(procFindings.some((f) => f.category === "DELETED_EXECUTABLE")).toBe(false);
+      expect(procFindings.some((f) => f.category === "SERVICES" && f.severity === "low")).toBe(true);
+
+      const userFindings = await runUserAudit(exec);
+      expect(userFindings.some((f) => f.title.includes("NOPASSWD"))).toBe(false);
+    });
   });
 });

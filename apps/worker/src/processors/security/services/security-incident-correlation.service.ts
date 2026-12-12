@@ -84,13 +84,18 @@ export class SecurityIncidentCorrelationService {
   async correlateServerIncidents(serverId: number) {
     this.logger.log(`Running incident correlation for server ${serverId}`);
 
-    // Fetch all open/investigating/new findings for this server
-    const findings = await this.prisma.securityFinding.findMany({
+    // Fetch all actionable (medium+) open/investigating/new findings for this server;
+    // low/info inventory records (e.g. "Fail2Ban active", "SSH key present") must not trigger incidents.
+    const rawFindings = await this.prisma.securityFinding.findMany({
       where: {
         server_id: BigInt(serverId),
         status: { in: ["new", "investigating", "acknowledged"] },
+        severity: { in: ["critical", "high", "medium"] },
       },
     });
+    const findings = rawFindings.filter(
+      (f) => f.severity !== "info" && f.severity !== "low",
+    );
 
     if (findings.length < 2) {
       return { incidentsCreated: 0, incidentsUpdated: 0 };

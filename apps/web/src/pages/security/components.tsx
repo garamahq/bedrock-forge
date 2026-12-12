@@ -45,14 +45,14 @@ import {
 
 export const SECURITY_SEVERITY_CLASSES: Record<Severity, string> = {
   critical: "bg-destructive/15 text-destructive border-destructive/30",
-  high: "bg-destructive/10 text-destructive border-destructive/25",
-  medium: "bg-warning/15 text-warning border-warning/35",
+  high: "bg-warning/15 text-warning border-warning/35",
+  medium: "bg-warning/10 text-warning border-warning/25",
   low: "bg-info/15 text-info border-info/30",
   info: "bg-muted text-muted-foreground border-border",
 };
 
 export const SECURITY_STATUS_CLASSES: Record<FindingStatus, string> = {
-  new: "bg-destructive/10 text-destructive border-destructive/30",
+  new: "bg-muted/80 text-foreground border-border/80",
   investigating: "bg-info/10 text-info border-info/30",
   acknowledged: "bg-warning/10 text-warning border-warning/35",
   remediated: "bg-success/10 text-success border-success/30",
@@ -66,7 +66,7 @@ export const SECURITY_STATUS_CLASSES: Record<FindingStatus, string> = {
 export function SeverityBadge({ severity }: { severity: Severity }) {
   const variants: Record<Severity, string> = {
     critical: "bg-destructive/10 text-destructive",
-    high: "bg-destructive/10 text-destructive",
+    high: "bg-warning/15 text-warning",
     medium: "bg-warning/10 text-warning",
     low: "bg-info/10 text-info",
     info: "bg-muted text-muted-foreground",

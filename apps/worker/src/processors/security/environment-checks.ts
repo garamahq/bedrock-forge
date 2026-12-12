@@ -657,6 +657,47 @@ export async function runWpAudit(
 
 // ─── PROJECT_MALWARE ────────────────────────────────────────────────────────
 
+const BENIGN_PHP_STUB_RE =
+  /^(?:<\?php\s*(?:\/\/[^\r\n]*|\/\*[\s\S]*?\*\/|\s|die\s*\([^)]*\)\s*;|exit\s*\([^)]*\)\s*;)*\s*(?:\?>)?\s*)$/i;
+
+/**
+ * Filters out harmless WordPress/plugin directory-index guards (e.g. "Silence is golden",
+ * empty `index.php`, or `<?php die(); ?>` log headers) without touching real scripts.
+ */
+async function filterActionablePhpStubs(
+  exec: Executor,
+  files: string[],
+): Promise<string[]> {
+  if (files.length === 0) return [];
+  const q = (s: string) => `'${s.replace(/'/g, "'\\''")}'`;
+  const actionable: string[] = [];
+  for (const filePath of files) {
+    const { stdout } = await exec.execute(
+      `wc -c < ${q(filePath)} 2>/dev/null && head -c 256 ${q(filePath)} 2>/dev/null || true`,
+      { timeout: 5000 },
+    );
+    const trimmed = stdout.trim();
+    if (!trimmed) {
+      actionable.push(filePath);
+      continue;
+    }
+    const firstNewline = stdout.indexOf("\n");
+    const size = Number.parseInt(
+      (firstNewline === -1 ? stdout : stdout.slice(0, firstNewline)).trim(),
+      10,
+    );
+    const sample = firstNewline === -1 ? "" : stdout.slice(firstNewline + 1);
+    const isTiny = Number.isFinite(size) && size <= 160;
+    const isLogGuard =
+      filePath.endsWith("-log.php") && /^\s*<\?php\s+die\s*\(\s*\)\s*;\s*\?>/i.test(sample);
+    if ((isTiny && BENIGN_PHP_STUB_RE.test(sample)) || isLogGuard) {
+      continue;
+    }
+    actionable.push(filePath);
+  }
+  return actionable;
+}
+
 export async function runProjectMalware(
   exec: Executor,
   rootPath: string,
@@ -664,15 +705,18 @@ export async function runProjectMalware(
   const findings: SecurityFinding[] = [];
   const q = (s: string) => `'${s.replace(/'/g, "'\\''")}'`;
 
-  // 1. PHP files in uploads (always critical)
+  // 1. PHP files in uploads (excluding benign Silence-is-golden / log-guard stubs)
   const { stdout: phpInUploads } = await exec.execute(
     `find ${q(rootPath)} -path "*/uploads/*.php" -type f 2>/dev/null | head -20 || true`,
     { timeout: 30000 },
   );
-  const phpFiles = phpInUploads
-    .split("\n")
-    .map((l) => l.trim())
-    .filter(Boolean);
+  const phpFiles = await filterActionablePhpStubs(
+    exec,
+    phpInUploads
+      .split("\n")
+      .map((l) => l.trim())
+      .filter(Boolean),
+  );
   if (phpFiles.length > 0) {
     findings.push(
       makeFinding(
@@ -809,15 +853,18 @@ export async function runProjectMalware(
     );
   }
 
-  // 5. PHP files in non-standard image directories (images/, img/, etc.)
+  // 5. PHP files in non-standard image directories (excluding benign directory guards)
   const { stdout: phpInImgDirs } = await exec.execute(
     `find ${q(rootPath)} -type f -name "*.php" \\( -path "*/images/*" -o -path "*/img/*" -o -path "*/thumbnails/*" \\) 2>/dev/null | head -15 || true`,
     { timeout: 20000 },
   );
-  const imgPhpFiles = phpInImgDirs
-    .split("\n")
-    .map((l) => l.trim())
-    .filter(Boolean);
+  const imgPhpFiles = await filterActionablePhpStubs(
+    exec,
+    phpInImgDirs
+      .split("\n")
+      .map((l) => l.trim())
+      .filter(Boolean),
+  );
   if (imgPhpFiles.length > 0) {
     findings.push(
       makeFinding(
@@ -893,13 +940,13 @@ export async function runBackdoorSearch(
     "r57.php",
   ];
   const { stdout: foundSuspicious } = await exec.execute(
-    `find ${q(rootPath)} -type f \\( ${suspiciousNames.map((n) => `-name "${n}"`).join(" -o ")} \\) 2>/dev/null | head -50 || true`,
+    `find ${q(rootPath)} -type f \\( ${suspiciousNames.map((n) => `-name "${n}"`).join(" -o ")} \\) -not -path "*/wp-includes/Text/Diff/Engine/shell.php" 2>/dev/null | head -50 || true`,
     { timeout: 30000 },
   );
   const suspiciousFiles = foundSuspicious
     .split("\n")
     .map((l) => l.trim())
-    .filter(Boolean);
+    .filter((p) => Boolean(p) && !p.endsWith("/wp-includes/Text/Diff/Engine/shell.php"));
   if (suspiciousFiles.length > 0) {
     findings.push(
       makeFinding(
@@ -915,15 +962,21 @@ export async function runBackdoorSearch(
     );
   }
 
-  // 2. Search for PHP files starting with a dot (hidden PHP files)
+  // 2. Search for PHP files starting with a dot (hidden PHP files, excluding macOS AppleDouble & vendor tooling)
   const { stdout: hiddenPhp } = await exec.execute(
-    `find ${q(rootPath)} -type f -name ".*.php" 2>/dev/null | head -20 || true`,
+    `find ${q(rootPath)} -type f -name ".*.php" -not -path "*/__MACOSX/*" -not -path "*/vendor/*" -not -name ".php-cs-fixer*.php" 2>/dev/null | head -20 || true`,
     { timeout: 30000 },
   );
   const hiddenFiles = hiddenPhp
     .split("\n")
     .map((l) => l.trim())
-    .filter(Boolean);
+    .filter(
+      (p) =>
+        Boolean(p) &&
+        !p.includes("/__MACOSX/") &&
+        !p.includes("/vendor/") &&
+        !p.endsWith(".php-cs-fixer.dist.php"),
+    );
   if (hiddenFiles.length > 0) {
     findings.push(
       makeFinding(
@@ -963,7 +1016,7 @@ export async function runBackdoorSearch(
     },
     {
       name: "Inline hex/base64 blob",
-      pattern: "[a-zA-Z0-9+/]{100,}", // Long strings of base64-like chars
+      pattern: "(['\\\"])[A-Za-z0-9+/]{160,}={0,2}\\1", // Quoted base64-encoded payloads
       severity: "medium" as const,
     },
   ];
@@ -1150,9 +1203,9 @@ export async function runPluginAudit(
     );
     const files = muFiles.split("\n").map((f) => f.trim()).filter(Boolean);
     if (files.length > 0) {
-      // Look for suspicious obfuscation in mu-plugins
+      // Look for suspicious obfuscation in mu-plugins (exclude known ManageWP Worker plugin)
       const { stdout: evalInMu } = await exec.execute(
-        `grep -rnE '(eval\\s*\\(|base64_decode|gzuncompress|assert\\s*\\()' ${q(muDir)} 2>/dev/null | head -10 || true`,
+        `grep -rnE --exclude-dir=worker '(eval\\s*\\(|base64_decode|gzuncompress|assert\\s*\\()' ${q(muDir)} 2>/dev/null | head -10 || true`,
         { timeout: 15000 },
       );
       if (evalInMu.trim()) {
