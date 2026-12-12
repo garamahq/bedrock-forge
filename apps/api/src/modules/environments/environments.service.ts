@@ -248,6 +248,7 @@ export class EnvironmentsService {
         type: envType,
         url: siteUrl,
         root_path: rootPath,
+        php_version: phpVersion,
         queueName: QUEUES.PROJECTS,
         jobType: JOB_TYPES.PROJECT_CREATE_BEDROCK,
         bullJobId,
@@ -791,7 +792,14 @@ export class EnvironmentsService {
     if (result.code !== 0) {
       throw new InternalServerErrorException("PHP info fetch failed");
     }
-    return JSON.parse(result.stdout.trim()) as Record<string, string>;
+    const parsed = JSON.parse(result.stdout.trim()) as Record<string, string>;
+    const detectedPhpVersion = parsed.php_version?.trim().slice(0, 24);
+    if (detectedPhpVersion) {
+      await this.repo
+        .update(BigInt(envId), { php_version: detectedPhpVersion })
+        .catch(() => undefined);
+    }
+    return parsed;
   }
 
   // ── Tags ──────────────────────────────────────────────────────────────────

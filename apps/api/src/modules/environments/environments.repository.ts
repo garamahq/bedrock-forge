@@ -116,6 +116,7 @@ export class EnvironmentsRepository {
         protected_tables: dto.protected_tables ?? [],
         sql_protection_queries: dto.sql_protection_queries ?? [],
         protected_post_types: dto.protected_post_types ?? [],
+        php_version: dto.php_version ?? null,
       },
       include: {
         server: {
@@ -150,6 +151,9 @@ export class EnvironmentsRepository {
         }),
         ...(dto.protected_post_types !== undefined && {
           protected_post_types: dto.protected_post_types,
+        }),
+        ...(dto.php_version !== undefined && {
+          php_version: dto.php_version || null,
         }),
       },
       include: {
@@ -258,6 +262,7 @@ export class EnvironmentsRepository {
     type: string;
     url: string;
     root_path: string;
+    php_version?: string;
     queueName: string;
     jobType: string;
     bullJobId: string;
@@ -272,6 +277,7 @@ export class EnvironmentsRepository {
           type: data.type,
           url: data.url,
           root_path: data.root_path,
+          ...(data.php_version ? { php_version: data.php_version } : {}),
         },
         include: {
           server: {

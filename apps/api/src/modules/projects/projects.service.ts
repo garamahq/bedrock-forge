@@ -493,6 +493,7 @@ export class ProjectsService {
       envType,
       siteUrl,
       rootPath,
+      phpVersion,
       queueName: QUEUES.PROJECTS,
       jobType: JOB_TYPES.PROJECT_CREATE_BEDROCK,
       bullJobId,

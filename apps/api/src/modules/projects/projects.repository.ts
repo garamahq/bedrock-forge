@@ -91,6 +91,7 @@ const PROJECT_LIST_INCLUDE = {
       id: true,
       url: true,
       type: true,
+      php_version: true,
       server: { select: { id: true, name: true, ip_address: true } },
       monitors: {
         take: 1,
@@ -576,6 +577,7 @@ export class ProjectsRepository {
     envType: string;
     siteUrl: string;
     rootPath: string;
+    phpVersion?: string;
     queueName: string;
     jobType: string;
     bullJobId?: string;
@@ -608,6 +610,7 @@ export class ProjectsRepository {
           type: data.envType,
           url: data.siteUrl,
           root_path: data.rootPath,
+          ...(data.phpVersion ? { php_version: data.phpVersion } : {}),
         },
       });
       if (data.dbCredentials) {

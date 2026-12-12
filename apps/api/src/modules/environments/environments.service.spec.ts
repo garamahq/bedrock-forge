@@ -985,4 +985,35 @@ describe("EnvironmentsService", () => {
       );
     });
   });
+
+  describe("getPhpInfo", () => {
+    it("fetches PHP info over SSH and persists php_version on the environment", async () => {
+      const env = makeEnv({ id: BigInt(15), server_id: BigInt(5) });
+      repo.findById.mockResolvedValue(env);
+      repo.update.mockResolvedValue(env);
+      serversService.getServerSshConfig.mockResolvedValue({
+        host: "198.51.100.1",
+        port: 22,
+        username: "root",
+        privateKey: "key",
+      });
+
+      const execMock = jest.fn().mockResolvedValue({
+        code: 0,
+        stdout: JSON.stringify({
+          memory_limit: "256M",
+          php_version: "8.3.14",
+        }),
+        stderr: "",
+      });
+      (createRemoteExecutor as jest.Mock).mockReturnValue({ execute: execMock });
+
+      const info = await svc.getPhpInfo(15);
+
+      expect(info.php_version).toBe("8.3.14");
+      expect(repo.update).toHaveBeenCalledWith(BigInt(15), {
+        php_version: "8.3.14",
+      });
+    });
+  });
 });
