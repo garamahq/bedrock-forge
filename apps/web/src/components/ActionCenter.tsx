@@ -165,13 +165,13 @@ function JobRow({
       <button
         type="button"
         onClick={onToggle}
-        className="w-full px-3 py-3 text-left hover:bg-muted/40 transition-colors"
+        className="w-full px-3 py-3 text-left hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring transition-colors rounded-lg"
       >
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
               {statusBadge(job.status)}
-              <Badge variant="outline" className="text-[10px]">
+              <Badge variant="outline" className="text-xs">
                 {QUEUE_LABELS[job.queue_name] ?? job.queue_name}
               </Badge>
             </div>
@@ -366,7 +366,7 @@ export function ActionCenter() {
         onClick={() => setOpen(true)}
         aria-label={`Open Action Center. ${activeJobs.length} running jobs, ${failedJobs.length} failed jobs.`}
         title="Action Center"
-        className="relative flex items-center gap-1.5 rounded-lg border h-8 px-2.5 text-xs font-medium bg-card hover:bg-accent transition-colors shrink-0"
+        className="relative flex items-center gap-1.5 rounded-lg border border-border/80 h-9 px-2.5 text-xs font-medium bg-card hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring transition-colors cursor-pointer shrink-0"
       >
         {activeJobs.length > 0 ? (
           <Loader2 className="h-3.5 w-3.5 animate-spin text-primary" />
@@ -379,7 +379,7 @@ export function ActionCenter() {
         {activeJobs.length > 0 && (
           <Badge
             variant="info"
-            className="h-4 px-1 text-[9px] min-w-4 flex items-center justify-center"
+            className="h-4.5 px-1.5 text-[11px] font-semibold min-w-4.5 flex items-center justify-center"
           >
             {activeJobs.length}
           </Badge>
@@ -387,7 +387,7 @@ export function ActionCenter() {
         {activeJobs.length === 0 && failedJobs.length > 0 && (
           <Badge
             variant="destructive"
-            className="h-4 px-1 text-[9px] min-w-4 flex items-center justify-center"
+            className="h-4.5 px-1.5 text-[11px] font-semibold min-w-4.5 flex items-center justify-center"
           >
             {failedJobs.length}
           </Badge>
@@ -410,7 +410,7 @@ export function ActionCenter() {
                   <Button
                     variant="outline"
                     size="sm"
-                    className="h-8 gap-1.5 text-xs text-amber-500 border-amber-500/30 hover:bg-amber-500/10 hover:text-amber-400"
+                    className="gap-1.5 text-xs text-warning border-warning/35 hover:bg-warning/10"
                     onClick={() => setRecoveryDialogOpen(true)}
                     disabled={isRecovering}
                     title="Review stale job records before reconciling"
@@ -423,10 +423,11 @@ export function ActionCenter() {
                 )}
                 <Button
                   variant="outline"
-                  size="sm"
-                  className="h-8"
+                  size="icon"
+                  className="h-8 w-8"
                   onClick={() => refetch()}
                   disabled={isFetching}
+                  aria-label="Refresh jobs"
                   title="Refresh"
                 >
                   <RotateCw
@@ -437,12 +438,12 @@ export function ActionCenter() {
             </div>
           </SheetHeader>
 
-          <div className="flex-1 overflow-y-auto px-6 py-4">
+          <div className="flex-1 overflow-y-auto bf-scrollbar px-6 py-4">
             {recoveryMessage && (
               <div
                 role={recoveryFailed ? "alert" : "status"}
                 aria-live={recoveryFailed ? "assertive" : "polite"}
-                className={`mb-3 flex items-center gap-2 rounded-md border px-3 py-2 text-xs ${recoveryFailed ? "border-destructive/30 bg-destructive/10 text-destructive" : "border-emerald-500/30 bg-emerald-500/10 text-emerald-400"}`}
+                className={`mb-3 flex items-center gap-2 rounded-lg border px-3 py-2 text-xs ${recoveryFailed ? "border-destructive/30 bg-destructive/10 text-destructive" : "border-success/30 bg-success/10 text-success"}`}
               >
                 {recoveryFailed ? (
                   <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
@@ -453,25 +454,25 @@ export function ActionCenter() {
               </div>
             )}
             <div className="mb-4 grid grid-cols-3 gap-2">
-              <div className="rounded-lg border bg-muted/30 p-3">
-                <p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+              <div className="rounded-xl border border-border/75 bg-muted/30 p-3">
+                <p className="text-xs font-medium text-muted-foreground">
                   Running
                 </p>
-                <p className="mt-1 text-2xl font-bold">{activeJobs.length}</p>
+                <p className="mt-1 text-2xl font-bold tabular-nums">{activeJobs.length}</p>
               </div>
-              <div className="rounded-lg border bg-muted/30 p-3">
-                <p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+              <div className="rounded-xl border border-border/75 bg-muted/30 p-3">
+                <p className="text-xs font-medium text-muted-foreground">
                   Failed
                 </p>
-                <p className="mt-1 text-2xl font-bold text-destructive">
+                <p className="mt-1 text-2xl font-bold text-destructive tabular-nums">
                   {failedJobs.length}
                 </p>
               </div>
-              <div className="rounded-lg border bg-muted/30 p-3">
-                <p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+              <div className="rounded-xl border border-border/75 bg-muted/30 p-3">
+                <p className="text-xs font-medium text-muted-foreground">
                   Recent
                 </p>
-                <p className="mt-1 text-2xl font-bold">{jobs.length}</p>
+                <p className="mt-1 text-2xl font-bold tabular-nums">{jobs.length}</p>
               </div>
             </div>
 
@@ -578,7 +579,7 @@ export function ActionCenter() {
                       <span
                         className={
                           item.repairStatus
-                            ? "text-emerald-600"
+                            ? "text-success font-medium"
                             : "text-muted-foreground"
                         }
                       >

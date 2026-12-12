@@ -196,7 +196,7 @@ export function DataTable<T>({
 
   if (isError && !isLoading) {
     return (
-      <div className="bg-card border rounded-lg overflow-hidden">
+      <div className="bg-card border border-border/75 rounded-xl overflow-hidden shadow-2xs">
         <ErrorState onRetry={onRetry} />
       </div>
     );
@@ -267,6 +267,7 @@ export function DataTable<T>({
               {onSelectionChange && (
                 <th className="w-10 px-4 py-2.5">
                   <Checkbox
+                    aria-label="Select all rows"
                     checked={
                       data.length > 0 && selectedIds?.length === data.length
                     }
@@ -341,11 +342,20 @@ export function DataTable<T>({
             {isLoading
               ? Array.from({ length: skeletonRows }).map((_, ri) => (
                   <tr key={ri}>
-                    {Array.from({ length: colCount }).map((_, ci) => (
-                      <td key={ci} className="px-4 py-3">
-                        <Skeleton className="h-4 w-full" />
-                      </td>
-                    ))}
+                    {Array.from({ length: colCount }).map((_, ci) => {
+                      const widths = ["w-3/4", "w-2/3", "w-1/2", "w-5/6", "w-2/5"];
+                      const widthClass =
+                        onSelectionChange && ci === 0
+                          ? "w-4"
+                          : renderActions && ci === colCount - 1
+                            ? "w-8 ml-auto"
+                            : widths[(ri + ci) % widths.length];
+                      return (
+                        <td key={ci} className="px-4 py-3">
+                          <Skeleton className={`h-4 ${widthClass}`} />
+                        </td>
+                      );
+                    })}
                   </tr>
                 ))
               : displayData.map((row) => {
@@ -363,6 +373,7 @@ export function DataTable<T>({
                             onClick={(e) => e.stopPropagation()}
                           >
                             <Checkbox
+                              aria-label={`Select row ${key}`}
                               checked={isSelected}
                               onCheckedChange={(checked) =>
                                 handleSelectRow(!!checked, key)
@@ -377,7 +388,7 @@ export function DataTable<T>({
                         ))}
                         {renderActions && (
                           <td
-                            className="px-2 py-3"
+                            className="px-4 py-3"
                             onClick={(e) => e.stopPropagation()}
                           >
                             {renderActions(row)}

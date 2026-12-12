@@ -23,7 +23,7 @@ export function Pagination({
       >
         Previous
       </Button>
-      <span className="text-muted-foreground">
+      <span className="text-xs font-medium text-muted-foreground tabular-nums">
         Page {page} of {totalPages}
       </span>
       <Button

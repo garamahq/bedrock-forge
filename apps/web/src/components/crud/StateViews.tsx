@@ -21,17 +21,15 @@ export function EmptyState({
 }: EmptyStateProps) {
   return (
     <div
-      className={`flex flex-col items-center justify-center gap-3 py-16 text-center animate-in fade-in zoom-in duration-300 ${className}`}
+      className={`flex flex-col items-center justify-center gap-3 py-14 px-4 text-center animate-in fade-in-0 zoom-in-95 duration-200 ${className}`}
     >
-      <div className="relative flex h-16 w-16 items-center justify-center rounded-full bg-muted/50">
-        <div className="absolute inset-0 rounded-full bg-gradient-to-tr from-primary/10 to-transparent blur-xl" />
-        <div className="absolute inset-1 rounded-full border border-primary/10 bg-background/50 shadow-sm backdrop-blur-sm" />
-        <Icon className="relative z-10 h-8 w-8 text-muted-foreground" />
+      <div className="flex h-12 w-12 items-center justify-center rounded-2xl border border-border/75 bg-muted/60 shadow-2xs">
+        <Icon className="h-6 w-6 text-muted-foreground" aria-hidden="true" />
       </div>
       <div>
-        <p className="text-sm font-medium text-foreground">{title}</p>
+        <p className="text-sm font-semibold text-foreground">{title}</p>
         {description && (
-          <p className="mt-1 text-xs text-muted-foreground">{description}</p>
+          <p className="mt-1 text-xs text-muted-foreground max-w-md">{description}</p>
         )}
       </div>
       {action && <div>{action}</div>}
@@ -56,17 +54,15 @@ export function ErrorState({
 }: ErrorStateProps) {
   return (
     <div
-      className={`flex flex-col items-center justify-center gap-3 py-16 text-center animate-in fade-in zoom-in duration-300 ${className}`}
+      className={`flex flex-col items-center justify-center gap-3 py-14 px-4 text-center animate-in fade-in-0 zoom-in-95 duration-200 ${className}`}
     >
-      <div className="relative flex h-16 w-16 items-center justify-center rounded-full bg-destructive/10">
-        <div className="absolute inset-0 rounded-full bg-gradient-to-tr from-destructive/20 to-transparent blur-xl" />
-        <div className="absolute inset-1 rounded-full border border-destructive/20 bg-background/50 shadow-sm backdrop-blur-sm" />
-        <AlertCircle className="relative z-10 h-8 w-8 text-destructive" />
+      <div className="flex h-12 w-12 items-center justify-center rounded-2xl border border-destructive/25 bg-destructive/10 shadow-2xs">
+        <AlertCircle className="h-6 w-6 text-destructive" aria-hidden="true" />
       </div>
       <div>
-        <p className="text-sm font-medium text-foreground">{title}</p>
+        <p className="text-sm font-semibold text-foreground">{title}</p>
         {description && (
-          <p className="mt-1 text-xs text-muted-foreground">{description}</p>
+          <p className="mt-1 text-xs text-muted-foreground max-w-md">{description}</p>
         )}
       </div>
       {onRetry && (

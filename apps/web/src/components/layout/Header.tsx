@@ -312,14 +312,17 @@ function NotificationBell() {
             <Badge
               variant="destructive"
               aria-hidden="true"
-              className="absolute -top-1 -right-1 h-4 min-w-4 px-1 text-[10px] leading-none flex items-center justify-center rounded-full"
+              className="absolute -top-1 -right-1 h-4.5 min-w-4.5 px-1 text-[11px] font-semibold leading-none flex items-center justify-center rounded-full"
             >
               {unread > 99 ? "99+" : unread}
             </Badge>
           )}
         </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="w-80">
+      <DropdownMenuContent
+        align="end"
+        className="w-80 max-h-[70dvh] overflow-y-auto bf-scrollbar"
+      >
         <DropdownMenuLabel className="flex items-center justify-between">
           <span>Notifications</span>
           {unread > 0 && (
@@ -431,12 +434,12 @@ export function Header({ onOpenSearch }: { onOpenSearch?: () => void }) {
   };
 
   return (
-    <header className="h-14 border-b border-border/60 flex items-center justify-between px-4 bg-card/85 backdrop-blur-md sticky top-0 z-30 shrink-0 gap-4 transition-colors">
-      <div className="flex items-center gap-3">
+    <header className="h-14 border-b border-border/75 flex items-center justify-between px-4 bg-card/90 backdrop-blur-md sticky top-0 z-30 shrink-0 gap-3 transition-colors">
+      <div className="flex items-center gap-3 min-w-0 flex-1">
         {/* Mobile sidebar trigger */}
         <Sheet open={mobileOpen} onOpenChange={setMobileOpen}>
           <SheetTrigger asChild>
-            <Button variant="ghost" size="icon" className="h-8 w-8 lg:hidden">
+            <Button variant="ghost" size="icon" className="h-9 w-9 lg:hidden shrink-0">
               <Menu className="h-4 w-4" />
               <span className="sr-only">Open menu</span>
             </Button>
@@ -456,7 +459,7 @@ export function Header({ onOpenSearch }: { onOpenSearch?: () => void }) {
         <Button
           variant="ghost"
           size="icon"
-          className="h-8 w-8 hidden lg:flex"
+          className="h-9 w-9 hidden lg:flex shrink-0"
           onClick={toggleSidebar}
           aria-label={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}
         >
@@ -470,7 +473,7 @@ export function Header({ onOpenSearch }: { onOpenSearch?: () => void }) {
         <Breadcrumb />
       </div>
 
-      <div className="flex items-center gap-2.5">
+      <div className="flex items-center gap-2 shrink-0">
         <WsStatusDot />
         {isOperator && <ActionCenter />}
         <NotificationBell />
@@ -479,16 +482,19 @@ export function Header({ onOpenSearch }: { onOpenSearch?: () => void }) {
             variant="outline"
             size="sm"
             onClick={onOpenSearch}
-            className="flex h-8.5 w-8.5 shrink-0 items-center justify-center rounded-lg border-border/70 bg-background/50 px-0 text-muted-foreground hover:bg-accent/80 hover:text-foreground md:h-8.5 md:w-52 md:justify-start md:gap-2.5 md:px-3 md:text-xs transition-all shadow-2xs"
+            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border-border/80 bg-background/60 px-0 text-muted-foreground hover:bg-accent/80 hover:text-foreground md:h-9 md:w-52 md:justify-start md:gap-2.5 md:px-3 md:text-xs transition-[background-color,border-color,color] shadow-2xs"
             aria-label="Search pages, projects, and operations"
             title="Search"
           >
-            <Search className="h-3.5 w-3.5 shrink-0 opacity-70" />
-            <span className="sr-only md:not-sr-only text-muted-foreground/90">
+            <Search className="h-3.5 w-3.5 shrink-0 opacity-75" />
+            <span className="sr-only md:not-sr-only text-muted-foreground">
               Search platform…
             </span>
-            <kbd className="ml-auto hidden rounded border border-border/80 bg-muted/60 px-1.5 py-0.5 font-mono text-[10px] font-medium text-muted-foreground md:inline-flex">
-              ⌘K
+            <kbd className="ml-auto hidden rounded border border-border/80 bg-muted px-1.5 py-0.5 font-mono text-[11px] font-medium text-muted-foreground md:inline-flex">
+              {typeof navigator !== "undefined" &&
+              /Mac|iPod|iPhone|iPad/i.test(navigator.platform || "")
+                ? "⌘K"
+                : "Ctrl K"}
             </kbd>
           </Button>
         )}
@@ -498,9 +504,9 @@ export function Header({ onOpenSearch }: { onOpenSearch?: () => void }) {
               variant="ghost"
               size="sm"
               aria-label="Account menu"
-              className="h-8.5 gap-2 px-2 rounded-lg border border-transparent hover:border-border/60 hover:bg-accent/70"
+              className="h-9 gap-2 px-2 rounded-lg border border-transparent hover:border-border/60 hover:bg-accent/70"
             >
-              <span className="h-6 w-6 rounded-full bg-primary/15 text-primary flex items-center justify-center text-[11px] font-semibold shrink-0">
+              <span className="h-6.5 w-6.5 rounded-full bg-primary/15 text-primary flex items-center justify-center text-xs font-semibold shrink-0">
                 {initials}
               </span>
               <span className="hidden sm:inline-block max-w-[120px] truncate text-xs font-medium text-foreground">
@@ -522,7 +528,7 @@ export function Header({ onOpenSearch }: { onOpenSearch?: () => void }) {
                   {primaryRole && (
                     <Badge
                       variant="secondary"
-                      className="text-[10px] px-1.5 py-0 capitalize"
+                      className="text-xs px-1.5 py-0 capitalize"
                     >
                       {primaryRole}
                     </Badge>

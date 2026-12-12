@@ -28,14 +28,16 @@ export function AppLayout() {
         Skip to main content
       </a>
       <Sidebar />
-      <div className="flex flex-col flex-1 overflow-hidden">
+      <div className="flex flex-col flex-1 min-w-0 overflow-hidden">
         <Header onOpenSearch={() => setCmdOpen(true)} />
         <main
           id="main-content"
           role="main"
-          className="flex-1 overflow-y-auto scroll-pt-16 p-3 sm:p-4 md:p-6"
+          className="flex-1 min-w-0 overflow-y-auto bf-scrollbar scroll-pt-16 p-4 sm:p-5 md:p-6 pb-10"
         >
-          <Outlet />
+          <div className="mx-auto w-full max-w-[1440px]">
+            <Outlet />
+          </div>
         </main>
       </div>
       <CommandPalette open={cmdOpen} onClose={() => setCmdOpen(false)} />

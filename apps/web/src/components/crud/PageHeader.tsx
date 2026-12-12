@@ -40,7 +40,7 @@ export function PageHeader({
               {icon}
             </span>
           )}
-          <h1 className="text-2xl font-bold tracking-tight text-foreground">
+          <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-foreground">
             {title}
           </h1>
           {badge}
@@ -58,7 +58,7 @@ export function PageHeader({
             <Button
               onClick={onCreate}
               size="sm"
-              className="h-9 shadow-xs font-medium"
+              className="h-9 px-3.5 shadow-xs font-medium"
             >
               <Plus className="h-4 w-4 mr-1.5" />
               {createLabel ?? `New ${title.replace(/s$/, "")}`}

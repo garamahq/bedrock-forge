@@ -34,11 +34,11 @@ export function BulkActionsBar({
   return (
     <div
       className={cn(
-        "fixed bottom-6 left-1/2 -translate-x-1/2 z-50 flex items-center gap-4 px-4 py-3 rounded-full bg-background border shadow-2xl animate-in slide-in-from-bottom-4 duration-300",
+        "fixed bottom-6 left-1/2 -translate-x-1/2 z-50 flex flex-wrap items-center gap-3 px-4 py-2.5 rounded-2xl bg-card/95 backdrop-blur-md border border-border/80 shadow-2xl shadow-black/20 dark:shadow-black/50 animate-in fade-in-0 slide-in-from-bottom-4 duration-200 max-w-[calc(100vw-2rem)]",
         className,
       )}
     >
-      <div className="flex items-center gap-2 border-r pr-4">
+      <div className="flex items-center gap-2 border-r border-border/70 pr-3">
         <Button
           variant="ghost"
           size="icon"
@@ -48,7 +48,7 @@ export function BulkActionsBar({
         >
           <X className="h-4 w-4" />
         </Button>
-        <span className="text-sm font-medium">
+        <span className="text-sm font-medium tabular-nums">
           {selectedCount} item{selectedCount !== 1 ? "s" : ""} selected in this view
         </span>
       </div>

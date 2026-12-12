@@ -1,5 +1,6 @@
 import { NavLink, useLocation } from "react-router-dom";
 import { cn } from "@/lib/utils";
+import { BrandMark } from "@/components/BrandMark";
 import { useAuthStore } from "@/store/auth.store";
 import { useUiStore } from "@/store/ui.store";
 import {
@@ -171,7 +172,7 @@ export function SidebarInner({
         {/* Logo */}
         <div
           className={cn(
-            "h-14 flex items-center border-b shrink-0",
+            "h-14 flex items-center border-b border-border/75 shrink-0",
             collapsed ? "justify-center px-0" : "px-5",
           )}
         >
@@ -181,15 +182,13 @@ export function SidebarInner({
               collapsed ? "justify-center" : "gap-2.5",
             )}
           >
-            <div className="w-8 h-8 rounded-xl bg-primary text-primary-foreground flex items-center justify-center font-bold text-sm shrink-0 shadow-xs ring-1 ring-primary/25">
-              B
-            </div>
+            <BrandMark size="sm" />
             {!collapsed && (
               <div className="min-w-0 leading-tight">
                 <span className="font-bold text-sm tracking-tight truncate block text-foreground">
                   Bedrock Forge
                 </span>
-                <span className="text-[11px] text-muted-foreground truncate block">
+                <span className="text-xs text-muted-foreground truncate block">
                   Ops Console
                 </span>
               </div>
@@ -222,7 +221,7 @@ export function SidebarInner({
               <div key={group.label ?? "core"}>
                 {gi > 0 && <Separator className="my-2" />}
                 {!collapsed && group.label && (
-                  <p className="px-3 pb-1.5 pt-2.5 text-[11px] font-semibold tracking-tight text-muted-foreground/75 select-none">
+                  <p className="px-3 pb-1.5 pt-2.5 text-xs font-semibold tracking-tight text-muted-foreground/80 select-none">
                     {group.label}
                   </p>
                 )}
@@ -258,9 +257,9 @@ export function SidebarInner({
               <p className="text-xs font-medium truncate text-foreground">
                 {user?.name || user?.email}
               </p>
-              <p className="text-[11px] text-muted-foreground truncate">
+              <p className="text-xs text-muted-foreground truncate">
                 {role ? <span className="capitalize">{role}</span> : "Operator"}
-                <span className="opacity-50"> · v{__APP_VERSION__}</span>
+                <span className="opacity-60"> · v{__APP_VERSION__}</span>
               </p>
             </div>
           )}
@@ -270,7 +269,7 @@ export function SidebarInner({
                 type="button"
                 onClick={toggleDarkMode}
                 aria-label={darkMode ? "Switch to light mode" : "Switch to dark mode"}
-                className="flex items-center justify-center w-8 h-8 rounded-lg text-muted-foreground hover:bg-accent hover:text-foreground transition-colors cursor-pointer shrink-0"
+                className="flex items-center justify-center w-8 h-8 rounded-lg text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring transition-colors cursor-pointer shrink-0"
               >
                 {darkMode ? (
                   <Sun className="h-4 w-4" />
@@ -295,7 +294,7 @@ export function Sidebar() {
   return (
     <aside
       className={cn(
-        "bg-card border-r flex flex-col shrink-0 transition-all duration-200 hidden lg:flex",
+        "bg-card border-r border-border/75 flex flex-col shrink-0 transition-[width] duration-200 hidden lg:flex",
         collapsed ? "w-16" : "w-60",
       )}
     >

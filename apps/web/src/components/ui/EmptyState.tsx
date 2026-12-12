@@ -25,14 +25,12 @@ export function EmptyState({
   return (
     <div
       className={cn(
-        "flex flex-col items-center justify-center rounded-lg border border-dashed p-8 text-center animate-in fade-in zoom-in duration-300",
+        "flex flex-col items-center justify-center rounded-xl border border-dashed border-border/80 bg-card/60 p-8 text-center animate-in fade-in-0 zoom-in-95 duration-200",
         className,
       )}
     >
-      <div className="relative flex h-20 w-20 items-center justify-center rounded-full bg-muted/50">
-        <div className="absolute inset-0 rounded-full bg-gradient-to-tr from-primary/10 to-transparent blur-xl" />
-        <div className="absolute inset-1 rounded-full border border-primary/10 bg-background/50 shadow-sm backdrop-blur-sm" />
-        <Icon className="relative z-10 h-10 w-10 text-muted-foreground" />
+      <div className="flex h-14 w-14 items-center justify-center rounded-2xl border border-border/70 bg-muted/60 shadow-2xs">
+        <Icon className="h-6 w-6 text-muted-foreground" aria-hidden="true" />
       </div>
       <h3 className="mt-4 text-lg font-semibold">{title}</h3>
       <p className="mb-6 mt-2 max-w-sm text-sm text-muted-foreground">
