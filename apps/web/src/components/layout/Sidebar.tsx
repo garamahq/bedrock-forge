@@ -1,5 +1,7 @@
 import { NavLink, useLocation } from "react-router-dom";
+import { useQuery } from "@tanstack/react-query";
 import { cn } from "@/lib/utils";
+import { api } from "@/lib/api-client";
 import { BrandMark } from "@/components/BrandMark";
 import { useAuthStore } from "@/store/auth.store";
 import { useUiStore } from "@/store/ui.store";
@@ -7,6 +9,8 @@ import {
   NAVIGATION_PAGES,
   NAVIGATION_SECTIONS,
   ROLE_HIERARCHY,
+  ROLES,
+  hasMinimumRole,
   type NavigationIcon,
   type Role,
 } from "@bedrock-forge/shared";
@@ -28,8 +32,6 @@ import {
   Gauge,
   ClipboardList,
   Settings,
-  Moon,
-  Sun,
   Shield,
   ShieldAlert,
   Package,
@@ -40,6 +42,8 @@ import {
   AlertTriangle,
   Tag,
   Calendar,
+  ChevronDown,
+  ChevronRight,
 } from "lucide-react";
 
 const NAV_ICONS: Record<NavigationIcon, React.ElementType> = {
@@ -77,35 +81,47 @@ const NAV_GROUPS = NAVIGATION_SECTIONS.map((label) => ({
   ),
 }));
 
+function isRouteActive(pathname: string, to: string): boolean {
+  if (to === "/") return pathname === "/";
+  return pathname === to || pathname.startsWith(`${to}/`);
+}
+
 function NavItem({
   to,
   label,
   icon: Icon,
   collapsed,
+  badgeCount,
   onNavigate,
 }: {
   to: string;
   label: string;
   icon: React.ElementType;
   collapsed: boolean;
+  badgeCount?: number;
   minRole?: string;
   onNavigate?: () => void;
 }) {
   const location = useLocation();
-  const isActive =
-    to === "/" ? location.pathname === "/" : location.pathname.startsWith(to);
+  const isActive = isRouteActive(location.pathname, to);
+  const showBadge = typeof badgeCount === "number" && badgeCount > 0;
+  const badgeLabel = badgeCount && badgeCount > 99 ? "99+" : String(badgeCount ?? 0);
 
   const link = (
     <NavLink
       to={to}
       onClick={onNavigate}
+      aria-current={isActive ? "page" : undefined}
+      aria-label={collapsed ? label : undefined}
       className={cn(
         "flex items-center text-sm font-medium transition-colors relative group w-full",
         collapsed
-          ? "justify-center px-0 py-2.5 rounded-lg mx-auto w-10 h-10"
-          : "rounded-lg gap-3 px-3 py-2",
+          ? "justify-center px-0 rounded-lg mx-auto w-10 h-10"
+          : "rounded-lg gap-2.5 px-3 py-1.5",
         isActive
-          ? "bg-primary/10 text-primary font-semibold dark:bg-primary/15"
+          ? collapsed
+            ? "bg-primary/15 text-primary ring-1 ring-primary/35 font-semibold"
+            : "bg-primary/10 text-primary font-semibold dark:bg-primary/15"
           : "text-muted-foreground hover:bg-accent/70 hover:text-foreground",
       )}
     >
@@ -116,12 +132,24 @@ function NavItem({
         />
       )}
       <Icon
+        aria-hidden="true"
         className={cn(
           "h-4 w-4 shrink-0 transition-transform duration-150 group-hover:scale-105",
           isActive && "text-primary",
         )}
       />
-      {!collapsed && <span className="truncate">{label}</span>}
+      {!collapsed && <span className="truncate flex-1">{label}</span>}
+      {showBadge &&
+        (collapsed ? (
+          <span
+            aria-hidden="true"
+            className="absolute top-1.5 right-1.5 h-2 w-2 rounded-full bg-warning ring-2 ring-card"
+          />
+        ) : (
+          <span className="ml-auto inline-flex min-w-5 items-center justify-center rounded-full bg-warning/15 px-1.5 py-0.5 text-xs font-semibold leading-none text-warning tabular-nums">
+            {badgeLabel}
+          </span>
+        ))}
     </NavLink>
   );
 
@@ -129,7 +157,9 @@ function NavItem({
     return (
       <Tooltip>
         <TooltipTrigger asChild>{link}</TooltipTrigger>
-        <TooltipContent side="right">{label}</TooltipContent>
+        <TooltipContent side="right">
+          {showBadge ? `${label} (${badgeLabel})` : label}
+        </TooltipContent>
       </Tooltip>
     );
   }
@@ -147,7 +177,36 @@ export function SidebarInner({
   onNavigate,
 }: SidebarInnerProps) {
   const user = useAuthStore((s) => s.user);
-  const { darkMode, toggleDarkMode } = useUiStore();
+  const collapsedNavSections = useUiStore((s) => s.collapsedNavSections);
+  const toggleNavSection = useUiStore((s) => s.toggleNavSection);
+
+  const isOperator = Boolean(
+    user?.roles?.some(
+      (r) => r in ROLE_HIERARCHY && hasMinimumRole(r as Role, ROLES.MAINTAINER),
+    ),
+  );
+
+  const { data: attentionItems } = useQuery<Array<{ id: string }>>({
+    queryKey: ["dashboard-attention"],
+    queryFn: async () => (await api.get<Array<{ id: string }>>("/dashboard/attention")) ?? [],
+    enabled: isOperator,
+    staleTime: 60_000,
+    retry: false,
+  });
+
+  const { data: summary } = useQuery<{ failedJobs24h?: Array<{ id: number }> }>({
+    queryKey: ["dashboard-summary"],
+    queryFn: async () =>
+      (await api.get<{ failedJobs24h?: Array<{ id: number }> }>("/dashboard/summary")) ?? {},
+    enabled: isOperator,
+    staleTime: 60_000,
+    retry: false,
+  });
+
+  const triageCount =
+    (Array.isArray(attentionItems) ? attentionItems.length : 0) +
+    (Array.isArray(summary?.failedJobs24h) ? summary.failedJobs24h.length : 0);
+
   const initials = user?.name
     ? user.name
         .split(" ")
@@ -165,6 +224,18 @@ export function SidebarInner({
           : highest,
       "",
     ) ?? "";
+
+  const userWeight = Math.max(
+    ...(user?.roles ?? []).map((r) => ROLE_HIERARCHY[r as Role] ?? 0),
+    0,
+  );
+  const visibleGroups = NAV_GROUPS.map((group) => ({
+    ...group,
+    items: group.items.filter((item) => {
+      const minW = item.minRole ? (ROLE_HIERARCHY[item.minRole] ?? 0) : 0;
+      return minW <= userWeight;
+    }),
+  })).filter((g) => g.items.length > 0);
 
   return (
     <TooltipProvider delayDuration={0}>
@@ -199,57 +270,69 @@ export function SidebarInner({
         <nav
           aria-label="Main navigation"
           className={cn(
-            "flex-1 py-3 overflow-y-auto",
+            "flex-1 py-2.5 overflow-y-auto",
             collapsed ? "px-0 scrollbar-none" : "px-3 sidebar-scrollbar",
           )}
         >
-          {(() => {
-            const userWeight = Math.max(
-              ...(user?.roles ?? []).map((r) => ROLE_HIERARCHY[r as Role] ?? 0),
-              0,
-            );
-            const visibleGroups = NAV_GROUPS.map((group) => ({
-              ...group,
-              items: group.items.filter((item) => {
-                const minW = item.minRole
-                  ? (ROLE_HIERARCHY[item.minRole] ?? 0)
-                  : 0;
-                return minW <= userWeight;
-              }),
-            })).filter((g) => g.items.length > 0);
-            return visibleGroups.map((group, gi) => (
-              <div key={group.label ?? "core"}>
-                {gi > 0 && <Separator className="my-2" />}
-                {!collapsed && group.label && (
-                  <p className="px-3 pb-1.5 pt-2.5 text-xs font-semibold tracking-tight text-muted-foreground/80 select-none">
-                    {group.label}
-                  </p>
+          {visibleGroups.map((group, gi) => {
+            const isSectionCollapsed =
+              !collapsed && collapsedNavSections.includes(group.label);
+
+            return (
+              <div key={group.label}>
+                {gi > 0 && (
+                  <Separator
+                    className={collapsed ? "my-2.5 mx-auto w-6" : "my-2"}
+                  />
                 )}
-                <div className="space-y-0.5">
-                  {group.items.map((item) => (
-                    <NavItem
-                      key={item.to}
-                      {...item}
-                      collapsed={collapsed}
-                      onNavigate={onNavigate}
-                    />
-                  ))}
-                </div>
+                {!collapsed && (
+                  <button
+                    type="button"
+                    onClick={() => toggleNavSection(group.label)}
+                    aria-expanded={!isSectionCollapsed}
+                    className="flex w-full items-center justify-between px-3 py-1 text-xs font-semibold tracking-tight text-muted-foreground/85 hover:text-foreground transition-colors rounded-md cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    <span>{group.label}</span>
+                    {isSectionCollapsed ? (
+                      <ChevronRight className="h-3.5 w-3.5 opacity-60" aria-hidden="true" />
+                    ) : (
+                      <ChevronDown className="h-3.5 w-3.5 opacity-60" aria-hidden="true" />
+                    )}
+                  </button>
+                )}
+                {!isSectionCollapsed && (
+                  <div className={collapsed ? "space-y-1" : "mt-0.5 space-y-0.5"}>
+                    {group.items.map((item) => (
+                      <NavItem
+                        key={item.to}
+                        {...item}
+                        badgeCount={
+                          item.to === "/problems" ? triageCount : undefined
+                        }
+                        collapsed={collapsed}
+                        onNavigate={onNavigate}
+                      />
+                    ))}
+                  </div>
+                )}
               </div>
-            ));
-          })()}
+            );
+          })}
         </nav>
 
         <Separator />
 
-        {/* Footer: User & Theme */}
+        {/* Compact Footer: Role & Version (Account & Theme live in Header Account Menu) */}
         <div
           className={cn(
-            "flex items-center py-3 w-full",
-            collapsed ? "flex-col gap-2 justify-center px-0" : "gap-2.5 px-3.5",
+            "flex items-center py-2.5 w-full shrink-0",
+            collapsed ? "justify-center px-0" : "gap-2.5 px-4",
           )}
         >
-          <div className="w-7 h-7 rounded-full bg-primary/12 text-primary flex items-center justify-center text-xs font-semibold shrink-0 ring-1 ring-primary/20">
+          <div
+            title={user?.name || user?.email || "Operator"}
+            className="w-7 h-7 rounded-full bg-primary/12 text-primary flex items-center justify-center text-xs font-semibold shrink-0 ring-1 ring-primary/20"
+          >
             {initials}
           </div>
           {!collapsed && (
@@ -257,31 +340,12 @@ export function SidebarInner({
               <p className="text-xs font-medium truncate text-foreground">
                 {user?.name || user?.email}
               </p>
-              <p className="text-xs text-muted-foreground truncate">
+              <p className="text-xs text-muted-foreground truncate tabular-nums">
                 {role ? <span className="capitalize">{role}</span> : "Operator"}
-                <span className="opacity-60"> · v{__APP_VERSION__}</span>
+                <span className="opacity-65"> · v{__APP_VERSION__}</span>
               </p>
             </div>
           )}
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <button
-                type="button"
-                onClick={toggleDarkMode}
-                aria-label={darkMode ? "Switch to light mode" : "Switch to dark mode"}
-                className="flex items-center justify-center w-8 h-8 rounded-lg text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring transition-colors cursor-pointer shrink-0"
-              >
-                {darkMode ? (
-                  <Sun className="h-4 w-4" />
-                ) : (
-                  <Moon className="h-4 w-4" />
-                )}
-              </button>
-            </TooltipTrigger>
-            <TooltipContent side={collapsed ? "right" : "top"}>
-              {darkMode ? "Light mode" : "Dark mode"}
-            </TooltipContent>
-          </Tooltip>
         </div>
       </div>
     </TooltipProvider>

@@ -3,9 +3,11 @@ import { persist } from "zustand/middleware";
 
 interface UiState {
   sidebarCollapsed: boolean;
+  collapsedNavSections: string[];
   darkMode: boolean;
   setSidebarCollapsed: (v: boolean) => void;
   toggleSidebar: () => void;
+  toggleNavSection: (section: string) => void;
   setDarkMode: (v: boolean) => void;
   toggleDarkMode: () => void;
 }
@@ -47,10 +49,17 @@ export const useUiStore = create<UiState>()(
   persist(
     (set, get) => ({
       sidebarCollapsed: false,
+      collapsedNavSections: [],
       darkMode: getInitialDarkMode(),
       setSidebarCollapsed: (v) => set({ sidebarCollapsed: v }),
       toggleSidebar: () =>
         set((s) => ({ sidebarCollapsed: !s.sidebarCollapsed })),
+      toggleNavSection: (section) =>
+        set((s) => ({
+          collapsedNavSections: s.collapsedNavSections.includes(section)
+            ? s.collapsedNavSections.filter((item) => item !== section)
+            : [...s.collapsedNavSections, section],
+        })),
       setDarkMode: (v) => {
         applyDarkMode(v);
         set({ darkMode: v });
@@ -65,6 +74,7 @@ export const useUiStore = create<UiState>()(
       name: "ui-prefs",
       partialize: (s) => ({
         sidebarCollapsed: s.sidebarCollapsed,
+        collapsedNavSections: s.collapsedNavSections,
         darkMode: s.darkMode,
       }),
       onRehydrateStorage: () => (state) => {

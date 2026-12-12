@@ -1,3 +1,39 @@
+export interface ProjectClient {
+  id: number;
+  name: string;
+}
+
+export interface ProjectPackage {
+  id: number;
+  name: string;
+}
+
+export interface ProjectEnvironment {
+  id: number;
+  url: string;
+  type: string;
+  server: { id: number; name: string; ip_address: string };
+  monitors: {
+    last_status: number | null;
+    last_is_up?: boolean | null;
+    last_error?: string | null;
+    uptime_pct: string | null;
+  }[];
+  backups: { created_at: string; status: string }[];
+}
+
+export interface Project {
+  id: number;
+  name: string;
+  status: "active" | "inactive" | "archived";
+  client: ProjectClient;
+  hosting_package: ProjectPackage | null;
+  support_package: ProjectPackage | null;
+  _count: { environments: number };
+  environments: ProjectEnvironment[];
+  github_repo?: string | null;
+}
+
 export interface SavedProjectView {
   id: string;
   name: string;

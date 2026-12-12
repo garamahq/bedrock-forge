@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { Link, useNavigate } from "react-router-dom";
+import { Link } from "react-router-dom";
 import {
   Server,
   FolderKanban,
@@ -182,9 +182,25 @@ function getCancelEndpoint(job: JobItem): string | null {
   return null;
 }
 
+function formatJobTimestamp(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "—";
+  const now = new Date();
+  const time = d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  const isToday =
+    d.getFullYear() === now.getFullYear() &&
+    d.getMonth() === now.getMonth() &&
+    d.getDate() === now.getDate();
+  if (isToday) return `Today, ${time}`;
+  const datePart = d.toLocaleDateString("en-US", {
+    month: "short",
+    day: "numeric",
+  });
+  return `${datePart}, ${time}`;
+}
+
 export function DashboardPage() {
   const queryClient = useQueryClient();
-  const navigate = useNavigate();
   const [quickBackupOpen, setQuickBackupOpen] = useState(false);
 
   const { data: envs, isLoading: envsLoading } = useQuery<
@@ -287,11 +303,11 @@ export function DashboardPage() {
   const attentionList = attentionItems ?? [];
 
   const activityData = [
-    { label: "Backups OK", count: summary24h?.backupsSucceeded ?? 0 },
-    { label: "Backups Fail", count: summary24h?.backupsFailed ?? 0 },
-    { label: "Down Events", count: summary24h?.monitorDownEvents ?? 0 },
-    { label: "Sync Ops", count: summary24h?.syncOperations ?? 0 },
-    { label: "Plugin Upd", count: summary24h?.pluginUpdates ?? 0 },
+    { label: "Backups", count: summary24h?.backupsSucceeded ?? 0 },
+    { label: "Failed", count: summary24h?.backupsFailed ?? 0 },
+    { label: "Down", count: summary24h?.monitorDownEvents ?? 0 },
+    { label: "Sync", count: summary24h?.syncOperations ?? 0 },
+    { label: "Updates", count: summary24h?.pluginUpdates ?? 0 },
   ];
 
   const avgUptime = summary?.monitors.avgUptime ?? null;
@@ -380,12 +396,14 @@ export function DashboardPage() {
           Quick Backup
         </Button>
         <Button
+          asChild
           size="sm"
           className="h-9 gap-1.5 text-xs font-medium shadow-xs"
-          onClick={() => navigate("/projects")}
         >
-          <Plus className="h-3.5 w-3.5" />
-          New Project
+          <Link to="/projects?create=1">
+            <Plus className="h-3.5 w-3.5" />
+            New Project
+          </Link>
         </Button>
       </PageHeader>
 
@@ -530,13 +548,6 @@ export function DashboardPage() {
         </section>
       )}
 
-      {/* Managed Environments Direct Access Fleet */}
-      <EnvironmentsQuickGrid
-        environments={envs ?? []}
-        isLoading={envsLoading}
-        activeEnvironmentIds={activeEnvironmentIds}
-      />
-
       {/* Operational Analytics & Fleet Health */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
         {/* Activity Chart (2 columns) */}
@@ -588,6 +599,7 @@ export function DashboardPage() {
                     />
                     <XAxis
                       dataKey="label"
+                      interval={0}
                       axisLine={false}
                       tickLine={false}
                       tick={{
@@ -620,33 +632,45 @@ export function DashboardPage() {
               )}
             </div>
 
-            {/* Summary Metrics Strip */}
+            {/* Summary Metrics Strip (Interactive drill-downs) */}
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-3 border-t border-border/50 text-center">
-              <div className="rounded-lg bg-muted/45 p-2.5">
+              <Link
+                to="/backups"
+                className="rounded-lg bg-muted/45 hover:bg-muted/75 p-2.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
                 <span className="block text-xs text-muted-foreground">
                   Backups OK
                 </span>
                 <span className="text-sm font-semibold text-success tabular-nums">
                   {summary24h?.backupsSucceeded ?? 0}
                 </span>
-              </div>
-              <div className="rounded-lg bg-muted/45 p-2.5">
+              </Link>
+              <Link
+                to="/activity"
+                className="rounded-lg bg-muted/45 hover:bg-muted/75 p-2.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
                 <span className="block text-xs text-muted-foreground">
                   Sync Ops
                 </span>
                 <span className="text-sm font-semibold text-info tabular-nums">
                   {summary24h?.syncOperations ?? 0}
                 </span>
-              </div>
-              <div className="rounded-lg bg-muted/45 p-2.5">
+              </Link>
+              <Link
+                to="/activity"
+                className="rounded-lg bg-muted/45 hover:bg-muted/75 p-2.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
                 <span className="block text-xs text-muted-foreground">
                   Plugin Updates
                 </span>
                 <span className="text-sm font-semibold text-primary tabular-nums">
                   {summary24h?.pluginUpdates ?? 0}
                 </span>
-              </div>
-              <div className="rounded-lg bg-muted/45 p-2.5">
+              </Link>
+              <Link
+                to="/monitors"
+                className="rounded-lg bg-muted/45 hover:bg-muted/75 p-2.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
                 <span className="block text-xs text-muted-foreground">
                   Down Incidents
                 </span>
@@ -660,7 +684,7 @@ export function DashboardPage() {
                 >
                   {summary24h?.monitorDownEvents ?? 0}
                 </span>
-              </div>
+              </Link>
             </div>
           </CardContent>
         </Card>
@@ -821,16 +845,16 @@ export function DashboardPage() {
                             {job.job_type?.replace(":", " ") || job.queue_name}
                           </p>
                           {job.environment?.project?.name && (
-                            <span className="text-xs text-muted-foreground truncate">
+                            <Link
+                              to={`/projects/${job.environment.project.id}`}
+                              className="text-xs text-muted-foreground hover:text-primary hover:underline truncate"
+                            >
                               · {job.environment.project.name}
-                            </span>
+                            </Link>
                           )}
                         </div>
                         <p className="text-xs text-muted-foreground tabular-nums">
-                          {new Date(job.created_at).toLocaleTimeString([], {
-                            hour: "2-digit",
-                            minute: "2-digit",
-                          })}
+                          {formatJobTimestamp(job.created_at)}
                         </p>
                       </div>
                     </div>
@@ -874,6 +898,13 @@ export function DashboardPage() {
           )}
         </CardContent>
       </Card>
+
+      {/* Managed Environments Direct Access Fleet (Secondary to Triage & Stream) */}
+      <EnvironmentsQuickGrid
+        environments={envs ?? []}
+        isLoading={envsLoading}
+        activeEnvironmentIds={activeEnvironmentIds}
+      />
 
       <QuickBackupDialog
         open={quickBackupOpen}
@@ -925,10 +956,10 @@ function ModernStatCard({
             {isLoading ? <Skeleton className="h-7 w-12" /> : (value ?? "—")}
           </div>
           {indicator === "online" && (
-            <span className="flex h-2 w-2 relative" aria-hidden="true">
-              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-success opacity-75" />
-              <span className="relative inline-flex rounded-full h-2 w-2 bg-success" />
-            </span>
+            <span
+              className="h-2 w-2 rounded-full bg-success shrink-0"
+              aria-hidden="true"
+            />
           )}
         </div>
         <p className="text-xs font-medium text-muted-foreground mt-0.5">

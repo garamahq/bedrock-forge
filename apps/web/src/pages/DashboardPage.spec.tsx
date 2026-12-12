@@ -329,4 +329,88 @@ describe("DashboardPage & widgets", () => {
     });
     expect(pluginLink).toHaveAttribute("href", "/projects/100?tab=plugins&env=5");
   });
+
+  it("prioritizes telemetry and stream above quick environments grid, avoids decorative ping, and shows neutral Local / Unset storage badge", async () => {
+    const envs = makeEnvironments(2);
+    const oldDate = "2026-01-05T14:20:00.000Z";
+    apiMocks.get.mockImplementation(async (path: string) => {
+      if (path === "/environments") return envs;
+      if (path === "/dashboard/summary") {
+        return {
+          projects: { total: 2 },
+          servers: { total: 1 },
+          clients: { total: 1 },
+          monitors: { total: 1, up: 1, down: 0, avgUptime: 100 },
+          domains: { expiringSoon: 0 },
+          recentJobs: [
+            {
+              id: 91,
+              queue_name: "backups",
+              job_type: "backup:create",
+              status: "completed",
+              progress: 100,
+              created_at: oldDate,
+              environment: {
+                id: 1,
+                url: "https://site-1.example.com",
+                project: { id: 100, name: "Project 1" },
+              },
+            },
+          ],
+          runningJobs: [],
+          failedJobs24h: [],
+        };
+      }
+      if (path === "/dashboard/attention") return [];
+      if (path === "/dashboard/health-scores") return [];
+      if (path === "/dashboard/summary-24h") {
+        return {
+          backupsSucceeded: 1,
+          backupsFailed: 0,
+          monitorDownEvents: 0,
+          monitorDownMinutesTotal: 0,
+          syncOperations: 0,
+          pluginUpdates: 0,
+        };
+      }
+      throw new Error(`Unexpected GET ${path}`);
+    });
+
+    const { container } = renderWithProviders(<DashboardPage />);
+
+    const activityHeading = await screen.findByText(
+      /Operational Activity \(Last 24 Hours\)/i,
+    );
+    const streamHeading = await screen.findByText(/Recent Operations Stream/i);
+    const envHeading = await screen.findByText(/Active Environments/i);
+
+    expect(
+      activityHeading.compareDocumentPosition(envHeading) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(
+      streamHeading.compareDocumentPosition(envHeading) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+
+    // No decorative animate-ping on static Managed Servers KPI card
+    const serversCard = screen.getByText("Managed Servers").closest("a");
+    expect(serversCard?.querySelector(".animate-ping")).toBeNull();
+
+    // Non-today timestamp includes date (e.g. Jan 5) & project link navigates to project
+    const streamCard = streamHeading.closest(".rounded-xl") as HTMLElement;
+    const recentProjectLink = within(streamCard).getByRole("link", {
+      name: /Project 1/i,
+    });
+    expect(recentProjectLink).toHaveAttribute("href", "/projects/100");
+    expect(streamCard.textContent).toMatch(/Jan\s+5/i);
+
+    // Environments without Google Drive folder render neutral muted label instead of warning alarm
+    const unsetBadge = screen.getByText("Local / Unset");
+    expect(unsetBadge.closest("span")).not.toHaveClass("text-warning");
+
+    // Primary New Project CTA links directly to /projects?create=1
+    const newProjectLink = screen.getByRole("link", { name: /New Project/i });
+    expect(newProjectLink).toHaveAttribute("href", "/projects?create=1");
+  });
 });

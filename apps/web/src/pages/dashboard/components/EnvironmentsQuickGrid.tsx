@@ -11,7 +11,6 @@ import {
   Server,
   FolderKanban,
   CheckCircle2,
-  AlertTriangle,
   ArrowUpRight,
   RefreshCw,
   Search,
@@ -275,11 +274,11 @@ export function EnvironmentsQuickGrid({
                           </span>
                         ) : (
                           <span
-                            className="inline-flex items-center gap-1 text-xs text-warning font-medium shrink-0"
-                            title="No Google Drive folder assigned"
+                            className="inline-flex items-center gap-1 text-xs text-muted-foreground font-medium shrink-0"
+                            title="Local storage or Google Drive folder not assigned"
                           >
-                            <AlertTriangle className="h-3 w-3 shrink-0" />
-                            <span>No Drive</span>
+                            <HardDrive className="h-3 w-3 shrink-0" />
+                            <span>Local / Unset</span>
                           </span>
                         )}
                       </div>

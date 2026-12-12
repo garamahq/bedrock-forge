@@ -1,39 +1,40 @@
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect } from "react";
 import { BedrockJobsDialog } from "./projects/components/BedrockJobsDialog";
+import { ProjectCard } from "./projects/components/ProjectCard";
 import { ProjectCardSkeleton } from "./projects/components/ProjectCardSkeleton";
-import { ProjectsFiltersBar } from "./projects/components/ProjectsFiltersBar";
+import {
+  ProjectsFiltersBar,
+  type ProjectsViewMode,
+} from "./projects/components/ProjectsFiltersBar";
+import { ProjectsTableView } from "./projects/components/ProjectsTableView";
 import { SaveProjectViewDialog } from "./projects/components/SaveProjectViewDialog";
 import { useProjectsActions } from "./projects/hooks";
 import {
   loadSavedProjectViewsFromStorage,
   persistSavedProjectViewsToStorage,
 } from "./projects/saved-views";
-import type { SavedProjectView } from "./projects/types";
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import type {
+  Project,
+  ProjectClient,
+  ProjectPackage,
+  SavedProjectView,
+} from "./projects/types";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import {
-  Pencil,
   Trash2,
-  MoreHorizontal,
   Server as ServerIcon,
-  Globe,
   Layers,
-  ExternalLink,
   History,
-  HardDrive,
   FolderPlus,
-  Archive,
   RotateCcw,
-  BookmarkPlus,
 } from "lucide-react";
-import { useNavigate, useSearchParams } from "react-router-dom";
-import { isMonitorWorking } from "@bedrock-forge/shared";
+import { useSearchParams } from "react-router-dom";
 import { api } from "@/lib/api-client";
 import { useAuthStore } from "@/store/auth.store";
 import { toast } from "@/hooks/use-toast";
-import { showEnhancedErrorToast } from "@/lib/error-explanation";
 import {
   ArchiveDialog,
   RestoreDialog,
@@ -42,15 +43,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
-import { StatusBadge } from "@/components/ui/status-badge";
 import { AlertDialog } from "@/components/ui/alert-dialog";
-import { Card, CardContent, CardHeader } from "@/components/ui/card";
-import {
-  ErrorState,
-  PageHeader,
-  SearchBar,
-  Pagination,
-} from "@/components/crud";
+import { ErrorState, PageHeader, Pagination } from "@/components/crud";
 import {
   Dialog,
   DialogContent,
@@ -77,47 +71,9 @@ import { EmptyState } from "@/components/ui/EmptyState";
 import { ImportFromServerDialog } from "./projects/ImportFromServerDialog";
 import { CreateBedrockDialog } from "./projects/CreateBedrockDialog";
 import { useServersList } from "@/hooks/useServersList";
-import {
-  ExecutionLogPanel,
-  ExpandLogButton,
-} from "@/components/ui/execution-log-panel";
-import { useWebSocketEvent } from "@/lib/websocket";
 
-interface Client {
-  id: number;
-  name: string;
-}
-
-interface Package {
-  id: number;
-  name: string;
-}
-
-interface ProjectEnvironment {
-  id: number;
-  url: string;
-  type: string;
-  server: { id: number; name: string; ip_address: string };
-  monitors: {
-    last_status: number | null;
-    last_is_up?: boolean | null;
-    last_error?: string | null;
-    uptime_pct: string | null;
-  }[];
-  backups: { created_at: string; status: string }[];
-}
-
-interface Project {
-  id: number;
-  name: string;
-  status: "active" | "inactive" | "archived";
-  client: { id: number; name: string };
-  hosting_package: { id: number; name: string } | null;
-  support_package: { id: number; name: string } | null;
-  _count: { environments: number };
-  environments: ProjectEnvironment[];
-  github_repo?: string | null;
-}
+const PAGE_SIZE = 12;
+const PROJECTS_VIEW_MODE_KEY = "bedrock-forge:projects-view:v1";
 
 const projectSchema = z.object({
   name: z.string().min(1, "Name is required").max(150),
@@ -171,6 +127,16 @@ function loadSavedProjectViews(): SavedProjectView[] {
   );
 }
 
+function loadProjectsViewMode(): ProjectsViewMode {
+  try {
+    return localStorage.getItem(PROJECTS_VIEW_MODE_KEY) === "list"
+      ? "list"
+      : "grid";
+  } catch {
+    return "grid";
+  }
+}
+
 export function ProjectFormDialog({
   open,
   onOpenChange,
@@ -183,9 +149,9 @@ export function ProjectFormDialog({
   open: boolean;
   onOpenChange: (o: boolean) => void;
   initial?: Project;
-  clients: Client[];
-  hostingPackages: Package[];
-  supportPackages: Package[];
+  clients: ProjectClient[];
+  hostingPackages: ProjectPackage[];
+  supportPackages: ProjectPackage[];
   onSuccess: () => void;
 }) {
   const {
@@ -246,12 +212,24 @@ export function ProjectFormDialog({
           <DialogTitle>{initial ? "Edit Project" : "New Project"}</DialogTitle>
         </DialogHeader>
 
-        <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
+        <form
+          onSubmit={handleSubmit(onSubmit)}
+          noValidate
+          className="space-y-4"
+        >
           <div className="space-y-1">
             <Label htmlFor="p-name">Name *</Label>
-            <Input id="p-name" {...register("name")} placeholder="My Website" />
+            <Input
+              id="p-name"
+              aria-invalid={errors.name ? "true" : undefined}
+              aria-describedby={errors.name ? "p-name-error" : undefined}
+              {...register("name")}
+              placeholder="My Website"
+            />
             {errors.name && (
-              <p className="text-xs text-destructive">{errors.name.message}</p>
+              <p id="p-name-error" role="alert" className="text-xs text-destructive">
+                {errors.name.message}
+              </p>
             )}
           </div>
 
@@ -262,7 +240,12 @@ export function ProjectFormDialog({
                 defaultValue={initial?.client.id?.toString()}
                 onValueChange={(v) => setValue("client_id", Number(v))}
               >
-                <SelectTrigger>
+                <SelectTrigger
+                  aria-invalid={errors.client_id ? "true" : undefined}
+                  aria-describedby={
+                    errors.client_id ? "p-client-error" : undefined
+                  }
+                >
                   <SelectValue placeholder="Select client…" />
                 </SelectTrigger>
                 <SelectContent>
@@ -274,7 +257,11 @@ export function ProjectFormDialog({
                 </SelectContent>
               </Select>
               {errors.client_id && (
-                <p className="text-xs text-destructive">
+                <p
+                  id="p-client-error"
+                  role="alert"
+                  className="text-xs text-destructive"
+                >
                   {errors.client_id.message}
                 </p>
               )}
@@ -393,294 +380,16 @@ export function ProjectFormDialog({
   );
 }
 
-const STATUS_VARIANT: Record<
-  string,
-  "success" | "destructive" | "secondary" | "warning"
-> = {
-  active: "success",
-  inactive: "secondary",
-  archived: "secondary",
-  pending: "warning",
-  suspended: "destructive",
-  cancelled: "destructive",
-};
-
-function ProjectCard({
-  project,
-  onEdit,
-  onDelete,
-  onArchive,
-  onRestore,
-  onClick,
-  onBackupNow,
-  selected,
-  onSelect,
-  isAdmin,
-}: {
-  project: Project;
-  onEdit: () => void;
-  onDelete: () => void;
-  onArchive: () => void;
-  onRestore: () => void;
-  onClick: () => void;
-  onBackupNow: (envId: number) => void;
-  selected: boolean;
-  onSelect: (val: boolean) => void;
-  isAdmin: boolean;
-}) {
-  const servers = [
-    ...new Map(
-      project.environments.map((e) => [e.server.id, e.server]),
-    ).values(),
-  ];
-
-  function relativeTime(iso: string): string {
-    const diff = Date.now() - new Date(iso).getTime();
-    const h = Math.floor(diff / 3_600_000);
-    if (h < 1) return `${Math.floor(diff / 60_000)}m ago`;
-    if (h < 24) return `${h}h ago`;
-    return `${Math.floor(h / 24)}d ago`;
-  }
-
-  function MonitorDot({ env }: { env: ProjectEnvironment }) {
-    const monitor = env.monitors?.[0] ?? null;
-    if (!monitor)
-      return (
-        <span
-          className="h-2 w-2 rounded-full bg-muted-foreground/40 shrink-0"
-          title="No monitor"
-          role="img"
-          aria-label="No monitor configured"
-        />
-      );
-    const s = monitor.last_status;
-    if (s === null && monitor.last_is_up == null)
-      return (
-        <span
-          className="h-2 w-2 rounded-full bg-muted-foreground/40 shrink-0"
-          title="Pending"
-          role="img"
-          aria-label="Monitor check pending"
-        />
-      );
-    if (isMonitorWorking(monitor))
-      return (
-        <span
-          className="h-2 w-2 rounded-full bg-success shrink-0"
-          title={`Working (HTTP ${s})`}
-          role="img"
-          aria-label={`Working, HTTP ${s}`}
-        />
-      );
-    return (
-      <span
-        className="h-2 w-2 rounded-full bg-destructive shrink-0"
-        title={
-          monitor.last_error
-            ? `Down (HTTP ${s} — ${monitor.last_error})`
-            : `Down (${s})`
-        }
-        role="img"
-        aria-label={
-          monitor.last_error
-            ? `Down, HTTP ${s}: ${monitor.last_error}`
-            : `Down, HTTP ${s}`
-        }
-      />
-    );
-  }
-
-  return (
-    <Card
-      className={`group relative cursor-pointer hover:border-primary/40 hover:shadow-lg transition-[border-color,box-shadow,transform] duration-200 hover:-translate-y-0.5 bg-card border-border/75 ${
-        selected ? "border-primary bg-primary/5 ring-1 ring-primary shadow-sm" : ""
-      }`}
-      onClick={onClick}
-    >
-      {isAdmin && (
-        <div
-          className="absolute top-3 left-3 z-10"
-          onClick={(e) => e.stopPropagation()}
-        >
-          <Checkbox
-            checked={selected}
-            onCheckedChange={(v) => onSelect(!!v)}
-            aria-label={`Select ${project.name}`}
-            className={`transition-opacity ${selected ? "opacity-100" : "opacity-100 sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100 focus-visible:opacity-100"}`}
-          />
-        </div>
-      )}
-
-      <CardHeader className="pb-3 pl-10">
-        <div className="flex items-start justify-between gap-2">
-          <div className="min-w-0 flex-1">
-            <h3 className="font-semibold text-sm truncate leading-tight group-hover:text-primary transition-colors">
-              {project.name}
-            </h3>
-            <p className="text-xs text-muted-foreground mt-0.5 truncate">
-              {project.client.name}
-            </p>
-          </div>
-          <div className="flex items-center gap-1.5 shrink-0">
-            <StatusBadge
-              status={
-                project.status === "active"
-                  ? "online"
-                  : project.status === "archived"
-                    ? "archived"
-                    : "warning"
-              }
-              label={project.status}
-              showDot
-              pulse={project.status === "active"}
-              className="text-xs shadow-xs"
-            />
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  className="h-8 w-8 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100 focus-visible:opacity-100 transition-opacity"
-                  aria-label={`Actions for ${project.name}`}
-                  onClick={(e) => e.stopPropagation()}
-                >
-                  <MoreHorizontal className="h-3.5 w-3.5" />
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end">
-                <DropdownMenuItem
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onEdit();
-                  }}
-                >
-                  <Pencil className="h-4 w-4 mr-2" />
-                  Edit
-                </DropdownMenuItem>
-
-                {project.status === "archived" ? (
-                  <DropdownMenuItem
-                    className="text-success focus:text-success font-medium"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onRestore();
-                    }}
-                  >
-                    <RotateCcw className="h-4 w-4 mr-2" />
-                    Restore Archive
-                  </DropdownMenuItem>
-                ) : (
-                  <DropdownMenuItem
-                    className="text-warning focus:text-warning font-medium"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onArchive();
-                    }}
-                  >
-                    <Archive className="h-4 w-4 mr-2" />
-                    Archive Project
-                  </DropdownMenuItem>
-                )}
-
-                {isAdmin && (
-                  <DropdownMenuItem
-                    className="text-destructive focus:text-destructive"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onDelete();
-                    }}
-                  >
-                    <Trash2 className="h-4 w-4 mr-2" />
-                    Delete
-                  </DropdownMenuItem>
-                )}
-              </DropdownMenuContent>
-            </DropdownMenu>
-          </div>
-        </div>
-      </CardHeader>
-
-      <CardContent className="pt-0 pl-10 space-y-1.5">
-        {project.environments.map((env) => {
-          const lastBackup = env.backups[0];
-          return (
-            <div
-              key={env.id}
-              className="flex items-center gap-1.5 min-w-0 group/env"
-            >
-              <MonitorDot env={env} />
-              <a
-                href={env.url}
-                target="_blank"
-                rel="noreferrer"
-                className="text-xs text-primary hover:underline truncate flex items-center gap-1 flex-1 min-w-0"
-                onClick={(e) => e.stopPropagation()}
-              >
-                {env.url.replace(/^https?:\/\//, "")}
-                <ExternalLink className="h-2.5 w-2.5 shrink-0" />
-              </a>
-              <Badge
-                variant="outline"
-                className="text-xs px-1.5 py-0 shrink-0 capitalize"
-              >
-                {env.type}
-              </Badge>
-              {lastBackup ? (
-                <span
-                  className="text-xs text-muted-foreground shrink-0 tabular-nums"
-                  title={`Last backup: ${lastBackup.status}`}
-                >
-                  {relativeTime(lastBackup.created_at)}
-                </span>
-              ) : (
-                <span className="text-xs text-warning shrink-0">
-                  no backup
-                </span>
-              )}
-              <Button
-                variant="ghost"
-                size="icon"
-                className="h-8 w-8 opacity-100 sm:opacity-0 sm:group-hover/env:opacity-100 sm:group-focus-within/env:opacity-100 focus-visible:opacity-100 transition-opacity shrink-0"
-                title="Backup now"
-                aria-label={`Backup ${env.type} environment now`}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onBackupNow(env.id);
-                }}
-              >
-                <HardDrive className="h-3 w-3" />
-              </Button>
-            </div>
-          );
-        })}
-        {servers.length > 0 && (
-          <div className="flex items-center gap-1.5 min-w-0 pt-1 border-t border-border/50">
-            <ServerIcon className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
-            <span className="text-xs text-muted-foreground truncate">
-              {servers.map((s) => s.name).join(", ")}
-            </span>
-          </div>
-        )}
-        <div className="flex items-center gap-1.5">
-          <Layers className="h-3.5 w-3.5 text-muted-foreground" />
-          <span className="text-xs text-muted-foreground">
-            {project._count.environments}{" "}
-            {project._count.environments === 1 ? "environment" : "environments"}
-          </span>
-        </div>
-      </CardContent>
-    </Card>
-  );
-}
-
 export function ProjectsPage() {
   const qc = useQueryClient();
-  const navigate = useNavigate();
   const isAdmin = useAuthStore(
     (s) => s.user?.roles?.includes("admin") ?? false,
   );
   const [searchParams, setSearchParams] = useSearchParams();
   const [page, setPage] = useState(1);
+  const [viewMode, setViewMode] = useState<ProjectsViewMode>(
+    loadProjectsViewMode,
+  );
   const [search, setSearch] = useState(() => searchParams.get("search") ?? "");
   const [searchInput, setSearchInput] = useState(
     () => searchParams.get("search") ?? "",
@@ -709,7 +418,9 @@ export function ProjectsPage() {
   const [selectedSavedViewId, setSelectedSavedViewId] = useState("");
   const [saveViewOpen, setSaveViewOpen] = useState(false);
   const [savedViewName, setSavedViewName] = useState("");
-  const [createOpen, setCreateOpen] = useState(false);
+  const [createOpen, setCreateOpen] = useState(
+    () => searchParams.get("create") === "1",
+  );
   const [importOpen, setImportOpen] = useState(false);
   const [bedrockOpen, setBedrockOpen] = useState(false);
   const [bedrockJobsOpen, setBedrockJobsOpen] = useState(false);
@@ -722,6 +433,34 @@ export function ProjectsPage() {
   // ── Selection State ──────────────────────────────────────────────────────
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
 
+  function handleViewModeChange(nextMode: ProjectsViewMode) {
+    setViewMode(nextMode);
+    try {
+      localStorage.setItem(PROJECTS_VIEW_MODE_KEY, nextMode);
+    } catch {
+      // Ignore storage errors in restricted environments
+    }
+  }
+
+  useEffect(() => {
+    if (searchInput === search) return;
+    const timer = window.setTimeout(() => {
+      setSearch(searchInput);
+      setSelectedSavedViewId("");
+      setSearchParams(
+        (previous) => {
+          const next = new URLSearchParams(previous);
+          if (searchInput) next.set("search", searchInput);
+          else next.delete("search");
+          return next;
+        },
+        { replace: true },
+      );
+      setPage(1);
+    }, 250);
+    return () => window.clearTimeout(timer);
+  }, [searchInput, search, setSearchParams]);
+
   const { data, isLoading, isError, refetch } = useQuery({
     queryKey: [
       "projects",
@@ -733,7 +472,10 @@ export function ProjectsPage() {
       coverageFilter,
     ],
     queryFn: () => {
-      const qs = new URLSearchParams({ page: String(page), limit: "10" });
+      const qs = new URLSearchParams({
+        page: String(page),
+        limit: String(PAGE_SIZE),
+      });
       if (search) qs.set("search", search);
       if (clientFilter) qs.set("client_id", clientFilter);
       if (serverFilter) qs.set("server_id", serverFilter);
@@ -747,19 +489,21 @@ export function ProjectsPage() {
   const { data: clients = [] } = useQuery({
     queryKey: ["clients-list"],
     queryFn: () =>
-      api.get<{ items: Client[] }>("/clients?limit=100").then((r) => r.items),
+      api
+        .get<{ items: ProjectClient[] }>("/clients?limit=100")
+        .then((r) => r.items),
   });
 
   const { data: servers = [] } = useServersList();
 
   const { data: hostingPkgs = [] } = useQuery({
     queryKey: ["packages-hosting"],
-    queryFn: () => api.get<Package[]>("/packages/hosting"),
+    queryFn: () => api.get<ProjectPackage[]>("/packages/hosting"),
   });
 
   const { data: supportPkgs = [] } = useQuery({
     queryKey: ["packages-support"],
-    queryFn: () => api.get<Package[]>("/packages/support"),
+    queryFn: () => api.get<ProjectPackage[]>("/packages/support"),
   });
 
   const clearSelection = () => setSelectedIds(new Set());
@@ -783,7 +527,39 @@ export function ProjectsPage() {
     onBulkDeleteError: () => setBulkDeleteConfirmOpen(false),
   });
 
-  const totalPages = data ? Math.ceil(data.total / 10) : 1;
+  const totalPages = data ? Math.ceil(data.total / PAGE_SIZE) : 1;
+
+  const hasActiveFilters = Boolean(
+    searchInput ||
+      search ||
+      clientFilter ||
+      serverFilter ||
+      coverageFilter !== "all-coverage" ||
+      statusFilter !== "exclude:archived",
+  );
+
+  function resetAllFilters() {
+    setSearch("");
+    setSearchInput("");
+    setClientFilter("");
+    setServerFilter("");
+    setCoverageFilter("all-coverage");
+    setStatusFilter("exclude:archived");
+    setSelectedSavedViewId("");
+    setSearchParams(
+      (previous) => {
+        const next = new URLSearchParams(previous);
+        next.delete("search");
+        next.delete("client_id");
+        next.delete("server_id");
+        next.delete("coverage");
+        next.delete("status");
+        return next;
+      },
+      { replace: true },
+    );
+    setPage(1);
+  }
 
   function invalidate() {
     qc.invalidateQueries({ queryKey: ["projects"] });
@@ -924,27 +700,38 @@ export function ProjectsPage() {
       <ProjectsFiltersBar
         searchInput={searchInput}
         onSearchInputChange={setSearchInput}
-        onSearch={() => {
+        onSearchSubmit={() => {
           setSearch(searchInput);
           setSelectedSavedViewId("");
-          setSearchParams((previous) => {
-            if (searchInput) previous.set("search", searchInput);
-            else previous.delete("search");
-            return previous;
-          });
+          setSearchParams(
+            (previous) => {
+              const next = new URLSearchParams(previous);
+              if (searchInput) next.set("search", searchInput);
+              else next.delete("search");
+              return next;
+            },
+            { replace: true },
+          );
           setPage(1);
         }}
-        onClear={() => {
+        onClearSearch={() => {
           setSearch("");
           setSearchInput("");
           setSelectedSavedViewId("");
-          setSearchParams((previous) => {
-            previous.delete("search");
-            return previous;
-          });
+          setSearchParams(
+            (previous) => {
+              const next = new URLSearchParams(previous);
+              next.delete("search");
+              return next;
+            },
+            { replace: true },
+          );
           setPage(1);
         }}
-        totalCount={data?.total ?? 0}
+        hasActiveFilters={hasActiveFilters}
+        onResetFilters={resetAllFilters}
+        viewMode={viewMode}
+        onViewModeChange={handleViewModeChange}
         selectedSavedViewId={selectedSavedViewId}
         savedViews={savedViews}
         onApplySavedView={applySavedView}
@@ -954,22 +741,30 @@ export function ProjectsPage() {
         onCoverageChange={(value) => {
           setCoverageFilter(value);
           setSelectedSavedViewId("");
-          setSearchParams((previous) => {
-            if (value === "all-coverage") previous.delete("coverage");
-            else previous.set("coverage", value);
-            return previous;
-          });
+          setSearchParams(
+            (previous) => {
+              const next = new URLSearchParams(previous);
+              if (value === "all-coverage") next.delete("coverage");
+              else next.set("coverage", value);
+              return next;
+            },
+            { replace: true },
+          );
           setPage(1);
         }}
         clientFilter={clientFilter}
         onClientChange={(nextFilter) => {
           setClientFilter(nextFilter);
           setSelectedSavedViewId("");
-          setSearchParams((prev) => {
-            if (nextFilter) prev.set("client_id", nextFilter);
-            else prev.delete("client_id");
-            return prev;
-          });
+          setSearchParams(
+            (prev) => {
+              const next = new URLSearchParams(prev);
+              if (nextFilter) next.set("client_id", nextFilter);
+              else next.delete("client_id");
+              return next;
+            },
+            { replace: true },
+          );
           setPage(1);
         }}
         clients={clients}
@@ -977,11 +772,15 @@ export function ProjectsPage() {
         onServerChange={(nextFilter) => {
           setServerFilter(nextFilter);
           setSelectedSavedViewId("");
-          setSearchParams((prev) => {
-            if (nextFilter) prev.set("server_id", nextFilter);
-            else prev.delete("server_id");
-            return prev;
-          });
+          setSearchParams(
+            (prev) => {
+              const next = new URLSearchParams(prev);
+              if (nextFilter) next.set("server_id", nextFilter);
+              else next.delete("server_id");
+              return next;
+            },
+            { replace: true },
+          );
           setPage(1);
         }}
         servers={servers}
@@ -989,17 +788,21 @@ export function ProjectsPage() {
         onStatusChange={(v) => {
           setStatusFilter(v);
           setSelectedSavedViewId("");
-          setSearchParams((prev) => {
-            if (v && v !== "exclude:archived") prev.set("status", v);
-            else prev.delete("status");
-            return prev;
-          });
+          setSearchParams(
+            (prev) => {
+              const next = new URLSearchParams(prev);
+              if (v && v !== "exclude:archived") next.set("status", v);
+              else next.delete("status");
+              return next;
+            },
+            { replace: true },
+          );
           setPage(1);
         }}
       />
 
       <div className="flex items-center justify-between px-1">
-        {isAdmin ? (
+        {isAdmin && viewMode === "grid" ? (
           <div className="flex items-center gap-2">
             <Checkbox
               id="select-all"
@@ -1021,32 +824,61 @@ export function ProjectsPage() {
         </p>
       </div>
 
-      {isLoading ? (
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-          {Array.from({ length: 8 }).map((_, i) => (
-            <ProjectCardSkeleton key={i} />
-          ))}
-        </div>
-      ) : isError ? (
+      {isError ? (
         <ErrorState
           title="Could not load projects"
           description="Your project list could not be retrieved. Try again."
           onRetry={() => void refetch()}
         />
-      ) : projects.length === 0 ? (
-        <EmptyState
-          icon={FolderPlus}
-          title="No projects found"
-          description="You haven’t created any projects yet. Start by creating a new project or importing one from a server."
-          action={{
-            label: "Create Project",
-            onClick: () => setCreateOpen(true),
-            icon: FolderPlus,
-          }}
-          className="py-20"
+      ) : !isLoading && projects.length === 0 ? (
+        hasActiveFilters ? (
+          <EmptyState
+            icon={FolderPlus}
+            title="No projects match these filters"
+            description="Try clearing or adjusting your search query, client, server, or status filters."
+            action={{
+              label: "Reset filters",
+              onClick: resetAllFilters,
+              icon: RotateCcw,
+            }}
+            className="py-20"
+          />
+        ) : (
+          <EmptyState
+            icon={FolderPlus}
+            title="No projects found"
+            description="You haven’t created any projects yet. Start by creating a new project or importing one from a server."
+            action={{
+              label: "Create Project",
+              onClick: () => setCreateOpen(true),
+              icon: FolderPlus,
+            }}
+            className="py-20"
+          />
+        )
+      ) : viewMode === "list" ? (
+        <ProjectsTableView
+          projects={projects}
+          isLoading={isLoading}
+          isError={isError}
+          onRetry={() => void refetch()}
+          isAdmin={isAdmin}
+          selectedIds={Array.from(visibleSelectedIds)}
+          onSelectionChange={(ids) => setSelectedIds(new Set(ids))}
+          onEdit={(project) => setEditTarget(project)}
+          onDelete={(project) => setDeleteTarget(project)}
+          onArchive={(project) => setArchiveTarget(project)}
+          onRestore={(project) => setRestoreTarget(project)}
+          onBackupNow={(envId) => backupNowMutation.mutate(envId)}
         />
+      ) : isLoading ? (
+        <div className="grid gap-4 grid-cols-1 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
+          {Array.from({ length: 8 }).map((_, i) => (
+            <ProjectCardSkeleton key={i} />
+          ))}
+        </div>
       ) : (
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+        <div className="grid gap-4 grid-cols-1 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
           {projects.map((project) => (
             <ProjectCard
               key={project.id}
@@ -1057,7 +889,6 @@ export function ProjectsPage() {
               onDelete={() => setDeleteTarget(project)}
               onArchive={() => setArchiveTarget(project)}
               onRestore={() => setRestoreTarget(project)}
-              onClick={() => navigate(`/projects/${project.id}`)}
               onBackupNow={(envId) => backupNowMutation.mutate(envId)}
               isAdmin={isAdmin}
             />
@@ -1083,7 +914,16 @@ export function ProjectsPage() {
 
       <ProjectFormDialog
         open={createOpen}
-        onOpenChange={setCreateOpen}
+        onOpenChange={(open) => {
+          setCreateOpen(open);
+          if (!open && searchParams.has("create")) {
+            setSearchParams((prev) => {
+              const next = new URLSearchParams(prev);
+              next.delete("create");
+              return next;
+            }, { replace: true });
+          }
+        }}
         clients={clients}
         hostingPackages={hostingPkgs}
         supportPackages={supportPkgs}
