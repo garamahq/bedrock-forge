@@ -27,7 +27,7 @@ export function OverviewTab({ data }: { data: OverviewData }) {
         </Card>
 
         <div className="lg:col-span-2 grid grid-cols-2 gap-4">
-          <Card className="border-border/60 bg-card/80 shadow-xs backdrop-blur-sm hover:border-border transition-all">
+          <Card className="border-border/60 bg-card/80 shadow-xs backdrop-blur-sm hover:border-border transition-colors">
             <CardContent className="p-6">
               <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
                 Servers Scanned
@@ -40,7 +40,7 @@ export function OverviewTab({ data }: { data: OverviewData }) {
               </div>
             </CardContent>
           </Card>
-          <Card className="border-border/60 bg-card/80 shadow-xs backdrop-blur-sm hover:border-border transition-all">
+          <Card className="border-border/60 bg-card/80 shadow-xs backdrop-blur-sm hover:border-border transition-colors">
             <CardContent className="p-6">
               <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
                 Websites Scanned
@@ -53,7 +53,7 @@ export function OverviewTab({ data }: { data: OverviewData }) {
               </div>
             </CardContent>
           </Card>
-          <Card className="border-destructive/30 bg-destructive/5 shadow-xs hover:border-destructive/50 transition-all">
+          <Card className="border-destructive/30 bg-destructive/5 shadow-xs hover:border-destructive/50 transition-colors">
             <CardContent className="p-6">
               <p className="text-xs font-semibold uppercase tracking-wider text-destructive">
                 Critical Threats
@@ -63,7 +63,7 @@ export function OverviewTab({ data }: { data: OverviewData }) {
               </p>
             </CardContent>
           </Card>
-          <Card className="border-warning/30 bg-warning/5 shadow-xs hover:border-warning/50 transition-all">
+          <Card className="border-warning/30 bg-warning/5 shadow-xs hover:border-warning/50 transition-colors">
             <CardContent className="p-6">
               <p className="text-xs font-semibold uppercase tracking-wider text-warning">
                 High Risk Findings

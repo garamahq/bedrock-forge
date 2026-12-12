@@ -334,7 +334,7 @@ export function UsersPage() {
                   | "secondary"
                   | "outline"
               }
-              className="capitalize text-[10px] h-4 px-1.5"
+              className="capitalize text-xs px-2 py-0.5"
             >
               <Shield className="h-2.5 w-2.5 mr-1" />
               {role}

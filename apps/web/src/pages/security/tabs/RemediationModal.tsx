@@ -42,9 +42,9 @@ export interface DryRunPlan {
 }
 
 const RISK_BADGES: Record<string, string> = {
-  low: "bg-emerald-500/10 text-emerald-400 border-emerald-500/30",
-  medium: "bg-amber-500/10 text-amber-400 border-amber-500/30",
-  high: "bg-red-500/10 text-red-400 border-red-500/30",
+  low: "bg-success/10 text-success border-success/30",
+  medium: "bg-warning/10 text-warning border-warning/35",
+  high: "bg-destructive/10 text-destructive border-destructive/30",
 };
 
 export function RemediationModal({
@@ -142,7 +142,7 @@ export function RemediationModal({
                 <span className="font-semibold text-foreground">
                   Lamah-Staging Non-Destructive Safety Policy
                 </span>
-                <p className="text-muted-foreground leading-relaxed text-[11px]">
+                <p className="text-muted-foreground leading-relaxed text-xs">
                   {plan.lamahSafetyNotice}
                 </p>
               </div>
@@ -151,13 +151,13 @@ export function RemediationModal({
             {/* Risk & Action Metadata */}
             <div className="grid grid-cols-2 gap-3 bg-muted/40 p-3 rounded border border-border/50">
               <div className="space-y-1">
-                <span className="text-muted-foreground text-[11px]">Remediation Action:</span>
+                <span className="text-muted-foreground text-xs">Remediation Action:</span>
                 <div className="font-mono font-medium text-foreground">{plan.actionType}</div>
               </div>
               <div className="space-y-1">
-                <span className="text-muted-foreground text-[11px]">Risk Level:</span>
+                <span className="text-muted-foreground text-xs">Risk Level:</span>
                 <div>
-                  <Badge variant="outline" className={`text-[10px] font-bold uppercase tracking-wider ${RISK_BADGES[plan.riskLevel]}`}>
+                  <Badge variant="outline" className={`text-xs font-bold uppercase tracking-wider ${RISK_BADGES[plan.riskLevel]}`}>
                     {plan.riskLevel} Risk
                   </Badge>
                 </div>
@@ -167,11 +167,11 @@ export function RemediationModal({
             {/* Safety Backup Destination */}
             {plan.safetyBackupPath && (
               <div className="space-y-1 bg-muted/30 p-2.5 rounded border border-border/40">
-                <div className="flex items-center gap-1.5 text-muted-foreground text-[11px] font-semibold">
+                <div className="flex items-center gap-1.5 text-muted-foreground text-xs font-semibold">
                   <Archive className="h-3.5 w-3.5 text-primary" />
                   <span>Automated Rollback Archive Destination:</span>
                 </div>
-                <code className="text-[11px] font-mono text-foreground break-all">
+                <code className="text-xs font-mono text-foreground break-all">
                   {plan.safetyBackupPath}
                 </code>
               </div>
@@ -183,26 +183,26 @@ export function RemediationModal({
                 <Terminal className="h-3.5 w-3.5" />
                 <span>Commands to Execute:</span>
               </div>
-              <pre className="bg-zinc-950 text-zinc-200 p-3 rounded text-[11px] font-mono overflow-x-auto border border-border/60 max-h-40 leading-relaxed">
+              <pre className="bg-muted/70 text-foreground p-3 rounded-lg text-xs font-mono overflow-x-auto border border-border/75 max-h-40 leading-relaxed">
                 {plan.commandsToExecute.join("\n")}
               </pre>
             </div>
 
             {/* Safety Preconditions & Verifications */}
             <div className="space-y-1.5">
-              <div className="font-semibold text-foreground text-[11px]">
+              <div className="font-semibold text-foreground text-xs">
                 Safety Preconditions & Post-Verification Checks:
               </div>
-              <ul className="space-y-1 text-[11px] text-muted-foreground">
+              <ul className="space-y-1 text-xs text-muted-foreground">
                 {plan.preconditionChecks.map((check, i) => (
                   <li key={i} className="flex items-center gap-1.5">
-                    <CheckCircle2 className="h-3 w-3 text-emerald-500 shrink-0" />
+                    <CheckCircle2 className="h-3.5 w-3.5 text-success shrink-0" />
                     <span>{check}</span>
                   </li>
                 ))}
                 {plan.postVerificationChecks.map((check, i) => (
                   <li key={`post-${i}`} className="flex items-center gap-1.5">
-                    <CheckCircle2 className="h-3 w-3 text-blue-500 shrink-0" />
+                    <CheckCircle2 className="h-3.5 w-3.5 text-info shrink-0" />
                     <span>{check}</span>
                   </li>
                 ))}
@@ -219,7 +219,7 @@ export function RemediationModal({
               />
               <Label
                 htmlFor="remediateConfirm"
-                className="text-[11px] font-medium leading-relaxed text-foreground cursor-pointer"
+                className="text-xs font-medium leading-relaxed text-foreground cursor-pointer"
               >
                 I authorize Bedrock Forge to safely execute this remediation with automated rollback point creation.
               </Label>

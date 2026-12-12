@@ -143,8 +143,10 @@ function TagFormDialog({
                 <button
                   key={c}
                   type="button"
+                  aria-label={`Select color ${c}`}
+                  aria-pressed={currentColor === c}
                   onClick={() => setValue("color", c)}
-                  className={`w-6 h-6 rounded-full border-2 transition-all ${
+                  className={`w-6 h-6 rounded-full border-2 transition-[transform,border-color] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 ${
                     currentColor === c
                       ? "border-foreground scale-110"
                       : "border-transparent hover:border-muted-foreground"

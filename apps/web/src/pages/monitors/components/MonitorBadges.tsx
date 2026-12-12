@@ -47,7 +47,7 @@ export function SslBadge({
   return (
     <span
       title={`SSL: ${days}d remaining${monitor.ssl_issuer ? " · " + monitor.ssl_issuer : ""}`}
-      className={`flex items-center gap-0.5 text-[10px] font-medium tabular-nums ${color}`}
+      className={`flex items-center gap-0.5 text-xs font-medium tabular-nums ${color}`}
     >
       <Shield className="h-3 w-3" />
       {days}d

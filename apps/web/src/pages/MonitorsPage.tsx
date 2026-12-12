@@ -160,7 +160,7 @@ export function MonitorsPage() {
             </div>
             {!working && m.last_error && (
               <p
-                className="text-[11px] text-destructive truncate max-w-[260px]"
+                className="text-xs text-destructive truncate max-w-[260px]"
                 title={m.last_error}
               >
                 {m.last_error}

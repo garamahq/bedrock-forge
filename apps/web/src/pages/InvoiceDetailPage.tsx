@@ -338,7 +338,7 @@ export function InvoiceDetailPage() {
             {invoice.paid_at && (
               <div className="flex justify-between">
                 <span className="text-muted-foreground">Paid On</span>
-                <span className="font-medium text-green-600 dark:text-green-400">
+                <span className="font-medium text-success">
                   {fmtDate(invoice.paid_at)}
                 </span>
               </div>
@@ -420,9 +420,9 @@ export function InvoiceDetailPage() {
 
         {/* Status footer */}
         {invoice.status === "paid" && invoice.paid_at && (
-          <div className="px-6 py-3 bg-green-50 dark:bg-green-950/30 border-t flex items-center gap-2">
-            <CheckCircle2 className="h-4 w-4 text-green-600 dark:text-green-400" />
-            <span className="text-sm text-green-700 dark:text-green-400 font-medium">
+          <div className="px-6 py-3 bg-success/10 border-t border-success/25 flex items-center gap-2">
+            <CheckCircle2 className="h-4 w-4 text-success" />
+            <span className="text-sm text-success font-medium">
               Paid on {fmtDate(invoice.paid_at)}
             </span>
           </div>

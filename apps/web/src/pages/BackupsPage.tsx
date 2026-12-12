@@ -38,6 +38,7 @@ import { AlertDialog } from "@/components/ui/alert-dialog";
 import { Pagination, PageHeader, ErrorState } from "@/components/crud";
 import { resolveGdriveFolderUrl } from "@/lib/backup-links";
 import { Badge } from "@/components/ui/badge";
+import { Progress } from "@/components/ui/progress";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -531,12 +532,7 @@ export function BackupsPage() {
                 <span className="font-mono text-muted-foreground">{jobId}</span>
                 <span>{progress}%</span>
               </div>
-              <div className="h-1.5 bg-muted rounded-full">
-                <div
-                  className="h-1.5 bg-primary rounded-full transition-all"
-                  style={{ width: `${progress}%` }}
-                />
-              </div>
+              <Progress value={progress} className="h-1.5" />
             </div>
           ))}
         </div>
@@ -566,7 +562,7 @@ export function BackupsPage() {
               />
             </div>
           ) : (
-            <div className="border rounded-lg overflow-hidden bg-card shadow-sm">
+            <div className="rounded-xl border border-border/75 overflow-hidden bg-card shadow-2xs">
               <div className="overflow-x-auto">
                 <table className="w-full text-sm">
                 <thead className="border-b bg-muted/40">
@@ -664,7 +660,7 @@ export function BackupsPage() {
                                 <Button
                                   variant="outline"
                                   size="sm"
-                                  className="h-7 text-xs shadow-sm"
+                                  className="text-xs shadow-2xs"
                                   onClick={() => {
                                     setRestoreTarget(b);
                                     setRestoreTargetEnvId(envId);

@@ -63,7 +63,7 @@ function ScanHistoryRow({
             <Button
               variant="ghost"
               size="sm"
-              className="h-6 px-1.5 text-xs"
+              className="px-2 text-xs"
               onClick={() => {
                 if (expanded) setShowAll(false);
                 setExpanded((v) => !v);
@@ -179,7 +179,7 @@ function ScanHistoryGroups({
           {showOlderRuns &&
             olderGroups.map((group, i) => (
               <div key={i} className="border-t">
-                <p className="text-[10px] text-muted-foreground px-3 py-1 bg-muted/40 font-medium">
+                <p className="text-xs text-muted-foreground px-3 py-1.5 bg-muted/40 font-medium">
                   Run:{" "}
                   {new Date(
                     group[0].completed_at ?? group[0].created_at,

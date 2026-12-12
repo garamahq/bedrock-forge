@@ -62,7 +62,6 @@ export function CustomPluginsSettings() {
                   label={
                     githubReadiness.configured ? "Configured" : "Not set"
                   }
-                  className="text-[10px]"
                 />
               )}
             </Link>

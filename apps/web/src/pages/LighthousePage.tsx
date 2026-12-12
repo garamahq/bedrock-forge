@@ -22,8 +22,11 @@ import {
   YAxis,
 } from "recharts";
 import { ErrorState, PageHeader, Pagination } from "@/components/crud";
+import { ChartTooltip } from "@/components/charts/ChartTooltip";
+import { usePrefersReducedMotion } from "@/hooks/usePrefersReducedMotion";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { Skeleton } from "@/components/ui/skeleton";
 import {
   Select,
   SelectContent,
@@ -209,6 +212,7 @@ export function LighthousePage() {
       cls: audit.cls === null ? null : Number(audit.cls),
       tbt: audit.tbt_ms,
     }));
+  const reducedMotion = usePrefersReducedMotion();
 
   return (
     <div className="space-y-5">
@@ -362,14 +366,14 @@ export function LighthousePage() {
             />
           </div>
         ) : latestData === undefined ? (
-          <div className="md:col-span-2 xl:col-span-4 border rounded-lg p-8 text-center text-muted-foreground">
-            Loading recent audits…
-          </div>
+          [1, 2, 3, 4].map((i) => (
+            <Skeleton key={i} className="h-44 rounded-xl" />
+          ))
         ) : (
           topAudits.map((audit) => (
             <div
               key={`${audit.environment_id}-${audit.strategy}`}
-              className="border rounded-lg p-4"
+              className="rounded-xl border border-border/75 bg-card p-4 shadow-2xs"
             >
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0">
@@ -416,7 +420,7 @@ export function LighthousePage() {
           ))
         )}
         {latestData && topAudits.length === 0 && (
-          <div className="md:col-span-2 xl:col-span-4 border rounded-lg p-8 text-center text-muted-foreground">
+          <div className="md:col-span-2 xl:col-span-4 rounded-xl border border-dashed border-border/80 bg-card/60 p-8 text-center text-muted-foreground">
             <MonitorSmartphone className="h-10 w-10 mx-auto mb-3 opacity-50" />
             No Lighthouse audits yet.
           </div>
@@ -424,7 +428,7 @@ export function LighthousePage() {
       </section>
 
       <section className="grid gap-3 xl:grid-cols-2">
-        <div className="border rounded-lg p-4">
+        <div className="rounded-xl border border-border/75 bg-card p-4 shadow-2xs">
           <div className="mb-4">
             <h2 className="text-sm font-semibold">Score trends</h2>
           </div>
@@ -448,7 +452,7 @@ export function LighthousePage() {
                     axisLine={false}
                     fontSize={12}
                   />
-                  <Tooltip />
+                  <Tooltip content={<ChartTooltip />} />
                   <Line
                     type="monotone"
                     dataKey="performance"
@@ -456,6 +460,7 @@ export function LighthousePage() {
                     strokeWidth={2}
                     dot={false}
                     connectNulls
+                    isAnimationActive={!reducedMotion}
                   />
                   <Line
                     type="monotone"
@@ -464,6 +469,7 @@ export function LighthousePage() {
                     strokeWidth={2}
                     dot={false}
                     connectNulls
+                    isAnimationActive={!reducedMotion}
                   />
                   <Line
                     type="monotone"
@@ -472,6 +478,7 @@ export function LighthousePage() {
                     strokeWidth={2}
                     dot={false}
                     connectNulls
+                    isAnimationActive={!reducedMotion}
                   />
                 </LineChart>
               </ResponsiveContainer>
@@ -483,7 +490,7 @@ export function LighthousePage() {
           </div>
         </div>
 
-        <div className="border rounded-lg p-4">
+        <div className="rounded-xl border border-border/75 bg-card p-4 shadow-2xs">
           <div className="mb-4">
             <h2 className="text-sm font-semibold">Core web vitals</h2>
           </div>
@@ -502,7 +509,9 @@ export function LighthousePage() {
                     fontSize={12}
                   />
                   <YAxis tickLine={false} axisLine={false} fontSize={12} />
-                  <Tooltip />
+                  <Tooltip
+                    content={<ChartTooltip valueFormatter={(v) => `${v} ms`} />}
+                  />
                   <Line
                     type="monotone"
                     dataKey="lcp"
@@ -510,6 +519,7 @@ export function LighthousePage() {
                     strokeWidth={2}
                     dot={false}
                     connectNulls
+                    isAnimationActive={!reducedMotion}
                   />
                   <Line
                     type="monotone"
@@ -518,6 +528,7 @@ export function LighthousePage() {
                     strokeWidth={2}
                     dot={false}
                     connectNulls
+                    isAnimationActive={!reducedMotion}
                   />
                 </LineChart>
               </ResponsiveContainer>
@@ -530,7 +541,7 @@ export function LighthousePage() {
         </div>
       </section>
 
-      <section className="border rounded-lg overflow-hidden">
+      <section className="rounded-xl border border-border/75 bg-card shadow-2xs overflow-hidden">
         <div className="px-4 py-3 border-b flex items-center gap-2">
           <Activity className="h-4 w-4 text-muted-foreground" />
           <h2 className="text-sm font-semibold">Audit history</h2>
@@ -542,8 +553,10 @@ export function LighthousePage() {
               onRetry={() => void refetchHistory()}
             />
           ) : historyLoading ? (
-            <div className="p-8 text-center text-sm text-muted-foreground">
-              Loading audit history…
+            <div className="p-4 space-y-3">
+              {[1, 2, 3].map((i) => (
+                <Skeleton key={i} className="h-16 rounded-lg" />
+              ))}
             </div>
           ) : (
             history.map((audit) => (
@@ -622,7 +635,7 @@ function Score({ label, value }: { label: string; value: number | null }) {
       <p className={`text-lg font-semibold ${scoreTone(value)}`}>
         {value ?? "--"}
       </p>
-      <p className="text-[11px] text-muted-foreground">{label}</p>
+      <p className="text-xs text-muted-foreground">{label}</p>
     </div>
   );
 }

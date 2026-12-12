@@ -39,7 +39,7 @@ function AdvancedChecksSection({
 }): React.ReactElement {
   const [open, setOpen] = useState(false);
   return (
-    <div className="border rounded-md overflow-hidden">
+    <div className="rounded-xl border border-border/75 bg-card overflow-hidden">
       <button
         type="button"
         onClick={() => setOpen((o) => !o)}
@@ -75,7 +75,7 @@ function AdvancedChecksSection({
                   min={1}
                   max={365}
                   placeholder="e.g. 30"
-                  className="h-7 text-xs w-32"
+                  className="text-xs w-32"
                   value={values.ssl_alert_days ?? ""}
                   onChange={(e) =>
                     onChange(
@@ -112,7 +112,7 @@ function AdvancedChecksSection({
               <div className="ml-5">
                 <Input
                   placeholder="Keyword to search in page body…"
-                  className="h-7 text-xs"
+                  className="text-xs"
                   value={values.keyword ?? ""}
                   onChange={(e) => onChange("keyword", e.target.value)}
                 />

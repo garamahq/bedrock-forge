@@ -65,7 +65,7 @@ export function SecurityScoreGauge({
         >
           {score}
         </span>
-        <p className="text-[10px] uppercase tracking-wider text-muted-foreground font-semibold mt-1">
+        <p className="text-xs uppercase tracking-wider text-muted-foreground font-semibold mt-1">
           Security Score
         </p>
       </div>

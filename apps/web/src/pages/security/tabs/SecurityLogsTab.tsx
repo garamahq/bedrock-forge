@@ -31,9 +31,9 @@ export function SecurityLogsTab({ servers }: { servers: ServerSummary[] }) {
   });
 
   const categoryColors: Record<string, string> = {
-    FAILED_LOGINS: "text-red-500",
-    SUCCESSFUL_LOGINS: "text-green-600",
-    AUTHORIZED_KEYS: "text-orange-500",
+    FAILED_LOGINS: "text-destructive",
+    SUCCESSFUL_LOGINS: "text-success",
+    AUTHORIZED_KEYS: "text-warning",
   };
 
   return (
@@ -87,7 +87,7 @@ export function SecurityLogsTab({ servers }: { servers: ServerSummary[] }) {
         </div>
       </div>
 
-      <div className="border rounded-md overflow-auto">
+      <div className="rounded-xl border border-border/75 bg-card overflow-x-auto shadow-2xs">
         <table className="w-full text-sm">
           <thead>
             <tr className="border-b bg-muted/50">
@@ -133,7 +133,7 @@ export function SecurityLogsTab({ servers }: { servers: ServerSummary[] }) {
             {data?.data.map((log, i) => (
               <tr
                 key={i}
-                className={`hover:bg-muted/30 ${log.severity === "critical" ? "bg-red-50/40 dark:bg-red-950/20" : ""}`}
+                className={`hover:bg-muted/30 ${log.severity === "critical" ? "bg-destructive/5" : ""}`}
               >
                 <td className="px-3 py-2 text-xs text-muted-foreground whitespace-nowrap">
                   {log.scanned_at
@@ -177,7 +177,6 @@ export function SecurityLogsTab({ servers }: { servers: ServerSummary[] }) {
             <Button
               variant="outline"
               size="sm"
-              className="h-7 text-xs"
               disabled={page <= 1}
               onClick={() => setPage((p) => p - 1)}
             >
@@ -189,7 +188,6 @@ export function SecurityLogsTab({ servers }: { servers: ServerSummary[] }) {
             <Button
               variant="outline"
               size="sm"
-              className="h-7 text-xs"
               disabled={page >= data.totalPages}
               onClick={() => setPage((p) => p + 1)}
             >

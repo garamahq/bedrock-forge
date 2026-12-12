@@ -427,9 +427,9 @@ function SshHealthCell({ serverId }: { serverId: number }) {
 
   const statusClass =
     data.status === "healthy"
-      ? "text-green-600 dark:text-green-400"
+      ? "text-success"
       : data.status === "busy"
-        ? "text-yellow-600 dark:text-yellow-400"
+        ? "text-warning"
         : "text-muted-foreground";
 
   return (

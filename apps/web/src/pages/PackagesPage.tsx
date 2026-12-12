@@ -432,7 +432,7 @@ function HostingTab() {
       header: "Active",
       render: (p) =>
         p.active ? (
-          <CheckCircle2 className="h-4 w-4 text-green-500" />
+          <CheckCircle2 className="h-4 w-4 text-success" />
         ) : (
           <XCircle className="h-4 w-4 text-muted-foreground" />
         ),
@@ -568,7 +568,7 @@ function SupportTab() {
       header: "Updates",
       render: (p) =>
         p.includes_updates ? (
-          <CheckCircle2 className="h-4 w-4 text-green-500" />
+          <CheckCircle2 className="h-4 w-4 text-success" />
         ) : (
           <XCircle className="h-4 w-4 text-muted-foreground" />
         ),
@@ -577,7 +577,7 @@ function SupportTab() {
       header: "Active",
       render: (p) =>
         p.active ? (
-          <CheckCircle2 className="h-4 w-4 text-green-500" />
+          <CheckCircle2 className="h-4 w-4 text-success" />
         ) : (
           <XCircle className="h-4 w-4 text-muted-foreground" />
         ),

@@ -11,7 +11,6 @@ import {
   Layout,
   Folder,
   AlertCircle,
-  Clock,
 } from "lucide-react";
 import { api } from "@/lib/api-client";
 import { toast } from "@/hooks/use-toast";
@@ -426,20 +425,12 @@ export function MaintenanceWindowsPage() {
     <div className="space-y-6">
       <PageHeader
         title="Maintenance Windows"
+        description="Monitor checks continue and record results; notifications are suppressed during active windows."
         onCreate={() => setCreateOpen(true)}
         createLabel="Schedule Maintenance"
-      >
-        <div className="text-sm text-muted-foreground flex items-center gap-1.5 mt-1">
-          <Clock className="h-4 w-4 text-indigo-500" />
-          <span>
-            Monitor checks continue and record results; notifications are
-            suppressed during active windows.
-          </span>
-        </div>
-      </PageHeader>
+      />
 
-      <div className="rounded-xl border bg-card/50 backdrop-blur-sm p-1">
-        <DataTable
+      <DataTable
           columns={columns}
           data={data}
           isLoading={isLoading}
@@ -470,7 +461,6 @@ export function MaintenanceWindowsPage() {
             );
           }}
         />
-      </div>
 
       {totalPages > 1 && (
         <Pagination

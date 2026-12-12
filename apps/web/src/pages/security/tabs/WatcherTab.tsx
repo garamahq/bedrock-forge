@@ -70,12 +70,12 @@ export function WatcherTab({ servers }: { servers: ServerSummary[] }) {
       <div className="bg-card p-5 rounded-lg border border-border shadow-sm space-y-2">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2.5">
-            <Radio className="h-5 w-5 text-emerald-500 animate-pulse" />
+            <Radio className="h-5 w-5 text-success animate-pulse" />
             <h3 className="font-semibold text-sm text-foreground">
               Continuous Threat Watcher & Real-Time Security Telemetry
             </h3>
           </div>
-          <Badge variant="outline" className="bg-emerald-500/10 text-emerald-400 border-emerald-500/30 text-[10px]">
+          <Badge variant="success" className="text-xs">
             ACTIVE MONITORING
           </Badge>
         </div>
@@ -108,7 +108,7 @@ export function WatcherTab({ servers }: { servers: ServerSummary[] }) {
                 <div className="space-y-0.5">
                   <div className="flex items-center gap-2">
                     <span className="font-semibold text-sm text-foreground">{server.name}</span>
-                    <Badge variant="outline" className="text-[10px] font-mono">
+                    <Badge variant="outline" className="text-xs font-mono">
                       {server.ip_address}
                     </Badge>
                   </div>
@@ -125,30 +125,28 @@ export function WatcherTab({ servers }: { servers: ServerSummary[] }) {
 
               <div className="flex items-center gap-3">
                 <Badge
-                  variant="outline"
-                  className="bg-emerald-500/10 text-emerald-400 border-emerald-500/30 text-[10px] uppercase font-bold tracking-wider"
+                  variant="success"
+                  className="text-xs uppercase font-bold tracking-wider"
                 >
-                  <CheckCircle2 className="h-3 w-3 mr-1 text-emerald-400" />
+                  <CheckCircle2 className="h-3 w-3 mr-1" />
                   {watcher.watcher_status}
                 </Badge>
 
                 <Button
                   size="sm"
                   variant="outline"
-                  className="h-7 text-xs"
                   onClick={() => setSelectedServerForInstall(server)}
                 >
-                  <Terminal className="h-3 w-3 mr-1 text-primary" />
+                  <Terminal className="h-3.5 w-3.5 mr-1.5 text-primary" />
                   Install Agent
                 </Button>
 
                 <Button
                   size="sm"
                   variant="ghost"
-                  className="h-7 text-xs"
                   onClick={() => copyInstallCommand(server.id)}
                 >
-                  <Copy className="h-3 w-3 mr-1" />
+                  <Copy className="h-3.5 w-3.5 mr-1.5" />
                   Copy One-Liner
                 </Button>
               </div>
@@ -176,12 +174,12 @@ export function WatcherTab({ servers }: { servers: ServerSummary[] }) {
           </DialogHeader>
 
           <div className="space-y-4 py-2 text-xs">
-            <p className="text-muted-foreground leading-relaxed text-[11px]">
+            <p className="text-muted-foreground leading-relaxed text-xs">
               Run the following command on your server over SSH. This configures a lightweight, zero-dependency bash daemon managed by systemd that streams heartbeats and rapid threat telemetry.
             </p>
 
             <div className="space-y-1.5">
-              <div className="flex items-center justify-between text-[11px] font-semibold text-foreground">
+              <div className="flex items-center justify-between text-xs font-semibold text-foreground">
                 <span>One-Liner Command:</span>
                 <button
                   type="button"
@@ -191,15 +189,15 @@ export function WatcherTab({ servers }: { servers: ServerSummary[] }) {
                   <Copy className="h-3 w-3" /> Copy
                 </button>
               </div>
-              <code className="block bg-zinc-950 text-emerald-400 p-3 rounded text-[11px] font-mono break-all border border-border/60">
+              <code className="block bg-muted/70 text-foreground p-3 rounded-lg text-xs font-mono break-all border border-border/75">
                 curl -sSL "{window.location.origin}/api/security/watcher/install-script?serverId={selectedServerForInstall?.id}" | sudo bash
               </code>
             </div>
 
             {scriptData?.script && (
               <div className="space-y-1">
-                <span className="text-muted-foreground font-semibold text-[11px]">Daemon Script Preview:</span>
-                <pre className="bg-muted/40 p-2.5 rounded text-[10px] font-mono max-h-36 overflow-y-auto border border-border/50 text-foreground leading-relaxed">
+                <span className="text-muted-foreground font-semibold text-xs">Daemon Script Preview:</span>
+                <pre className="bg-muted/40 p-2.5 rounded-lg text-xs font-mono max-h-36 overflow-y-auto border border-border/50 text-foreground leading-relaxed">
                   {scriptData.script}
                 </pre>
               </div>

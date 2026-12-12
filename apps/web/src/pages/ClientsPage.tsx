@@ -312,10 +312,10 @@ export function ClientsPage() {
           {c.client_tags.map((ct) => (
             <span
               key={ct.tag.id}
-              className="inline-flex items-center gap-1 text-[10px] px-2 py-0.5 rounded-full text-white font-medium"
+              className="inline-flex items-center gap-1 text-xs px-2 py-0.5 rounded-full text-white font-medium"
               style={{ backgroundColor: ct.tag.color }}
             >
-              <Tag className="h-2 w-2" />
+              <Tag className="h-2.5 w-2.5" />
               {ct.tag.name}
             </span>
           ))}

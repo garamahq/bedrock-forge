@@ -42,7 +42,7 @@ export function ServerEnvironmentsTab({
   return (
     <div className="space-y-4">
       {Object.values(envsByProject).map(({ project, envs }) => (
-        <div key={project.id} className="border rounded-lg overflow-hidden">
+        <div key={project.id} className="rounded-xl border border-border/75 bg-card overflow-hidden shadow-2xs">
           <div className="bg-muted/40 px-4 py-2.5 flex items-center justify-between">
             <div className="flex items-center gap-2">
               <FolderKanban className="h-4 w-4 text-muted-foreground" />

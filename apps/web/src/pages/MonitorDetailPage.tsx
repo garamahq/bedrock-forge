@@ -30,6 +30,8 @@ import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { ErrorState, Pagination } from "@/components/crud";
+import { ChartTooltip } from "@/components/charts/ChartTooltip";
+import { usePrefersReducedMotion } from "@/hooks/usePrefersReducedMotion";
 
 // ── Types ────────────────────────────────────────────────────────────────────
 
@@ -129,6 +131,7 @@ function StatusDot({
 // ── Response Time Chart ───────────────────────────────────────────────────────
 
 function ResponseTimeChart({ results }: { results: MonitorResult[] }) {
+  const reducedMotion = usePrefersReducedMotion();
   const chartData = useMemo(() => {
     // Oldest first for chart
     return [...results].reverse().map((r) => ({
@@ -180,23 +183,17 @@ function ResponseTimeChart({ results }: { results: MonitorResult[] }) {
             dataKey="time"
             axisLine={false}
             tickLine={false}
-            tick={{ fontSize: 10, fill: "hsl(var(--muted-foreground))" }}
+            tick={{ fontSize: 12, fill: "hsl(var(--muted-foreground))" }}
             interval="preserveStartEnd"
             minTickGap={30}
           />
           <YAxis
             axisLine={false}
             tickLine={false}
-            tick={{ fontSize: 10, fill: "hsl(var(--muted-foreground))" }}
+            tick={{ fontSize: 12, fill: "hsl(var(--muted-foreground))" }}
           />
           <Tooltip
-            contentStyle={{
-              backgroundColor: "hsl(var(--background))",
-              border: "1px solid hsl(var(--border))",
-              borderRadius: "var(--radius)",
-              fontSize: "12px",
-            }}
-            itemStyle={{ color: "hsl(var(--primary))" }}
+            content={<ChartTooltip valueFormatter={(v) => `${v} ms`} />}
             cursor={{ stroke: "hsl(var(--primary))", strokeWidth: 1 }}
           />
           <Area
@@ -206,6 +203,7 @@ function ResponseTimeChart({ results }: { results: MonitorResult[] }) {
             strokeWidth={2}
             fillOpacity={1}
             fill="url(#colorResponse)"
+            isAnimationActive={!reducedMotion}
             animationDuration={1500}
           />
         </AreaChart>
