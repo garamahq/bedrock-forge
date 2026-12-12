@@ -30,7 +30,7 @@
 
 **Why:** There are 34 modified files in `apps/web/src/pages/` from the prior UI polish pass. Committing them after verification ensures clean rollback/diff boundaries before Phases 1–3.
 
-- [ ] **Step 1: Verify pending working tree changes**
+- [x] **Step 1: Verify pending working tree changes**
 Run:
 ```bash
 pnpm --filter @bedrock-forge/web lint
@@ -39,7 +39,7 @@ pnpm --filter @bedrock-forge/web build
 ```
 Expected: All 3 commands exit `0` with zero errors.
 
-- [ ] **Step 2: Commit locally (no push)**
+- [x] **Step 2: Commit locally (no push)**
 Run `git add -A && git commit -m "chore(web): finalize batch 4 operational pages UI contrast and layout polish"`.
 
 ---
@@ -60,14 +60,14 @@ Run `git add -A && git commit -m "chore(web): finalize batch 4 operational pages
 3. **`Clients & Billing`:** `Clients` (`/clients`), `Invoices` (`/invoices`), `Packages` (`/packages`), `Lighthouse` (`/lighthouse`), `Tags` (`/tags`)
 4. **`System & Admin`:** `Users & Roles` (`/users`), `Audit Logs` (`/audit-logs`), `Notification Channels` (`/notifications`), `Reports` (`/reports`), `Settings` (`/settings`)
 
-- [ ] **Step 1: Inspect existing search/shell specs for navigation label expectations**
+- [x] **Step 1: Inspect existing search/shell specs for navigation label expectations**
 Run `grep -rnE "Billing & Admin|System Admin|Notifications|Work Queue" apps/web/src/ apps/api/src/`.
 
-- [ ] **Step 2: Update `packages/shared/src/navigation.ts` & rebuild shared package**
+- [x] **Step 2: Update `packages/shared/src/navigation.ts` & rebuild shared package**
 Rename `"/notifications"` label to `"Notification Channels"`, reorder high-frequency daily items (`Dashboard`, `Work Queue`, `Projects`, `Monitors`, `Activity`) into the primary section, and consolidate into 4 balanced groups.
 Run: `pnpm --filter @bedrock-forge/shared build`.
 
-- [ ] **Step 3: Verify API & Web consumers pass**
+- [x] **Step 3: Verify API & Web consumers pass**
 Run:
 ```bash
 pnpm --filter @bedrock-forge/api test -- search.service.spec.ts
@@ -88,17 +88,17 @@ pnpm --filter @bedrock-forge/web test -- Header.shell.spec.tsx
 - Modify: `apps/web/src/components/layout/Sidebar.tsx`
 - Create / Update Test: `apps/web/src/components/layout/Sidebar.spec.tsx`
 
-- [ ] **Step 1: Write failing tests in `apps/web/src/components/layout/Sidebar.spec.tsx`**
+- [x] **Step 1: Write failing tests in `apps/web/src/components/layout/Sidebar.spec.tsx`**
 Verify:
 - Active route boundary matching (`pathname="/projects"` activates Projects; does not falsely highlight sibling prefix routes).
 - Collapsed mode (`collapsed={true}`) preserves accessible active state (`aria-current="page"`) and compact dividers (`w-6 mx-auto`).
 - `Work Queue` item displays numeric pending badge when dashboard attention/failed-job count query returns `> 0`.
 - Footer displays compact role/version metadata (`v__APP_VERSION__`) without duplicating the Header account/theme toggle buttons.
 
-- [ ] **Step 2: Run test to verify failure**
+- [x] **Step 2: Run test to verify failure**
 Run: `pnpm --filter @bedrock-forge/web test -- Sidebar.spec.tsx`
 
-- [ ] **Step 3: Implement `Sidebar.tsx` upgrades**
+- [x] **Step 3: Implement `Sidebar.tsx` upgrades**
 1. Segment-safe active route check: `const isActive = to === "/" ? location.pathname === "/" : location.pathname === to || location.pathname.startsWith(`${to}/`);` plus `aria-current={isActive ? "page" : undefined}`.
 2. Collapsed mode (`w-16`): style active item with subtle `bg-primary/15 text-primary ring-1 ring-primary/30` and centered compact divider `Separator className="my-2 mx-auto w-6"`.
 3. Compact vertical spacing (`py-1.5` nav items, tighter section headers `text-[11px]` -> `text-xs font-medium text-muted-foreground/75 tracking-normal` or `uppercase tracking-wider text-xs` cleanly without cramped overflow).
@@ -106,7 +106,7 @@ Run: `pnpm --filter @bedrock-forge/web test -- Sidebar.spec.tsx`
 5. Surface optional live issue pill on `/problems` (`Work Queue`) using lightweight cached `["dashboard-attention"]` / `["notifications", "inbox", "unread-count"]` TanStack Query subscription (zero extra polling when not mounted!).
 6. Clean compact footer showing user avatar/role + version (`v{__APP_VERSION__}`) + Settings shortcut icon or clean status line without duplicate Theme button.
 
-- [ ] **Step 4: Run tests & lint**
+- [x] **Step 4: Run tests & lint**
 Run: `pnpm --filter @bedrock-forge/web test -- Sidebar.spec.tsx Header.shell.spec.tsx && pnpm --filter @bedrock-forge/web lint`.
 
 ---
@@ -128,24 +128,24 @@ Run: `pnpm --filter @bedrock-forge/web test -- Sidebar.spec.tsx Header.shell.spe
   - `apps/web/src/pages/ProjectsPage.tsx` (honor `?create=1` query param cleanly to auto-open `ProjectFormDialog`, then strip `create` param)
 - Test: `apps/web/src/pages/DashboardPage.spec.tsx`
 
-- [ ] **Step 1: Add failing tests to `apps/web/src/pages/DashboardPage.spec.tsx`**
+- [x] **Step 1: Add failing tests to `apps/web/src/pages/DashboardPage.spec.tsx`**
 Verify:
 - `Operational Activity (Last 24 Hours)` & `Recent Operations Stream` appear **before** `Active Environments` in DOM order so telemetry is prioritized above the duplicate fleet grid.
 - Clicking `"New Project"` navigates to `/projects?create=1`.
 - Static KPI stat card (`Managed Servers`) does NOT render `animate-ping`.
 - Recent job rows format timestamps with relative day/date when not from today (and link cleanly to `/activity` or `/projects/:id` when `environment.project.id` exists).
 
-- [ ] **Step 2: Run test to verify failure**
+- [x] **Step 2: Run test to verify failure**
 Run: `pnpm --filter @bedrock-forge/web test -- DashboardPage.spec.tsx`
 
-- [ ] **Step 3: Implement `DashboardPage.tsx` improvements & `/projects?create=1` handling**
+- [x] **Step 3: Implement `DashboardPage.tsx` improvements & `/projects?create=1` handling**
 1. Reorder `<div className="space-y-6">` sections: `PageHeader` -> `KPI Fleet Strip` -> `Urgent Triage Band` -> `Operational Analytics & Fleet Health` -> `Recent Operations Stream` -> `EnvironmentsQuickGrid`.
 2. Change `"New Project"` `onClick` to `navigate("/projects?create=1")`; in `ProjectsPage.tsx`, initialize `createOpen` from `searchParams.get("create") === "1"` (and clear param via `setSearchParams` cleanly when dialog opens/closes — no `useEffect` mirror!).
 3. Remove `indicator` / `animate-ping` from static `Managed Servers` `ModernStatCard` (keep calm static green dot without `animate-ping`, reserving `pulse` only for live running jobs or active incident counts).
 4. Format chart X-axis ticks compactly (`interval={0}`, `fontSize: 11`? Keep `12` with concise labels `Backups`, `Failed`, `Down`, `Sync`, `Updates` so all 5 fit comfortably on `375px` mobile without colliding!) and add clickable drill-down links on summary metrics strip (`Backups OK` -> `/backups`, `Sync Ops` -> `/activity`, `Down Incidents` -> `/monitors`).
 5. Format `Recent Operations Stream` timestamps with a pure helper (`formatJobTimestamp(iso)` -> `"Today, 14:20"` or `"Dec 8, 14:20"`) and make project name clickable `<Link to={...}>`.
 
-- [ ] **Step 4: Run tests**
+- [x] **Step 4: Run tests**
 Run: `pnpm --filter @bedrock-forge/web test -- DashboardPage.spec.tsx`.
 
 ---
@@ -158,13 +158,13 @@ Run: `pnpm --filter @bedrock-forge/web test -- DashboardPage.spec.tsx`.
 - Modify: `apps/web/src/pages/dashboard/components/EnvironmentsQuickGrid.tsx`
 - Update Test: `apps/web/src/pages/DashboardPage.spec.tsx`
 
-- [ ] **Step 1: Add test assertion in `DashboardPage.spec.tsx`**
+- [x] **Step 1: Add test assertion in `DashboardPage.spec.tsx`**
 Verify environments without `google_drive_folder_id` display neutral `"Local / Unset"` (`text-muted-foreground`) rather than alarming `text-warning` icon spam, while still preserving the `"Needs Drive"` filter chip (`DashboardPage.spec.tsx:206`).
 
-- [ ] **Step 2: Update `EnvironmentsQuickGrid.tsx` badge contrast/tone & default grid cap (`8` -> `4` initially with `"Show all (N)"`)**
+- [x] **Step 2: Update `EnvironmentsQuickGrid.tsx` badge contrast/tone & default grid cap (`8` -> `4` initially with `"Show all (N)"`)**
 Wait: check `DashboardPage.spec.tsx:198-203`: existing test asserts `"Initially capped at 8 cards with Show all toggle"` (`Show all (10)` and `Project 10` hidden!). Keep `INITIAL_GRID_CAP = 8` (or update intentionally — keeping `INITIAL_GRID_CAP = 8` preserves existing tested contract cleanly while moving the section below telemetry solves fold bloat cleanly!).
 
-- [ ] **Step 3: Run tests**
+- [x] **Step 3: Run tests**
 Run: `pnpm --filter @bedrock-forge/web test -- DashboardPage.spec.tsx`.
 
 ---
@@ -185,7 +185,7 @@ Run: `pnpm --filter @bedrock-forge/web test -- DashboardPage.spec.tsx`.
   - `apps/web/src/pages/ProjectsPage.tsx`
 - Create Test: `apps/web/src/pages/ProjectsPage.spec.tsx`
 
-- [ ] **Step 1: Write failing tests in `apps/web/src/pages/ProjectsPage.spec.tsx`**
+- [x] **Step 1: Write failing tests in `apps/web/src/pages/ProjectsPage.spec.tsx`**
 Verify:
 - Renders a unified toolbar inside a clean bordered surface (`bg-card/60`) with single result summary (`Showing X of Y projects`), NO duplicate `"total projects"` caption.
 - Typing in search input debounces (`~250ms`) and triggers filtered API request without requiring manual `"Search"` click, and offers `"Clear search"`.
@@ -193,15 +193,15 @@ Verify:
 - When filtered query returns 0 projects, EmptyState says `"No projects match these filters"` with a `"Reset filters"` action rather than `"Create Project"`.
 - Grid query uses `limit=12` (divisible across `1/2/3/4` columns).
 
-- [ ] **Step 2: Run test to verify failure**
+- [x] **Step 2: Run test to verify failure**
 Run: `pnpm --filter @bedrock-forge/web test -- ProjectsPage.spec.tsx`
 
-- [ ] **Step 3: Refactor `ProjectsFiltersBar.tsx` & `ProjectsPage.tsx` toolbar + pagination**
+- [x] **Step 3: Refactor `ProjectsFiltersBar.tsx` & `ProjectsPage.tsx` toolbar + pagination**
 1. In `ProjectsFiltersBar.tsx`: render directly with `<Input type="search" />` (full responsive flex width, live debounced sync via `onSearchInputChange` + Enter immediate submit, inline clear `X` button) + flexible wrapping filter bar (`Status`, `Coverage`, `Client`, `Server`, `Saved Views`, `"Save view"`, and conditional `"Reset filters"` button + View Switcher `Grid | List`).
 2. Eliminate duplicate `totalCount` display inside the toolbar; keep a single crisp results bar (`Select all on this page` + `Showing X of Y projects` + pagination indicator).
 3. Update `ProjectsPage.tsx` `limit` from `10` to `12` in both `fetchProjects` and `totalPages = Math.ceil(data.total / 12)`.
 
-- [ ] **Step 4: Run tests**
+- [x] **Step 4: Run tests**
 Run: `pnpm --filter @bedrock-forge/web test -- ProjectsPage.spec.tsx`.
 
 ---
@@ -220,7 +220,7 @@ Run: `pnpm --filter @bedrock-forge/web test -- ProjectsPage.spec.tsx`.
 - Modify: `apps/web/src/pages/ProjectsPage.tsx`
 - Update Test: `apps/web/src/pages/ProjectsPage.spec.tsx`
 
-- [ ] **Step 1: Add failing assertions to `ProjectsPage.spec.tsx`**
+- [x] **Step 1: Add failing assertions to `ProjectsPage.spec.tsx`**
 Verify:
 - Project title renders as a semantic `<Link to="/projects/...">` (reachable & activatable via keyboard).
 - Card does NOT apply `pl-10` across header/content; Admin selection checkbox sits inline cleanly in the header.
@@ -228,10 +228,10 @@ Verify:
 - Switching view toggle from `Grid` to `List` renders a responsive `DataTable` / `<table` with `overflow-x-auto` showing Project, Client, Environments, Last Backup, and Actions.
 - Environment row renders cleanly in 2 balanced sub-rows (Line 1: MonitorDot + readable URL + env type badge; Line 2: backup recency + quick `Backup` button).
 
-- [ ] **Step 2: Run test to verify failure**
+- [x] **Step 2: Run test to verify failure**
 Run: `pnpm --filter @bedrock-forge/web test -- ProjectsPage.spec.tsx`
 
-- [ ] **Step 3: Implement `ProjectCard.tsx`, `ProjectsTableView.tsx`, and wire `ProjectsPage.tsx`**
+- [x] **Step 3: Implement `ProjectCard.tsx`, `ProjectsTableView.tsx`, and wire `ProjectsPage.tsx`**
 1. Extract clean `ProjectCard` component into `apps/web/src/pages/projects/components/ProjectCard.tsx` (no `any`, explicit props).
 2. Inline `Checkbox` inside `<CardHeader>` only when `isAdmin` is true (`flex items-start gap-2.5`); semantic `<Link to={`/projects/${project.id}`} className="...">` on the project heading with subtle hover primary color.
 3. Structured environment pills/rows inside `<CardContent>` (`rounded-lg border border-border/50 bg-muted/25 p-2.5 space-y-1.5`):
@@ -239,7 +239,7 @@ Run: `pnpm --filter @bedrock-forge/web test -- ProjectsPage.spec.tsx`
    - Bottom line: Server name (if multi-server) or Last Backup status/time + crisp `Backup now` button (`h-8 w-8`, visible cleanly without hover-only invisibility).
 4. Add `Grid | List` toggle persisted in `localStorage` (`bedrock-forge:projects-view:v1` or `ui.store`), rendering `ProjectsTableView` (`DataTable`) in List mode.
 
-- [ ] **Step 4: Verify tests, rule compliance, and full build**
+- [x] **Step 4: Verify tests, rule compliance, and full build**
 Run:
 ```bash
 pnpm --filter @bedrock-forge/shared build
