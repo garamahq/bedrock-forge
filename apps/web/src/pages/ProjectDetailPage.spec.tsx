@@ -179,4 +179,27 @@ describe("ProjectDetailPage", () => {
 
     expect(mobileAreaSelect).toHaveTextContent(/Plugins/i);
   });
+
+  it("renders unified Hero card, Plan & Stack summary, interactive environment pills, and single-row scrollable TabsList", async () => {
+    const user = userEvent.setup();
+    renderWithProviders(<ProjectDetailPage />);
+    expect(await screen.findByText("Alnosd Portal")).toBeVisible();
+
+    // Consolidated Plan & Stack card instead of 3 disjointed boxes
+    expect(screen.getByText(/Plan & Stack/i)).toBeVisible();
+    expect(screen.getByText("Managed Pro")).toBeVisible();
+    expect(screen.getByText("acme/alnosd")).toBeVisible();
+
+    // Environment telemetry strip pill focuses env on click
+    const prodPill = screen.getByRole("button", {
+      name: /Focus production environment/i,
+    });
+    expect(prodPill).toHaveTextContent("alnosd.org");
+    await user.click(prodPill);
+
+    // TabsList uses single-row flex-nowrap overflow-x-auto instead of multi-line wrap
+    const tablist = screen.getByRole("tablist", { name: /Project pages/i });
+    expect(tablist.className).toContain("flex-nowrap");
+    expect(tablist.className).toContain("overflow-x-auto");
+  });
 });

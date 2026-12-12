@@ -130,4 +130,28 @@ describe("Header shell breadcrumbs and account menu", () => {
       expect(document.title).toBe("Alnosd Portal — Bedrock Forge");
     });
   });
+
+  it("renders single-line non-wrapping search trigger and inline non-clipping notification counter pill", async () => {
+    apiGetMock.mockImplementation((path: string) => {
+      if (path === "/notifications/inbox/unread-count") {
+        return Promise.resolve({ count: 140 });
+      }
+      return Promise.resolve({ count: 0, data: [] });
+    });
+
+    renderHeader("/projects/4");
+
+    const searchBtn = screen.getByRole("button", {
+      name: /search pages, projects, and operations/i,
+    });
+    expect(searchBtn.className).toContain("whitespace-nowrap");
+    expect(searchBtn.textContent).not.toContain("platform");
+
+    const bellBtn = await screen.findByRole("button", {
+      name: /notifications, 140 unread/i,
+    });
+    expect(bellBtn).toHaveTextContent("99+");
+    const badge = bellBtn.querySelector(".rounded-full");
+    expect(badge?.className ?? "").not.toContain("-top-1");
+  });
 });

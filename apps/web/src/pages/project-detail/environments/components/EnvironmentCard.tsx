@@ -13,6 +13,8 @@ import {
   ScanLine,
   X,
   Plus,
+  Copy,
+  Check,
 } from "lucide-react";
 import { JOB_TYPES, WS_EVENTS } from "@bedrock-forge/shared";
 import { useWebSocketEvent, useSubscribeEnvironment } from "@/lib/websocket";
@@ -53,6 +55,14 @@ export function EnvironmentCard({
 }) {
   const qc = useQueryClient();
   const [showAddTag, setShowAddTag] = useState(false);
+  const [copiedPath, setCopiedPath] = useState(false);
+
+  function copyRootPath() {
+    if (!env.root_path) return;
+    void navigator.clipboard.writeText(env.root_path);
+    setCopiedPath(true);
+    window.setTimeout(() => setCopiedPath(false), 1800);
+  }
 
   // Subscribe to WS room so real-time progress events reach this card
   useSubscribeEnvironment(env.id);
@@ -143,15 +153,28 @@ export function EnvironmentCard({
           </a>
         </div>
       )}
-      <CardHeader className="pb-3">
+      <CardHeader className="pb-3 border-b border-border/45">
         <div className="flex items-start justify-between gap-2">
-          <div className="flex items-center gap-2 flex-wrap">
-            <StatusBadge status={env.type} className="text-xs font-mono" />
-            <StatusBadge
-              status={env.server.status}
-              showDot
-              className="text-xs"
-            />
+          <div className="min-w-0 space-y-1.5">
+            <div className="flex items-center gap-2 flex-wrap">
+              <StatusBadge status={env.type} className="text-xs font-mono" />
+              <StatusBadge
+                status={env.server.status}
+                showDot
+                className="text-xs"
+              />
+            </div>
+            <a
+              href={env.url}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-sm font-semibold text-foreground hover:text-primary hover:underline truncate inline-flex items-center gap-1.5 max-w-full"
+            >
+              <span className="truncate">
+                {env.url.replace(/^https?:\/\//, "").replace(/\/+$/, "")}
+              </span>
+              <ExternalLink className="h-3 w-3 shrink-0 opacity-65" />
+            </a>
           </div>
           <div className="flex items-center gap-1 shrink-0">
             <Button
@@ -201,11 +224,26 @@ export function EnvironmentCard({
           </a>
         </div>
 
-        <div className="flex items-center gap-2 text-sm">
+        <div className="flex items-center gap-2 text-sm min-w-0">
           <FolderOpen className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-          <code className="text-xs bg-muted px-1.5 py-0.5 rounded truncate max-w-full">
+          <code className="text-xs bg-muted px-1.5 py-0.5 rounded truncate flex-1 min-w-0">
             {env.root_path}
           </code>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            className="h-7 w-7 shrink-0 text-muted-foreground hover:text-foreground"
+            onClick={copyRootPath}
+            aria-label="Copy root path"
+            title="Copy root path"
+          >
+            {copiedPath ? (
+              <Check className="h-3 w-3 text-success" />
+            ) : (
+              <Copy className="h-3 w-3" />
+            )}
+          </Button>
         </div>
 
         {env.backup_path && (

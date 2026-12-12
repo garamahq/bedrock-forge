@@ -32,8 +32,12 @@ vi.mock("recharts", () => ({
   ResponsiveContainer: ({ children }: { children: ReactNode }) => (
     <div data-testid="recharts-container">{children}</div>
   ),
-  BarChart: ({ children }: { children: ReactNode }) => <div>{children}</div>,
+  BarChart: ({ children }: { children: ReactNode }) => <div data-testid="recharts-barchart">{children}</div>,
   Bar: () => null,
+  AreaChart: ({ children }: { children: ReactNode }) => (
+    <svg data-testid="recharts-areachart">{children}</svg>
+  ),
+  Area: () => null,
   XAxis: () => null,
   YAxis: () => null,
   CartesianGrid: () => null,
@@ -412,5 +416,129 @@ describe("DashboardPage & widgets", () => {
     // Primary New Project CTA links directly to /projects?create=1
     const newProjectLink = screen.getByRole("link", { name: /New Project/i });
     expect(newProjectLink).toHaveAttribute("href", "/projects?create=1");
+  });
+
+  it("renders Fleet Health Drivers, Fleet Readiness mix, 7d Trend AreaChart switch, and collapsible warning triage", async () => {
+    const user = userEvent.setup();
+    const envs = makeEnvironments(3);
+    apiMocks.get.mockImplementation(async (path: string) => {
+      if (path === "/environments") return envs;
+      if (path === "/dashboard/summary") {
+        return {
+          projects: { total: 2 },
+          servers: { total: 2 },
+          clients: { total: 1 },
+          monitors: { total: 2, up: 2, down: 0, avgUptime: 99.5 },
+          domains: { expiringSoon: 0 },
+          recentJobs: [],
+          runningJobs: [],
+          failedJobs24h: [],
+        };
+      }
+      if (path === "/dashboard/attention") {
+        return [
+          {
+            id: "warn-1",
+            severity: "warning",
+            type: "backup_overdue",
+            title: "Backup overdue",
+            description: "https://site-1.example.com — 12 days ago",
+            projectId: 100,
+            environmentId: 1,
+            action: "trigger-backup",
+            actionPayload: {},
+          },
+          {
+            id: "warn-2",
+            severity: "warning",
+            type: "backup_overdue",
+            title: "Backup overdue",
+            description: "https://site-2.example.com — No backup recorded",
+            projectId: 101,
+            environmentId: 2,
+            action: "trigger-backup",
+            actionPayload: {},
+          },
+        ];
+      }
+      if (path === "/dashboard/health-scores") {
+        return [
+          {
+            environmentId: 1,
+            projectId: 100,
+            projectName: "Project 1",
+            envType: "production",
+            url: "https://site-1.example.com",
+            score: 45,
+            breakdown: {
+              backupRecency: 0,
+              uptimePct: 25,
+              domainExpiry: 20,
+              pluginScanFreshness: 0,
+              jobFailureRate: 0,
+            },
+          },
+        ];
+      }
+      if (path === "/dashboard/summary-24h") {
+        return {
+          backupsSucceeded: 1,
+          backupsFailed: 0,
+          monitorDownEvents: 0,
+          monitorDownMinutesTotal: 0,
+          syncOperations: 2,
+          pluginUpdates: 1,
+          dailyTrend: [
+            {
+              date: "2026-12-11",
+              label: "Fri",
+              backupsOk: 2,
+              backupsFailed: 0,
+              syncOps: 1,
+              pluginUpdates: 0,
+              downEvents: 0,
+            },
+            {
+              date: "2026-12-12",
+              label: "Sat",
+              backupsOk: 1,
+              backupsFailed: 0,
+              syncOps: 2,
+              pluginUpdates: 1,
+              downEvents: 0,
+            },
+          ],
+        };
+      }
+      throw new Error(`Unexpected GET ${path}`);
+    });
+
+    renderWithProviders(<DashboardPage />);
+
+    // Health Score Drivers breakdown visible
+    expect(await screen.findByText(/Health Score Drivers/i)).toBeVisible();
+    expect(screen.getByText(/Backup Recency/i)).toBeVisible();
+    expect(screen.getByText(/Plugin Scans/i)).toBeVisible();
+
+    // Fleet Readiness & Mix visual card visible
+    expect(screen.getByText(/Fleet Readiness & Mix/i)).toBeVisible();
+    expect(screen.getByText(/Offsite Drive Coverage/i)).toBeVisible();
+
+    // Toggle to 7d Trend AreaChart
+    const trendBtn = screen.getByRole("button", { name: /7d Trend/i });
+    await user.click(trendBtn);
+    expect(screen.getByTestId("recharts-areachart")).toBeInTheDocument();
+
+    // Warning-only triage is compact until expanded
+    const triageBand = screen.getByTestId("urgent-triage-band");
+    expect(triageBand).toHaveTextContent(/2 overdue backups/i);
+    expect(
+      within(triageBand).queryByText(/https:\/\/site-1\.example\.com — 12 days ago/i),
+    ).not.toBeInTheDocument();
+
+    await user.click(within(triageBand).getByRole("button", { name: /Show items/i }));
+    expect(
+      within(triageBand).getByText(/https:\/\/site-1\.example\.com — 12 days ago/i),
+    ).toBeVisible();
   });
 });

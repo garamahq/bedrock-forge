@@ -2,28 +2,22 @@ import React, { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import {
-  Server,
-  FolderKanban,
   Plus,
   Activity,
-  Globe,
   RefreshCw,
-  AlertTriangle,
-  ArrowUpRight,
   HardDrive,
-  ShieldCheck,
 } from "lucide-react";
 import {
+  AreaChart,
+  Area,
   BarChart,
   Bar,
+  Cell,
   XAxis,
   YAxis,
   CartesianGrid,
   Tooltip,
   ResponsiveContainer,
-  PieChart,
-  Pie,
-  Cell,
 } from "recharts";
 import { api } from "@/lib/api-client";
 import { Button } from "@/components/ui/button";
@@ -36,7 +30,6 @@ import { usePrefersReducedMotion } from "@/hooks/usePrefersReducedMotion";
 import { useWebSocketEvent } from "@/lib/websocket";
 import { toast } from "@/hooks/use-toast";
 import { showEnhancedErrorToast } from "@/lib/error-explanation";
-import { attentionHref } from "@/lib/attention-href";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
 import {
@@ -45,94 +38,35 @@ import {
 } from "./dashboard/components/QuickBackupDialog";
 import { EnvironmentsQuickGrid } from "./dashboard/components/EnvironmentsQuickGrid";
 import { FailedJobsAssistant } from "./dashboard/components/FailedJobsAssistant";
+import { DashboardKpiStrip } from "./dashboard/components/DashboardKpiStrip";
+import { PriorityTriageCard } from "./dashboard/components/PriorityTriageCard";
+import { FleetHealthVisualCard } from "./dashboard/components/FleetHealthVisualCard";
+import { FleetCoverageVisualCard } from "./dashboard/components/FleetCoverageVisualCard";
+import type {
+  AttentionItem,
+  DashboardSummary,
+  HealthScore,
+  JobItem,
+  Summary24h,
+} from "./dashboard/types";
 
 const DASHBOARD_COLORS = {
   chartPrimary: "hsl(var(--chart-1))",
+  info: "hsl(var(--chart-2))",
   success: "hsl(var(--chart-3))",
   warning: "hsl(var(--chart-4))",
   destructive: "hsl(var(--chart-5))",
-  muted: "hsl(var(--muted))",
   mutedForeground: "hsl(var(--muted-foreground))",
   border: "hsl(var(--border))",
-  card: "hsl(var(--card))",
-  cardForeground: "hsl(var(--card-foreground))",
 };
 
-const HEALTH_COLORS = [
-  DASHBOARD_COLORS.success,
-  DASHBOARD_COLORS.warning,
-  DASHBOARD_COLORS.destructive,
-];
-
-interface JobItem {
-  id: number;
-  queue_name: string;
-  job_type: string | null;
-  status: string;
-  progress: number;
-  last_error?: string | null;
-  payload?: Record<string, unknown> | null;
-  created_at: string;
-  environment?: {
-    id?: number;
-    url: string;
-    project?: { id: number; name: string };
-  } | null;
-}
-
-interface DashboardSummary {
-  projects: { total: number };
-  servers: { total: number };
-  clients: { total: number };
-  monitors: {
-    total: number;
-    up: number;
-    down: number;
-    avgUptime: number | null;
-  };
-  domains: { expiringSoon: number };
-  recentJobs: JobItem[];
-  runningJobs: JobItem[];
-  failedJobs24h: JobItem[];
-}
-
-interface AttentionItem {
-  id: string;
-  severity: "critical" | "warning" | "info";
-  type: string;
-  title: string;
-  description: string;
-  environmentId?: number;
-  projectId?: number;
-  projectName?: string;
-  action: string;
-  actionPayload: Record<string, unknown>;
-}
-
-interface HealthScore {
-  environmentId: number;
-  projectId: number;
-  projectName: string;
-  envType: string;
-  url: string;
-  score: number;
-  breakdown: {
-    backupRecency: number;
-    uptimePct: number;
-    domainExpiry: number;
-    pluginScanFreshness: number;
-    jobFailureRate: number;
-  };
-}
-
-interface Summary24h {
-  backupsSucceeded: number;
-  backupsFailed: number;
-  monitorDownEvents: number;
-  monitorDownMinutesTotal: number;
-  syncOperations: number;
-  pluginUpdates: number;
-}
+const ACTIVITY_BAR_COLORS: Record<string, string> = {
+  Backups: DASHBOARD_COLORS.success,
+  Failed: DASHBOARD_COLORS.destructive,
+  Down: DASHBOARD_COLORS.warning,
+  Sync: DASHBOARD_COLORS.info,
+  Updates: DASHBOARD_COLORS.chartPrimary,
+};
 
 function getRetryEndpoint(
   job: JobItem,
@@ -199,9 +133,12 @@ function formatJobTimestamp(iso: string): string {
   return `${datePart}, ${time}`;
 }
 
-export function DashboardPage() {
+export function DashboardPage(): React.ReactElement {
   const queryClient = useQueryClient();
   const [quickBackupOpen, setQuickBackupOpen] = useState(false);
+  const [activityChartMode, setActivityChartMode] = useState<"24h" | "7d">(
+    "24h",
+  );
 
   const { data: envs, isLoading: envsLoading } = useQuery<
     DashboardEnvironment[]
@@ -310,27 +247,12 @@ export function DashboardPage() {
     { label: "Updates", count: summary24h?.pluginUpdates ?? 0 },
   ];
 
-  const avgUptime = summary?.monitors.avgUptime ?? null;
-
-  const healthyCount = (healthScores ?? []).filter((h) => h.score >= 80).length;
-  const warningCount = (healthScores ?? []).filter(
-    (h) => h.score >= 50 && h.score < 80,
-  ).length;
-  const criticalCount = (healthScores ?? []).filter((h) => h.score < 50).length;
-  const hasHealthData = Boolean(healthScores && healthScores.length > 0);
-  const avgHealthScore = hasHealthData
-    ? Math.round(
-        healthScores!.reduce((sum, item) => sum + item.score, 0) /
-          healthScores!.length,
-      )
-    : null;
-
-  const healthData = [
-    { name: "Healthy", value: healthyCount },
-    { name: "Warning", value: warningCount },
-    { name: "Critical", value: criticalCount },
-  ];
-  const nonZeroHealthSlices = healthData.some((d) => d.value > 0);
+  const trendData = (summary24h?.dailyTrend ?? []).map((point) => ({
+    label: point.label,
+    backupsOk: point.backupsOk,
+    automationOps: point.syncOps + point.pluginUpdates,
+    incidents: point.backupsFailed + point.downEvents,
+  }));
 
   const issueCount = failedJobs24h.length + attentionList.length;
   const hasIssues = issueCount > 0;
@@ -345,17 +267,6 @@ export function DashboardPage() {
             ?.environment_id),
     )
     .filter((id): id is number => typeof id === "number");
-
-  const monitorSubtext = summary?.monitors.total
-    ? `${summary.monitors.up}/${summary.monitors.total} monitors up`
-    : "No active monitors configured";
-
-  const uptimeValueColor =
-    avgUptime === null
-      ? "text-muted-foreground"
-      : avgUptime < 99
-        ? "text-warning"
-        : "text-success";
 
   return (
     <div className="space-y-6">
@@ -414,56 +325,14 @@ export function DashboardPage() {
         />
       )}
 
-      {/* KPI Fleet Strip (4 Restrained Cards) */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
-        <ModernStatCard
-          label="Active Projects"
-          value={summary?.projects.total}
-          isLoading={isLoading}
-          href="/projects"
-          icon={<FolderKanban className="h-4 w-4 text-primary" />}
-          subtext="Production & staging apps"
-        />
-        <ModernStatCard
-          label="Managed Servers"
-          value={summary?.servers.total}
-          isLoading={isLoading}
-          href="/servers"
-          icon={<Server className="h-4 w-4 text-foreground" />}
-          subtext={
-            (summary?.servers.total ?? 0) > 0
-              ? "SSH targets configured"
-              : "No servers registered"
-          }
-          indicator={(summary?.servers.total ?? 0) > 0 ? "online" : undefined}
-        />
-        <ModernStatCard
-          label="Monitor Uptime"
-          value={avgUptime !== null ? `${avgUptime}%` : "—"}
-          isLoading={isLoading}
-          href="/monitors"
-          icon={<Activity className="h-4 w-4 text-foreground" />}
-          subtext={monitorSubtext}
-          valueClassName={uptimeValueColor}
-        />
-        <ModernStatCard
-          label="Domains Expiring"
-          value={summary?.domains.expiringSoon ?? 0}
-          isLoading={isLoading}
-          href="/domains"
-          icon={<Globe className="h-4 w-4 text-foreground" />}
-          subtext={
-            summary?.domains.expiringSoon
-              ? "Action needed in 30 days"
-              : "No renewals needed in 30d"
-          }
-          valueClassName={
-            (summary?.domains.expiringSoon ?? 0) > 0 ? "text-warning" : ""
-          }
-        />
-      </div>
+      {/* Compact KPI Fleet Strip with Micro-Meters */}
+      <DashboardKpiStrip
+        summary={summary}
+        environments={envs ?? []}
+        isLoading={isLoading}
+      />
 
-      {/* Urgent Triage Band (Conditional: only when failures or attention items exist) */}
+      {/* Calm Triage Digest Band */}
       {(hasIssues || attentionError) && (
         <section
           data-testid="urgent-triage-band"
@@ -481,94 +350,57 @@ export function DashboardPage() {
             />
           )}
 
-          {attentionError ? (
-            <ErrorState
-              title="Priority attention queue unavailable"
-              onRetry={() => void refetchAttention()}
-            />
-          ) : (
-            attentionList.length > 0 && (
-              <Card className="border-warning/30 bg-warning/5">
-                <CardHeader className="flex flex-row items-center justify-between pb-3 border-b border-warning/15">
-                  <CardTitle className="text-sm font-semibold flex items-center gap-2">
-                    <AlertTriangle className="h-4 w-4 text-warning" />
-                    Priority Attention
-                    <StatusBadge
-                      status="warning"
-                      label={`${attentionList.length} pending`}
-                      className="text-xs"
-                    />
-                  </CardTitle>
-                  <Button
-                    asChild
-                    variant="ghost"
-                    size="sm"
-                    className="text-xs"
-                  >
-                    <Link to="/problems">Work queue</Link>
-                  </Button>
-                </CardHeader>
-                <CardContent className="pt-3 grid grid-cols-1 md:grid-cols-2 gap-2.5">
-                  {attentionList.slice(0, 4).map((item) => (
-                    <div
-                      key={item.id}
-                      className="flex items-start justify-between gap-3 p-3 rounded-lg border border-border/75 bg-card hover:border-border transition-colors text-xs"
-                    >
-                      <div className="space-y-1 min-w-0">
-                        <div className="flex items-center gap-2">
-                          <StatusBadge
-                            status={item.severity}
-                            className="text-xs"
-                          />
-                          <p className="font-medium text-foreground truncate">
-                            {item.title}
-                          </p>
-                        </div>
-                        <p className="text-xs text-muted-foreground line-clamp-1">
-                          {item.description}
-                        </p>
-                      </div>
-                      <Button
-                        asChild
-                        variant="ghost"
-                        size="sm"
-                        className="h-8 w-8 p-0 shrink-0"
-                        aria-label={`Inspect ${item.title}`}
-                      >
-                        <Link to={attentionHref(item, "/problems")}>
-                          <ArrowUpRight className="h-3.5 w-3.5" />
-                        </Link>
-                      </Button>
-                    </div>
-                  ))}
-                </CardContent>
-              </Card>
-            )
-          )}
+          <PriorityTriageCard
+            attentionItems={attentionList}
+            attentionError={attentionError}
+            onRetryAttention={() => void refetchAttention()}
+          />
         </section>
       )}
 
       {/* Operational Analytics & Fleet Health */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
         {/* Activity Chart (2 columns) */}
-        <Card className="lg:col-span-2">
-          <CardHeader className="flex flex-row items-center justify-between pb-3 border-b border-border/50">
+        <Card className="lg:col-span-2 flex flex-col justify-between">
+          <CardHeader className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-border/50">
             <div className="space-y-0.5">
-              <CardTitle className="flex items-center gap-2">
+              <CardTitle className="flex items-center gap-2 text-base">
                 <Activity className="h-4 w-4 text-primary" />
                 Operational Activity (Last 24 Hours)
               </CardTitle>
               <p className="text-xs text-muted-foreground">
-                Distribution of automated and manual jobs across queues
+                {activityChartMode === "24h"
+                  ? "Automated and manual operations by queue in the past 24 hours"
+                  : "7-day daily trend of backups, sync/updates, and downtime events"}
               </p>
             </div>
-            <div className="flex items-center gap-2 text-xs text-muted-foreground">
-              <span className="h-2 w-2 rounded-full bg-primary" />
-              <span>Operations</span>
+            <div
+              role="group"
+              aria-label="Operational chart range"
+              className="inline-flex items-center rounded-lg border border-border/75 bg-muted/40 p-0.5 shrink-0"
+            >
+              <Button
+                type="button"
+                size="sm"
+                variant={activityChartMode === "24h" ? "secondary" : "ghost"}
+                className="h-7 px-2.5 text-xs"
+                onClick={() => setActivityChartMode("24h")}
+              >
+                24h Breakdown
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant={activityChartMode === "7d" ? "secondary" : "ghost"}
+                className="h-7 px-2.5 text-xs"
+                onClick={() => setActivityChartMode("7d")}
+              >
+                7d Trend
+              </Button>
             </div>
           </CardHeader>
           <CardContent className="pt-4 space-y-4">
-            <div className="h-[220px] w-full">
+            <div className="h-[230px] w-full">
               {activityLoading ? (
                 <div className="flex h-full items-end gap-4 px-4 pb-2 pt-6">
                   {[45, 75, 30, 85, 55].map((h, i) => (
@@ -585,6 +417,76 @@ export function DashboardPage() {
                   onRetry={() => void refetchActivity()}
                   className="py-6"
                 />
+              ) : activityChartMode === "7d" ? (
+                <ResponsiveContainer width="100%" height="100%">
+                  <AreaChart
+                    data={trendData}
+                    margin={{ top: 8, right: 12, bottom: 8, left: -8 }}
+                  >
+                    <defs>
+                      <linearGradient id="dashBackupsGrad" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="5%" stopColor={DASHBOARD_COLORS.success} stopOpacity={0.35} />
+                        <stop offset="95%" stopColor={DASHBOARD_COLORS.success} stopOpacity={0} />
+                      </linearGradient>
+                      <linearGradient id="dashAutoGrad" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="5%" stopColor={DASHBOARD_COLORS.chartPrimary} stopOpacity={0.3} />
+                        <stop offset="95%" stopColor={DASHBOARD_COLORS.chartPrimary} stopOpacity={0} />
+                      </linearGradient>
+                    </defs>
+                    <CartesianGrid
+                      strokeDasharray="3 3"
+                      vertical={false}
+                      stroke={DASHBOARD_COLORS.border}
+                      opacity={0.65}
+                    />
+                    <XAxis
+                      dataKey="label"
+                      axisLine={false}
+                      tickLine={false}
+                      tick={{
+                        fontSize: 12,
+                        fill: DASHBOARD_COLORS.mutedForeground,
+                      }}
+                    />
+                    <YAxis
+                      allowDecimals={false}
+                      axisLine={false}
+                      tickLine={false}
+                      tick={{
+                        fontSize: 12,
+                        fill: DASHBOARD_COLORS.mutedForeground,
+                      }}
+                    />
+                    <Tooltip content={<ChartTooltip />} />
+                    <Area
+                      type="monotone"
+                      dataKey="backupsOk"
+                      name="Backups OK"
+                      stroke={DASHBOARD_COLORS.success}
+                      strokeWidth={2}
+                      fill="url(#dashBackupsGrad)"
+                      isAnimationActive={!reducedMotion}
+                    />
+                    <Area
+                      type="monotone"
+                      dataKey="automationOps"
+                      name="Sync & Updates"
+                      stroke={DASHBOARD_COLORS.chartPrimary}
+                      strokeWidth={2}
+                      fill="url(#dashAutoGrad)"
+                      isAnimationActive={!reducedMotion}
+                    />
+                    <Area
+                      type="monotone"
+                      dataKey="incidents"
+                      name="Failures & Down"
+                      stroke={DASHBOARD_COLORS.destructive}
+                      strokeWidth={2}
+                      fillOpacity={0}
+                      isAnimationActive={!reducedMotion}
+                    />
+                  </AreaChart>
+                </ResponsiveContainer>
               ) : (
                 <ResponsiveContainer width="100%" height="100%">
                   <BarChart
@@ -623,10 +525,19 @@ export function DashboardPage() {
                     <Bar
                       dataKey="count"
                       name="Executions"
-                      fill={DASHBOARD_COLORS.chartPrimary}
-                      radius={[4, 4, 0, 0]}
+                      radius={[6, 6, 0, 0]}
                       isAnimationActive={!reducedMotion}
-                    />
+                    >
+                      {activityData.map((entry) => (
+                        <Cell
+                          key={entry.label}
+                          fill={
+                            ACTIVITY_BAR_COLORS[entry.label] ??
+                            DASHBOARD_COLORS.chartPrimary
+                          }
+                        />
+                      ))}
+                    </Bar>
                   </BarChart>
                 </ResponsiveContainer>
               )}
@@ -689,124 +600,27 @@ export function DashboardPage() {
           </CardContent>
         </Card>
 
-        {/* Fleet Health Score (1 column, 3 tiers, truthful zero-safe fallback) */}
-        <Card className="flex flex-col justify-between">
-          <CardHeader className="pb-3 border-b border-border/50">
-            <CardTitle className="flex items-center justify-between">
-              <span className="flex items-center gap-2">
-                <ShieldCheck className="h-4 w-4 text-success" />
-                Fleet Health Score
-              </span>
-              <span className="text-xs font-normal text-muted-foreground tabular-nums">
-                {healthScoresLoading ? "…" : `${healthScores?.length ?? 0} scored`}
-              </span>
-            </CardTitle>
-          </CardHeader>
-
-          <CardContent className="pt-4 flex-1 flex flex-col justify-center">
-            {healthScoresLoading ? (
-              <div className="space-y-4">
-                <div className="flex justify-center py-1">
-                  <Skeleton className="h-[140px] w-[140px] rounded-full" />
-                </div>
-                <div className="space-y-1.5">
-                  <Skeleton className="h-8 w-full rounded-lg" />
-                  <Skeleton className="h-8 w-full rounded-lg" />
-                  <Skeleton className="h-8 w-full rounded-lg" />
-                </div>
-              </div>
-            ) : healthScoresError ? (
-              <ErrorState
-                title="Health scores unavailable"
-                onRetry={() => void refetchHealthScores()}
-                className="py-6"
-              />
-            ) : (
-              <div className="space-y-4">
-                <div className="relative flex justify-center py-1">
-                  <div className="h-[140px] w-[140px]">
-                    <ResponsiveContainer width="100%" height="100%">
-                      <PieChart>
-                        {nonZeroHealthSlices && (
-                          <Tooltip content={<ChartTooltip />} />
-                        )}
-                        <Pie
-                          data={
-                            nonZeroHealthSlices
-                              ? healthData
-                              : [{ name: "Unscored", value: 1 }]
-                          }
-                          cx="50%"
-                          cy="50%"
-                          innerRadius={46}
-                          outerRadius={62}
-                          paddingAngle={nonZeroHealthSlices ? 3 : 0}
-                          dataKey="value"
-                          isAnimationActive={!reducedMotion}
-                        >
-                          {nonZeroHealthSlices ? (
-                            healthData.map((slice, index) => (
-                              <Cell
-                                key={slice.name}
-                                fill={
-                                  HEALTH_COLORS[index % HEALTH_COLORS.length]
-                                }
-                              />
-                            ))
-                          ) : (
-                            <Cell fill={DASHBOARD_COLORS.muted} />
-                          )}
-                        </Pie>
-                      </PieChart>
-                    </ResponsiveContainer>
-                    <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
-                      <span className="text-xl font-bold text-foreground tabular-nums">
-                        {avgHealthScore !== null ? avgHealthScore : "—"}
-                      </span>
-                      <span className="text-xs text-muted-foreground font-medium">
-                        Avg Score
-                      </span>
-                    </div>
-                  </div>
-                </div>
-
-                <div className="space-y-1.5 text-xs">
-                  <div className="flex items-center justify-between p-2 rounded-lg bg-muted/40">
-                    <span className="flex items-center gap-2">
-                      <span className="h-2 w-2 rounded-full bg-success" />
-                      <span>Healthy (80+)</span>
-                    </span>
-                    <span className="font-semibold text-foreground tabular-nums">
-                      {healthyCount}
-                    </span>
-                  </div>
-                  <div className="flex items-center justify-between p-2 rounded-lg bg-muted/40">
-                    <span className="flex items-center gap-2">
-                      <span className="h-2 w-2 rounded-full bg-warning" />
-                      <span>Warning (50–79)</span>
-                    </span>
-                    <span className="font-semibold text-foreground tabular-nums">
-                      {warningCount}
-                    </span>
-                  </div>
-                  <div className="flex items-center justify-between p-2 rounded-lg bg-muted/40">
-                    <span className="flex items-center gap-2">
-                      <span className="h-2 w-2 rounded-full bg-destructive" />
-                      <span>Critical (&lt;50)</span>
-                    </span>
-                    <span className="font-semibold text-foreground tabular-nums">
-                      {criticalCount}
-                    </span>
-                  </div>
-                </div>
-              </div>
-            )}
-          </CardContent>
-        </Card>
+        {/* Fleet Health Score + Driver Breakdown (1 column) */}
+        <FleetHealthVisualCard
+          healthScores={healthScores}
+          isLoading={healthScoresLoading}
+          isError={healthScoresError}
+          onRetry={() => void refetchHealthScores()}
+          reducedMotion={reducedMotion}
+        />
       </div>
 
-      {/* Live Operations Stream */}
-      <Card>
+      {/* Fleet Readiness Gauges & Live Operations Stream */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
+        <FleetCoverageVisualCard
+          environments={envs ?? []}
+          monitorCount={summary?.monitors.total ?? 0}
+          runningJobCount={runningJobs.length}
+          isLoading={envsLoading}
+        />
+
+        {/* Live Operations Stream */}
+        <Card className="lg:col-span-2">
         <CardHeader className="flex flex-row items-center justify-between pb-3 border-b border-border/50">
           <CardTitle className="flex items-center gap-2">
             <RefreshCw
@@ -898,6 +712,7 @@ export function DashboardPage() {
           )}
         </CardContent>
       </Card>
+      </div>
 
       {/* Managed Environments Direct Access Fleet (Secondary to Triage & Stream) */}
       <EnvironmentsQuickGrid
@@ -916,65 +731,3 @@ export function DashboardPage() {
 }
 
 export default DashboardPage;
-
-function ModernStatCard({
-  label,
-  value,
-  href,
-  icon,
-  subtext,
-  indicator,
-  valueClassName = "",
-  isLoading = false,
-}: {
-  label: string;
-  value?: number | string;
-  href?: string;
-  icon: React.ReactNode;
-  subtext?: string;
-  indicator?: "online" | "warning";
-  valueClassName?: string;
-  isLoading?: boolean;
-}) {
-  const content = (
-    <div className="group relative overflow-hidden rounded-xl border border-border/75 bg-card p-4 shadow-2xs transition-[border-color,box-shadow] duration-150 hover:border-primary/40 hover:shadow-sm">
-      <div className="flex items-center justify-between">
-        <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-muted/70 text-foreground transition-colors group-hover:bg-primary/10 group-hover:text-primary">
-          {icon}
-        </div>
-        <ArrowUpRight className="h-3.5 w-3.5 text-muted-foreground opacity-55 group-hover:opacity-100 group-hover:text-primary transition-[color,opacity,transform] duration-150 group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
-      </div>
-
-      <div className="mt-3">
-        <div className="flex items-baseline gap-2">
-          <div
-            className={cn(
-              "text-2xl font-bold tracking-tight text-foreground tabular-nums",
-              valueClassName,
-            )}
-          >
-            {isLoading ? <Skeleton className="h-7 w-12" /> : (value ?? "—")}
-          </div>
-          {indicator === "online" && (
-            <span
-              className="h-2 w-2 rounded-full bg-success shrink-0"
-              aria-hidden="true"
-            />
-          )}
-        </div>
-        <p className="text-xs font-medium text-muted-foreground mt-0.5">
-          {label}
-        </p>
-      </div>
-
-      {subtext && (
-        <div className="mt-2.5 pt-2 border-t border-border/50 text-xs text-muted-foreground truncate font-medium">
-          {subtext}
-        </div>
-      )}
-    </div>
-  );
-
-  if (href) return <Link to={href}>{content}</Link>;
-  return content;
-}

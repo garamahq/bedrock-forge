@@ -366,7 +366,7 @@ export function ActionCenter() {
         onClick={() => setOpen(true)}
         aria-label={`Open Action Center. ${activeJobs.length} running jobs, ${failedJobs.length} failed jobs.`}
         title="Action Center"
-        className="relative flex items-center gap-1.5 rounded-lg border border-border/80 h-9 px-2.5 text-xs font-medium bg-card hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring transition-colors cursor-pointer shrink-0"
+        className="relative flex items-center gap-1.5 rounded-lg border border-border/75 h-9 px-2.5 text-xs font-medium bg-background/60 hover:bg-accent/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring transition-colors cursor-pointer shrink-0 whitespace-nowrap"
       >
         {activeJobs.length > 0 ? (
           <Loader2 className="h-3.5 w-3.5 animate-spin text-primary" />
