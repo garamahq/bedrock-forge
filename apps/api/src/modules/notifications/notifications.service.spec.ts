@@ -1,6 +1,7 @@
 import { Test } from "@nestjs/testing";
 import { getQueueToken } from "@nestjs/bullmq";
 import { createHmac } from "crypto";
+import { promises as dnsPromises } from "dns";
 import { QUEUES } from "@bedrock-forge/shared";
 import { NotificationsService } from "./notifications.service";
 import { NotificationsRepository } from "./notifications.repository";
@@ -20,6 +21,9 @@ describe("NotificationsService", () => {
   const originalFetch = global.fetch;
 
   beforeEach(async () => {
+    jest
+      .spyOn(dnsPromises, "lookup")
+      .mockResolvedValue([{ address: "93.184.216.34", family: 4 }] as never);
     repo = {
       findChannelById: jest.fn(),
       createLog: jest.fn().mockResolvedValue({}),
@@ -123,6 +127,28 @@ describe("NotificationsService", () => {
         event: "test",
         source: "bedrock-forge",
       });
+    });
+
+    it("blocks SSRF private/metadata URLs during testChannel (#153)", async () => {
+      repo.findChannelById.mockResolvedValue({
+        id: BigInt(12),
+        name: "ssrf-hook",
+        type: "webhook",
+        webhook_url_enc: "enc:http://[::ffff:169.254.169.254]/latest/meta-data",
+        webhook_secret_enc: null,
+        slack_bot_token_enc: null,
+        slack_channel_id: null,
+        google_chat_webhook_url_enc: null,
+        events: ["backup.completed"],
+        active: true,
+      });
+
+      const fetchMock = jest.fn();
+      global.fetch = fetchMock;
+
+      const res = await service.testChannel(12);
+      expect(res.ok).toBe(false);
+      expect(fetchMock).not.toHaveBeenCalled();
     });
   });
 });

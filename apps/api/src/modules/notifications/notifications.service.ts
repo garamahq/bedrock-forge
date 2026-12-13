@@ -15,6 +15,10 @@ import {
   NotificationEventType,
   buildWebhookRequest,
 } from "@bedrock-forge/shared";
+import {
+  assertSafeOutboundWebhookUrl,
+  postSafeWebhook,
+} from "@bedrock-forge/shared/ssrf";
 import { normalizePage, normalizePageSize } from "../../common/pagination";
 
 @Injectable()
@@ -41,6 +45,7 @@ export class NotificationsService {
 
   async createChannel(dto: CreateChannelDto) {
     this.validateCreateChannelConfig(dto.type ?? "slack", dto);
+    await this.assertChannelUrlsSafe(dto.google_chat_webhook_url, dto.webhook_url);
 
     const slackTokenEnc = dto.slack_bot_token
       ? this.encryption.encrypt(dto.slack_bot_token)
@@ -75,6 +80,8 @@ export class NotificationsService {
     const existing = await this.repo.findChannelById(id);
     if (!existing)
       throw new NotFoundException(`Notification channel #${id} not found`);
+
+    await this.assertChannelUrlsSafe(dto.google_chat_webhook_url, dto.webhook_url);
 
     const updateData: Parameters<typeof this.repo.updateChannel>[1] = {};
     if (dto.name !== undefined) updateData.name = dto.name;
@@ -202,8 +209,7 @@ export class NotificationsService {
             ? (rawBody) => createHmac("sha256", secret).update(rawBody).digest("hex")
             : undefined,
         });
-        const res = await fetch(webhookUrl, {
-          method: "POST",
+        const res = await postSafeWebhook(webhookUrl, {
           headers,
           body,
         });
@@ -345,9 +351,24 @@ export class NotificationsService {
   }
 
 
+  private async assertChannelUrlsSafe(
+    googleChatUrl?: string,
+    webhookUrl?: string,
+  ): Promise<void> {
+    for (const candidate of [googleChatUrl, webhookUrl]) {
+      if (!candidate) continue;
+      try {
+        await assertSafeOutboundWebhookUrl(candidate);
+      } catch (err) {
+        throw new BadRequestException(
+          err instanceof Error ? err.message : "Invalid or unsafe webhook URL",
+        );
+      }
+    }
+  }
+
   private async postGoogleChatMessage(webhookUrl: string, text: string) {
-    const res = await fetch(webhookUrl, {
-      method: "POST",
+    const res = await postSafeWebhook(webhookUrl, {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ text }),
     });

@@ -1,5 +1,6 @@
 import "reflect-metadata";
 import { NestFactory } from "@nestjs/core";
+import type { NestExpressApplication } from "@nestjs/platform-express";
 import { ValidationPipe, Logger } from "@nestjs/common";
 import { WinstonModule } from "nest-winston";
 import { winstonLoggerOptions } from "./common/logging/winston.config";
@@ -64,9 +65,20 @@ if (isProd) {
 
 async function bootstrap() {
   const logger = new Logger("Bootstrap");
-  const app = await NestFactory.create(AppModule, {
+  const app = await NestFactory.create<NestExpressApplication>(AppModule, {
     logger: WinstonModule.createLogger(winstonLoggerOptions),
   });
+
+  // Trust reverse proxy hops (e.g. Nginx in front of API) so req.ip and
+  // ThrottlerGuard isolate rate-limit buckets per real client IP.
+  const rawTrustProxy = (process.env.TRUST_PROXY_HOPS ?? "1").trim().toLowerCase();
+  const trustProxy =
+    rawTrustProxy === "false" || rawTrustProxy === "0"
+      ? false
+      : /^\d+$/.test(rawTrustProxy)
+        ? Number.parseInt(rawTrustProxy, 10)
+        : 1;
+  app.set("trust proxy", trustProxy);
 
   // Global validation pipe — whitelist + forbid unknown + auto-transform
   app.useGlobalPipes(

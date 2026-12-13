@@ -5,9 +5,10 @@ import { JwtService } from "@nestjs/jwt";
 import { ConfigService } from "@nestjs/config";
 import { SettingsRepository } from "../../modules/settings/settings.repository";
 
-// CIDRs that are always allowed, regardless of the user-configured allowlist.
-// These cover Docker bridge/overlay networks and localhost.
-const ALWAYS_ALLOWED_CIDRS = [
+// CIDRs trusted exclusively as reverse proxies (Docker bridge/overlay & localhost).
+// Never merged into the allowed client CIDR list so spoofed private headers
+// or proxy bridge IPs cannot bypass user-configured allowlist rules.
+const TRUSTED_PROXY_CIDRS = [
   "127.0.0.0/8",
   "::1/128",
   "10.0.0.0/8",
@@ -39,18 +40,22 @@ export class IpAllowlistMiddleware implements NestMiddleware {
       try {
         userCidrs = await this.getUserCidrs();
       } catch (err) {
-        // FAIL OPEN on DB offline so database issues do not lock out operators.
+        // Fail closed when allowlist persistence cannot be verified.
         this.logger.error(
-          `IP allowlist database query failed — failing open for safety: ${err instanceof Error ? err.message : String(err)}`,
+          `IP allowlist database query failed — failing closed: ${err instanceof Error ? err.message : String(err)}`,
         );
+        return res
+          .status(503)
+          .json({ statusCode: 503, message: "IP allowlist service unavailable" });
       }
 
       if (userCidrs.length > 0) {
         const remoteIp = this.extractIp(req);
         if (!remoteIp) {
-          // FAIL OPEN on missing client IP for safety to avoid lockouts.
-          this.logger.warn("Could not determine remote IP, failing open for safety");
-        } else if (!this.isAllowed(remoteIp, [...ALWAYS_ALLOWED_CIDRS, ...userCidrs])) {
+          this.logger.warn("Could not determine remote IP — denying request");
+          return this.deny(res, "Access denied by IP allowlist");
+        }
+        if (!this.isAllowed(remoteIp, userCidrs)) {
           this.logger.warn(`IP allowlist: blocked unauthorized connection from ${remoteIp}`);
           return this.deny(res, "Access denied by IP allowlist");
         }
@@ -100,20 +105,49 @@ export class IpAllowlistMiddleware implements NestMiddleware {
   }
 
   private extractIp(req: Request): string | null {
-    const remoteAddr = req.socket.remoteAddress ?? "";
-    // Only honour X-Forwarded-For when the TCP connection came from a trusted
-    // proxy (Docker/nginx/localhost). Without this check, any client could send
-    // X-Forwarded-For: 127.0.0.1 and bypass the allowlist entirely.
-    if (this.isAllowed(remoteAddr, ALWAYS_ALLOWED_CIDRS)) {
-      const forwarded = req.headers["x-forwarded-for"];
+    const remoteAddr = req.socket?.remoteAddress?.trim() ?? "";
+
+    // Prefer Express's trust-proxy-resolved `req.ip` when available and distinct
+    // from an untrusted proxy fallback, or when the socket itself is not a proxy.
+    const expressIp = typeof req.ip === "string" ? req.ip.trim() : "";
+    if (
+      expressIp &&
+      (!remoteAddr ||
+        expressIp !== remoteAddr ||
+        !this.isAllowed(remoteAddr, TRUSTED_PROXY_CIDRS))
+    ) {
+      return expressIp;
+    }
+
+    // Fallback when middleware is invoked directly without Express trust proxy:
+    // only accept proxy-set headers from a trusted proxy socket, and read the
+    // rightmost entry (closest to the trusted proxy), never the spoofable leftmost one.
+    if (remoteAddr && this.isAllowed(remoteAddr, TRUSTED_PROXY_CIDRS)) {
+      const realIpHeader = req.headers?.["x-real-ip"];
+      const realIp = (
+        Array.isArray(realIpHeader) ? realIpHeader[0] : realIpHeader
+      )?.trim();
+      if (realIp) return realIp;
+
+      const forwarded = req.headers?.["x-forwarded-for"];
       if (forwarded) {
-        const ip = (Array.isArray(forwarded) ? forwarded[0] : forwarded)
-          .split(",")[0]
-          .trim();
-        if (ip) return ip;
+        const raw = Array.isArray(forwarded) ? forwarded[0] : forwarded;
+        const parts = raw
+          .split(",")
+          .map((p) => p.trim())
+          .filter(Boolean);
+        for (let i = parts.length - 1; i >= 0; i--) {
+          if (!this.isAllowed(parts[i], TRUSTED_PROXY_CIDRS)) {
+            return parts[i];
+          }
+        }
+        if (parts.length > 0) {
+          return parts[parts.length - 1];
+        }
       }
     }
-    return remoteAddr || null;
+
+    return expressIp || remoteAddr || null;
   }
 
   private isAllowed(remoteIp: string, cidrs: string[]): boolean {

@@ -1,4 +1,5 @@
 import { Test } from "@nestjs/testing";
+import { promises as dnsPromises } from "dns";
 import { NotificationProcessor } from "./notification.processor";
 import { PrismaService } from "../../prisma/prisma.service";
 import { EncryptionService } from "../../encryption/encryption.service";
@@ -122,6 +123,9 @@ describe("NotificationProcessor", () => {
     };
 
     beforeEach(() => {
+      jest
+        .spyOn(dnsPromises, "lookup")
+        .mockResolvedValue([{ address: "93.184.216.34", family: 4 }] as never);
       prisma.notificationChannel.findMany.mockResolvedValue([channel]);
       // Mock @slack/web-api so we don't need a real Slack connection
       jest.mock("@slack/web-api", () => ({
@@ -150,6 +154,9 @@ describe("NotificationProcessor", () => {
 
   describe("Google Chat delivery", () => {
     beforeEach(() => {
+      jest
+        .spyOn(dnsPromises, "lookup")
+        .mockResolvedValue([{ address: "93.184.216.34", family: 4 }] as never);
       prisma.notificationChannel.findMany.mockResolvedValue([
         {
           id: BigInt(3),
@@ -282,6 +289,12 @@ describe("NotificationProcessor", () => {
     afterEach(() => {
       global.fetch = originalFetch;
       jest.restoreAllMocks();
+    });
+
+    beforeEach(() => {
+      jest
+        .spyOn(dnsPromises, "lookup")
+        .mockResolvedValue([{ address: "93.184.216.34", family: 4 }] as never);
     });
 
     it("throws on transient failure and retries only failed channels without duplicating in-app alerts", async () => {
