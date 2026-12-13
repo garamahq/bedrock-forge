@@ -38,24 +38,10 @@ import {
 import { api } from "@/lib/api-client";
 import { toast } from "@/hooks/use-toast";
 import type { SecurityFindingItem, FindingStatus, Severity } from "../types";
-
-const SEVERITY_BADGE_CLASSES: Record<Severity, string> = {
-  critical: "bg-red-500/15 text-red-500 border-red-500/30 hover:bg-red-500/20",
-  high: "bg-orange-500/15 text-orange-500 border-orange-500/30 hover:bg-orange-500/20",
-  medium: "bg-yellow-500/15 text-yellow-500 border-yellow-500/30 hover:bg-yellow-500/20",
-  low: "bg-blue-500/15 text-blue-500 border-blue-500/30 hover:bg-blue-500/20",
-  info: "bg-slate-500/15 text-slate-400 border-slate-500/30 hover:bg-slate-500/20",
-};
-
-const STATUS_BADGE_CLASSES: Record<FindingStatus, string> = {
-  new: "bg-red-500/15 text-red-400 border-red-500/30",
-  investigating: "bg-blue-500/15 text-blue-400 border-blue-500/30",
-  acknowledged: "bg-amber-500/15 text-amber-400 border-amber-500/30",
-  remediated: "bg-emerald-500/15 text-emerald-400 border-emerald-500/30",
-  resolved: "bg-emerald-500/15 text-emerald-400 border-emerald-500/30",
-  ignored: "bg-slate-500/15 text-slate-400 border-slate-500/30",
-  false_positive: "bg-purple-500/15 text-purple-400 border-purple-500/30",
-};
+import {
+  SECURITY_SEVERITY_CLASSES as SEVERITY_BADGE_CLASSES,
+  SECURITY_STATUS_CLASSES as STATUS_BADGE_CLASSES,
+} from "../components";
 
 interface FindingDetailDrawerProps {
   findingId: number | null;
@@ -173,7 +159,7 @@ export function FindingDetailDrawer({
                     variant="outline"
                     onClick={() => handleStatusChange("investigating", "Start Investigation")}
                   >
-                    <Eye className="h-3.5 w-3.5 mr-1.5 text-blue-400" />
+                    <Eye className="h-3.5 w-3.5 mr-1.5 text-info" />
                     Investigate
                   </Button>
                 )}
@@ -183,7 +169,7 @@ export function FindingDetailDrawer({
                     variant="outline"
                     onClick={() => handleStatusChange("acknowledged", "Acknowledge Finding")}
                   >
-                    <CheckCircle2 className="h-3.5 w-3.5 mr-1.5 text-amber-400" />
+                    <CheckCircle2 className="h-3.5 w-3.5 mr-1.5 text-warning" />
                     Acknowledge
                   </Button>
                 )}
@@ -193,14 +179,14 @@ export function FindingDetailDrawer({
                     variant="outline"
                     onClick={() => handleStatusChange("resolved", "Mark as Resolved")}
                   >
-                    <CheckCircle2 className="h-3.5 w-3.5 mr-1.5 text-emerald-400" />
+                    <CheckCircle2 className="h-3.5 w-3.5 mr-1.5 text-success" />
                     Resolve
                   </Button>
                 )}
                 {finding.remediation_available && (
                   <Button
                     size="sm"
-                    className="bg-emerald-600 hover:bg-emerald-700 text-white"
+                    variant="default"
                     onClick={() => onRemediateClick?.(finding)}
                   >
                     <Wrench className="h-3.5 w-3.5 mr-1.5" />
@@ -279,10 +265,10 @@ export function FindingDetailDrawer({
               {finding.recommendation && (
                 <div className="space-y-2">
                   <h4 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
-                    <Info className="h-3.5 w-3.5 text-blue-400" />
+                    <Info className="h-3.5 w-3.5 text-info" />
                     Remediation & Recommendation
                   </h4>
-                  <div className="p-3.5 bg-blue-500/10 border border-blue-500/20 rounded-lg text-sm leading-relaxed text-slate-200">
+                  <div className="p-3.5 bg-info/10 border border-info/25 rounded-lg text-sm leading-relaxed text-foreground">
                     {finding.recommendation}
                   </div>
                 </div>
@@ -292,11 +278,11 @@ export function FindingDetailDrawer({
               {finding.evidence && (
                 <div className="space-y-2">
                   <h4 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
-                    <Terminal className="h-3.5 w-3.5 text-amber-400" />
+                    <Terminal className="h-3.5 w-3.5 text-warning" />
                     Evidence & Details
                   </h4>
-                  <div className="bg-zinc-950 p-3.5 rounded-lg border border-border/60 overflow-x-auto">
-                    <pre className="text-xs font-mono text-emerald-400 whitespace-pre-wrap break-words">
+                  <div className="bg-muted/60 p-3.5 rounded-lg border border-border/75 overflow-x-auto">
+                    <pre className="text-xs font-mono text-foreground whitespace-pre-wrap break-words">
                       {typeof finding.evidence === "string"
                         ? finding.evidence
                         : JSON.stringify(finding.evidence, null, 2)}
@@ -347,12 +333,12 @@ export function FindingDetailDrawer({
                               from {t.from_status.replace("_", " ")}
                             </span>
                           )}
-                          <span className="text-muted-foreground text-[10px]">
+                          <span className="text-muted-foreground text-xs">
                             {new Date(t.created_at).toLocaleString()}
                           </span>
                         </div>
                         {t.actor && (
-                          <div className="text-muted-foreground text-[11px]">
+                          <div className="text-muted-foreground text-xs">
                             by {t.actor.name} ({t.actor.email})
                           </div>
                         )}

@@ -1,4 +1,5 @@
 import React from "react";
+import { Link } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { Clock, User, Info } from "lucide-react";
 import { api } from "@/lib/api-client";
@@ -163,7 +164,7 @@ export function ResourceActivityFeed({
                 {outcome && (
                   <Badge
                     variant="outline"
-                    className={`mt-1 text-[10px] capitalize ${outcome === "failure" ? "text-destructive border-destructive/30" : "text-emerald-500 border-emerald-500/30"}`}
+                    className={`mt-1 text-xs capitalize ${outcome === "failure" ? "text-destructive border-destructive/30" : "text-success border-success/30"}`}
                   >
                     {outcome}
                   </Badge>
@@ -189,9 +190,9 @@ export function ResourceActivityFeed({
       {data && data.total > limit && (
         <p className="text-xs text-center text-muted-foreground mt-4">
           Showing {limit} of {data.total} events · View all in{" "}
-          <a href="/audit-logs" className="underline hover:text-primary">
+          <Link to="/audit-logs" className="underline hover:text-primary">
             Audit Logs
-          </a>
+          </Link>
         </p>
       )}
     </div>

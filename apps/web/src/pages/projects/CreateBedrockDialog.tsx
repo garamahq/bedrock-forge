@@ -732,11 +732,11 @@ export function CreateBedrockDialog({ open, onOpenChange, onSuccess }: Props) {
                 </div>
                 <div className="h-2 rounded-full bg-muted overflow-hidden">
                   <div
-                    className={`h-full rounded-full transition-all duration-500 ${
+                    className={`h-full rounded-full transition-[width,background-color] duration-500 ${
                       jobDone === "failed"
                         ? "bg-destructive"
                         : jobDone === "completed"
-                          ? "bg-green-500"
+                          ? "bg-success"
                           : "bg-primary"
                     }`}
                     style={{ width: `${progress}%` }}

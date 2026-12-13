@@ -107,4 +107,52 @@ describe("PluginScansService", () => {
       expect.any(Object),
     );
   });
+
+  it("checkCustomPluginVersions checks all catalog plugins even when not yet linked in environment_custom_plugins", async () => {
+    const repo = {
+      ...makeRepo(),
+      listAllCustomPlugins: jest.fn().mockResolvedValue([
+        {
+          id: BigInt(10),
+          slug: "mis-booking-system",
+          repo_url: "https://github.com/lamah-dev/mis-booking.git",
+          repo_path: ".",
+          type: "plugin",
+        },
+      ]),
+      listEnvironmentCustomPlugins: jest.fn().mockResolvedValue([]),
+      updateCustomPluginLatestVersion: jest.fn().mockResolvedValue({}),
+      updateEnvironmentCustomPlugin: jest.fn(),
+    };
+    const github = {
+      getLatestTag: jest.fn().mockResolvedValue("1.8.0"),
+    };
+
+    const svc = new PluginScansService(
+      repo as any,
+      {} as any,
+      makeQueue() as any,
+      makeQueue() as any,
+      github as any,
+    );
+
+    const results = await svc.checkCustomPluginVersions(5);
+
+    expect(github.getLatestTag).toHaveBeenCalledWith(
+      "https://github.com/lamah-dev/mis-booking.git",
+      ".",
+      "plugin",
+      "mis-booking-system",
+    );
+    expect(repo.updateCustomPluginLatestVersion).toHaveBeenCalledWith(
+      BigInt(10),
+      "1.8.0",
+    );
+    expect(results).toEqual([
+      expect.objectContaining({
+        slug: "mis-booking-system",
+        latest_version: "1.8.0",
+      }),
+    ]);
+  });
 });

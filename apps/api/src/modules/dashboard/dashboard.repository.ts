@@ -1,6 +1,16 @@
 import { Injectable } from "@nestjs/common";
-import { isHttpStatusWorking } from "@bedrock-forge/shared";
+import { isMonitorWorking } from "@bedrock-forge/shared";
 import { PrismaService } from "../../prisma/prisma.service";
+
+export interface DailyTrendPoint {
+  date: string;
+  label: string;
+  backupsOk: number;
+  backupsFailed: number;
+  syncOps: number;
+  pluginUpdates: number;
+  downEvents: number;
+}
 
 export interface AttentionItem {
   id: string;
@@ -62,7 +72,12 @@ export class DashboardRepository {
             },
           },
         },
-        select: { last_status: true, uptime_pct: true },
+        select: {
+          last_status: true,
+          last_is_up: true,
+          last_error: true,
+          uptime_pct: true,
+        },
       }),
       this.prisma.jobExecution.findMany({
         take: 8,
@@ -151,7 +166,15 @@ export class DashboardRepository {
       type: true,
       url: true,
       project: { select: { id: true, name: true } },
-      monitors: { select: { last_status: true, uptime_pct: true }, take: 1 },
+      monitors: {
+        select: {
+          last_status: true,
+          last_is_up: true,
+          last_error: true,
+          uptime_pct: true,
+        },
+        take: 1,
+      },
       backups: {
         where: { status: "completed" as const },
         orderBy: { created_at: "desc" as const },
@@ -359,6 +382,8 @@ export class DashboardRepository {
         select: {
           id: true,
           last_status: true,
+          last_is_up: true,
+          last_error: true,
           environment: { select: envSelect },
         },
       }),
@@ -455,20 +480,23 @@ export class DashboardRepository {
       });
     }
 
-    for (const monitor of monitorsDown.filter(
-      (m) => !isHttpStatusWorking(m.last_status),
-    )) {
+    for (const monitor of monitorsDown.filter((m) => !isMonitorWorking(m))) {
       items.push({
         id: `monitor_down_${monitor.id}`,
         severity: "critical",
         type: "monitor_down",
         title: "Site is down",
-        description: `${monitor.environment.url} — HTTP ${monitor.last_status}`,
+        description: monitor.last_error
+          ? `${monitor.environment.url} — ${monitor.last_error}`
+          : `${monitor.environment.url} — HTTP ${monitor.last_status}`,
         environmentId: Number(monitor.environment.id),
         projectId: Number(monitor.environment.project.id),
         projectName: monitor.environment.project.name,
         action: "open-monitor",
-        actionPayload: { environmentId: Number(monitor.environment.id) },
+        actionPayload: {
+          monitorId: Number(monitor.id),
+          environmentId: Number(monitor.environment.id),
+        },
       });
     }
 
@@ -614,7 +642,14 @@ export class DashboardRepository {
   }
 
   async get24hSummary() {
-    const since24h = new Date(Date.now() - 24 * 60 * 60 * 1000);
+    const now = new Date();
+    const since24h = new Date(now.getTime() - 24 * 60 * 60 * 1000);
+    const startOfTodayUtc = Date.UTC(
+      now.getUTCFullYear(),
+      now.getUTCMonth(),
+      now.getUTCDate(),
+    );
+    const since7dStart = new Date(startOfTodayUtc - 6 * 24 * 60 * 60 * 1000);
 
     const [
       backupsSucceeded,
@@ -623,6 +658,9 @@ export class DashboardRepository {
       monitorLogs,
       syncOperations,
       pluginUpdates,
+      backups7d,
+      monitorDown7d,
+      jobs7d,
     ] = await Promise.all([
       this.prisma.backup.count({
         where: {
@@ -685,7 +723,78 @@ export class DashboardRepository {
           },
         },
       }),
+      this.prisma.backup.findMany({
+        where: {
+          status: { in: ["completed", "failed"] },
+          created_at: { gte: since7dStart },
+          environment: {
+            project: { status: { not: "archived" } },
+          },
+        },
+        select: { status: true, created_at: true },
+      }),
+      this.prisma.monitorLog.findMany({
+        where: {
+          event_type: "down",
+          occurred_at: { gte: since7dStart },
+          monitor: {
+            environment: {
+              project: { status: { not: "archived" } },
+            },
+          },
+        },
+        select: { occurred_at: true },
+      }),
+      this.prisma.jobExecution.findMany({
+        where: {
+          queue_name: { in: ["sync", "plugin-updates"] },
+          status: "completed",
+          created_at: { gte: since7dStart },
+          environment: {
+            project: { status: { not: "archived" } },
+          },
+        },
+        select: { queue_name: true, created_at: true },
+      }),
     ]);
+
+    const trendMap = new Map<string, DailyTrendPoint>();
+    for (let offset = 6; offset >= 0; offset--) {
+      const day = new Date(startOfTodayUtc - offset * 24 * 60 * 60 * 1000);
+      const key = day.toISOString().slice(0, 10);
+      const label = day.toLocaleDateString("en-US", {
+        weekday: "short",
+        timeZone: "UTC",
+      });
+      trendMap.set(key, {
+        date: key,
+        label,
+        backupsOk: 0,
+        backupsFailed: 0,
+        syncOps: 0,
+        pluginUpdates: 0,
+        downEvents: 0,
+      });
+    }
+
+    for (const b of backups7d) {
+      const bucket = trendMap.get(new Date(b.created_at).toISOString().slice(0, 10));
+      if (!bucket) continue;
+      if (b.status === "completed") bucket.backupsOk += 1;
+      else if (b.status === "failed") bucket.backupsFailed += 1;
+    }
+
+    for (const m of monitorDown7d) {
+      const bucket = trendMap.get(new Date(m.occurred_at).toISOString().slice(0, 10));
+      if (bucket) bucket.downEvents += 1;
+    }
+
+    for (const j of jobs7d) {
+      const bucket = trendMap.get(new Date(j.created_at).toISOString().slice(0, 10));
+      if (!bucket) continue;
+      if (j.queue_name === "sync") bucket.syncOps += 1;
+      else if (j.queue_name === "plugin-updates") bucket.pluginUpdates += 1;
+    }
 
     const monitorDownMinutesTotal = Math.round(
       monitorLogs.reduce((sum, l) => sum + (l.duration_seconds ?? 0), 0) / 60,
@@ -698,6 +807,7 @@ export class DashboardRepository {
       monitorDownMinutesTotal,
       syncOperations,
       pluginUpdates,
+      dailyTrend: Array.from(trendMap.values()),
     };
   }
 }

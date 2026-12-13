@@ -7,17 +7,19 @@ import {
   Zap,
   Lock,
   GitBranch,
+  Tag,
   Copy,
   Check,
   Loader2,
   HardDrive,
   Power,
-  RefreshCw,
 } from "lucide-react";
 import { api } from "@/lib/api-client";
 import { toast } from "@/hooks/use-toast";
+import { showEnhancedErrorToast } from "@/lib/error-explanation";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { StatusBadge } from "@/components/ui/status-badge";
 import {
   Select,
   SelectContent,
@@ -36,10 +38,12 @@ export interface Environment {
   id: number;
   type: string;
   url?: string;
+  is_bedrock?: boolean | null;
   root_path?: string;
   backup_path?: string;
   git_remote_url?: string | null;
   git_branch?: string | null;
+  git_deploy_source?: "branch" | "latest_release" | string | null;
   git_current_commit?: string | null;
   server: {
     id?: number;
@@ -53,6 +57,14 @@ interface EnvironmentQuickBarProps {
   selectedEnvId: number | null;
   onSelectEnv: (envId: number) => void;
   githubRepo?: string | null;
+}
+
+export function getWpAdminUrl(
+  url: string,
+  isBedrock?: boolean | null,
+): string {
+  const base = url.replace(/\/+$/, "");
+  return isBedrock === false ? `${base}/wp-admin/` : `${base}/wp/wp-admin/`;
 }
 
 export function EnvironmentQuickBar({
@@ -88,16 +100,12 @@ export function EnvironmentQuickBar({
     },
     onSuccess: () => {
       toast({
-        title: "⚡ Cache Flushed",
+        title: "Cache Flushed",
         description: `Object and rewrite cache cleared on ${currentEnv?.type || "environment"}.`,
       });
     },
     onError: (err) => {
-      toast({
-        title: "Cache Flush Failed",
-        description: err?.message || "Failed to flush WordPress cache",
-        variant: "destructive",
-      });
+      showEnhancedErrorToast(err, "Cache Flush Failed");
     },
   });
 
@@ -119,11 +127,7 @@ export function EnvironmentQuickBar({
       });
     },
     onError: (err) => {
-      toast({
-        title: "Maintenance Toggle Failed",
-        description: err?.message || "Failed to update maintenance mode",
-        variant: "destructive",
-      });
+      showEnhancedErrorToast(err, "Maintenance Toggle Failed");
     },
   });
 
@@ -132,8 +136,14 @@ export function EnvironmentQuickBar({
   }
 
   const wpAdminUrl = currentEnv.url
-    ? `${currentEnv.url.replace(/\/+$/, "")}/wp/wp-admin/`
+    ? getWpAdminUrl(currentEnv.url, currentEnv.is_bedrock)
     : null;
+  const wpAdminTooltip =
+    currentEnv.is_bedrock === false
+      ? "Open WordPress Admin (/wp-admin/)"
+      : currentEnv.is_bedrock === true
+        ? "Open Bedrock WordPress Admin (/wp/wp-admin/)"
+        : "Open WordPress Admin (/wp/wp-admin/ default — run a plugin scan to detect Standard WordPress)";
 
   const handleCopyPath = () => {
     if (currentEnv.root_path) {
@@ -147,25 +157,25 @@ export function EnvironmentQuickBar({
 
   return (
     <TooltipProvider delayDuration={200}>
-      <div className="w-full rounded-xl border border-border/60 bg-card/80 backdrop-blur-md p-3.5 sm:p-4 shadow-xs space-y-3">
+      <div className="w-full rounded-xl border border-border/75 bg-card p-3.5 sm:p-4 shadow-2xs space-y-3">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 flex-wrap">
           {/* Left: Environment Switcher + Info */}
           <div className="flex items-center gap-2 flex-wrap w-full sm:w-auto">
-            <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground/80 shrink-0 hidden md:inline">
-              Active Environment:
+            <span className="text-xs font-medium text-muted-foreground shrink-0 hidden md:inline">
+              Active environment
             </span>
             <Select
               value={String(currentEnv.id)}
               onValueChange={(val) => onSelectEnv(Number(val))}
             >
-              <SelectTrigger className="h-8 w-full sm:w-48 md:w-52 text-xs font-medium bg-background border-border/60 hover:border-border transition-colors">
+              <SelectTrigger className="h-8 w-full sm:w-48 md:w-52 text-xs font-medium bg-background border-border/75 hover:border-border transition-colors">
                 <SelectValue placeholder="Select environment" />
               </SelectTrigger>
               <SelectContent>
                 {environments.map((e) => (
                   <SelectItem key={e.id} value={String(e.id)} className="text-xs">
                     <span className="capitalize font-semibold">{e.type}</span>
-                    <span className="text-muted-foreground ml-1.5 text-[11px]">
+                    <span className="text-muted-foreground ml-1.5 text-xs">
                       ({e.server?.name || "Server"})
                     </span>
                   </SelectItem>
@@ -173,30 +183,31 @@ export function EnvironmentQuickBar({
               </SelectContent>
             </Select>
 
-            {/* Type badge */}
-            <Badge
-              variant={
-                currentEnv.type === "production"
-                  ? "destructive"
-                  : currentEnv.type === "staging"
-                  ? "warning"
-                  : "secondary"
-              }
-              className="text-[11px] capitalize px-2 py-0.5 shadow-xs"
-            >
-              {currentEnv.type}
-            </Badge>
+            {/* Environment type badge */}
+            <StatusBadge
+              status={currentEnv.type}
+              className="text-xs shadow-2xs"
+            />
 
-            {/* Git Branch badge if configured */}
-            {currentEnv.git_branch && (
+            {/* Git Branch / Release badge if configured */}
+            {(currentEnv.git_deploy_source === "latest_release" ||
+              currentEnv.git_branch) && (
               <Badge
                 variant="outline"
-                className="text-[11px] font-mono gap-1 text-muted-foreground border-border/60 bg-muted/30"
+                className="text-xs font-mono gap-1 text-muted-foreground border-border/70 bg-muted/35"
               >
-                <GitBranch className="h-3 w-3 text-primary/70" />
-                <span className="truncate max-w-[90px] sm:max-w-[140px]">{currentEnv.git_branch}</span>
+                {currentEnv.git_deploy_source === "latest_release" ? (
+                  <Tag className="h-3 w-3 text-primary/80" />
+                ) : (
+                  <GitBranch className="h-3 w-3 text-primary/80" />
+                )}
+                <span className="truncate max-w-[110px] sm:max-w-[140px]">
+                  {currentEnv.git_deploy_source === "latest_release"
+                    ? "Latest Release"
+                    : currentEnv.git_branch}
+                </span>
                 {currentEnv.git_current_commit && (
-                  <span className="opacity-60 text-[10px]">
+                  <span className="opacity-70 text-xs tabular-nums">
                     @{currentEnv.git_current_commit.substring(0, 7)}
                   </span>
                 )}
@@ -205,10 +216,11 @@ export function EnvironmentQuickBar({
 
             {/* Maintenance Mode Live Status */}
             {isMaintActive && (
-              <Badge variant="warning" className="text-[11px] gap-1 animate-pulse shadow-xs">
-                <Lock className="h-3 w-3" />
-                <span className="hidden xs:inline">Maintenance </span>Mode On
-              </Badge>
+              <StatusBadge
+                status="warning"
+                label="Maintenance Mode On"
+                className="text-xs shadow-2xs"
+              />
             )}
           </div>
 
@@ -219,31 +231,40 @@ export function EnvironmentQuickBar({
               <Button
                 variant="outline"
                 size="sm"
-                className="h-8 text-xs gap-1.5 px-2.5 sm:px-3 hover:bg-accent/60 border-border/60 hover:border-border transition-all shadow-xs"
+                className="gap-1.5 px-2.5 sm:px-3 hover:bg-accent/70 border-border/75 hover:border-border shadow-2xs"
                 asChild
               >
                 <a href={currentEnv.url} target="_blank" rel="noopener noreferrer">
                   <Globe className="h-3.5 w-3.5 text-muted-foreground" />
                   <span>Site</span>
-                  <ExternalLink className="h-2.5 w-2.5 opacity-60 hidden xs:inline" />
+                  <ExternalLink className="h-3 w-3 opacity-60 hidden sm:inline" />
                 </a>
               </Button>
             )}
 
             {/* WP Admin Direct Link */}
             {wpAdminUrl && (
-              <Button
-                variant="outline"
-                size="sm"
-                className="h-8 text-xs gap-1.5 px-2.5 sm:px-3 hover:bg-accent/60 border-border/60 hover:border-border transition-all shadow-xs"
-                asChild
-              >
-                <a href={wpAdminUrl} target="_blank" rel="noopener noreferrer">
-                  <Lock className="h-3.5 w-3.5 text-amber-500/80" />
-                  <span>Admin</span>
-                  <ExternalLink className="h-2.5 w-2.5 opacity-60 hidden xs:inline" />
-                </a>
-              </Button>
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="gap-1.5 px-2.5 sm:px-3 hover:bg-accent/70 border-border/75 hover:border-border shadow-2xs"
+                    asChild
+                  >
+                    <a
+                      href={wpAdminUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      <Lock className="h-3.5 w-3.5 text-warning" />
+                      <span>Admin</span>
+                      <ExternalLink className="h-3 w-3 opacity-60 hidden sm:inline" />
+                    </a>
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent>{wpAdminTooltip}</TooltipContent>
+              </Tooltip>
             )}
 
             {/* 1-Click Flush Cache */}
@@ -252,16 +273,16 @@ export function EnvironmentQuickBar({
                 <Button
                   variant="outline"
                   size="sm"
-                  className="h-8 text-xs gap-1.5 px-2.5 sm:px-3 hover:border-primary/50 hover:bg-primary/5 transition-all shadow-xs"
+                  className="gap-1.5 px-2.5 sm:px-3 hover:border-primary/50 hover:bg-primary/5 shadow-2xs"
                   onClick={() => flushCacheMutation.mutate()}
                   disabled={flushCacheMutation.isPending}
                 >
                   {flushCacheMutation.isPending ? (
                     <Loader2 className="h-3.5 w-3.5 animate-spin text-primary" />
                   ) : (
-                    <Zap className="h-3.5 w-3.5 text-amber-400 fill-amber-400/20" />
+                    <Zap className="h-3.5 w-3.5 text-warning" />
                   )}
-                  <span>Flush<span className="hidden xs:inline"> Cache</span></span>
+                  <span>Flush<span className="hidden sm:inline"> Cache</span></span>
                 </Button>
               </TooltipTrigger>
               <TooltipContent>
@@ -275,8 +296,10 @@ export function EnvironmentQuickBar({
                 <Button
                   variant={isMaintActive ? "default" : "outline"}
                   size="sm"
-                  className={`h-8 text-xs gap-1.5 px-2.5 sm:px-3 transition-all shadow-xs ${
-                    isMaintActive ? "bg-amber-600 hover:bg-amber-700 text-white border-transparent" : "border-border/60 hover:border-border hover:bg-accent/60"
+                  className={`gap-1.5 px-2.5 sm:px-3 shadow-2xs ${
+                    isMaintActive
+                      ? "bg-warning hover:bg-warning/90 text-warning-foreground border-transparent"
+                      : "border-border/75 hover:border-border hover:bg-accent/70"
                   }`}
                   onClick={() => toggleMaintMutation.mutate(!isMaintActive)}
                   disabled={toggleMaintMutation.isPending || isMaintFetching}
@@ -299,12 +322,12 @@ export function EnvironmentQuickBar({
         </div>
 
         {/* Bottom bar: Root path & server specs */}
-        <div className="flex items-center justify-between text-xs text-muted-foreground/80 border-t border-border/30 pt-2 flex-wrap gap-2">
+        <div className="flex items-center justify-between text-xs text-muted-foreground border-t border-border/40 pt-2 flex-wrap gap-2">
           <div className="flex items-center gap-2 min-w-0 max-w-full">
             <HardDrive className="h-3.5 w-3.5 shrink-0 opacity-70" />
             <span className="shrink-0 font-medium">Path:</span>
             <code
-              className="font-mono text-[11px] bg-muted/60 px-1.5 py-0.5 rounded truncate max-w-[170px] xs:max-w-[240px] sm:max-w-md cursor-pointer hover:bg-muted"
+              className="font-mono text-xs bg-muted/60 px-1.5 py-0.5 rounded truncate max-w-[190px] sm:max-w-md cursor-pointer hover:bg-muted"
               title="Click to copy path"
               onClick={handleCopyPath}
             >
@@ -313,18 +336,19 @@ export function EnvironmentQuickBar({
             <button
               type="button"
               onClick={handleCopyPath}
-              className="text-muted-foreground hover:text-foreground transition-colors p-0.5"
+              className="rounded-md p-1 text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring transition-colors cursor-pointer"
               title="Copy root path"
+              aria-label="Copy root path"
             >
               {copiedPath ? (
-                <Check className="h-3.5 w-3.5 text-green-500" />
+                <Check className="h-3.5 w-3.5 text-success" />
               ) : (
                 <Copy className="h-3.5 w-3.5" />
               )}
             </button>
           </div>
 
-          <div className="flex items-center gap-3 text-[11px]">
+          <div className="flex items-center gap-3 text-xs">
             <span>Server: <strong className="font-medium text-foreground">{currentEnv.server?.name || "Server"}</strong></span>
             {currentEnv.server?.ip_address && (
               <span className="font-mono opacity-70">({currentEnv.server.ip_address})</span>

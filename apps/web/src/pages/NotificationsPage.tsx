@@ -16,9 +16,11 @@ import {
 import { api } from "@/lib/api-client";
 import { toast } from "@/hooks/use-toast";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
+import { StatusBadge } from "@/components/ui/status-badge";
 import { Switch } from "@/components/ui/switch";
 import {
   Select,
@@ -429,29 +431,34 @@ function ChannelFormDialog({
               );
               return (
                 <div key={group} className="space-y-1.5">
-                  <label className="flex items-center gap-2 text-sm font-medium cursor-pointer">
-                    <input
-                      type="checkbox"
-                      className="h-4 w-4 rounded accent-primary cursor-pointer"
+                  <div className="flex items-center gap-2">
+                    <Checkbox
+                      id={`nc-group-${group}`}
                       checked={allSelected}
-                      onChange={() => toggleGroup(events)}
+                      onCheckedChange={() => toggleGroup(events)}
                     />
-                    {group}
-                  </label>
-                  <div className="pl-5 grid grid-cols-2 gap-1">
+                    <Label
+                      htmlFor={`nc-group-${group}`}
+                      className="text-sm font-medium cursor-pointer"
+                    >
+                      {group}
+                    </Label>
+                  </div>
+                  <div className="pl-6 grid grid-cols-1 sm:grid-cols-2 gap-1.5">
                     {events.map((ev) => (
-                      <label
-                        key={ev}
-                        className="flex items-center gap-2 text-xs text-muted-foreground cursor-pointer"
-                      >
-                        <input
-                          type="checkbox"
-                          className="h-3.5 w-3.5 rounded accent-primary cursor-pointer"
+                      <div key={ev} className="flex items-center gap-2 min-w-0">
+                        <Checkbox
+                          id={`nc-ev-${ev}`}
                           checked={selectedEvents?.includes(ev) ?? false}
-                          onChange={() => toggleEvent(ev)}
+                          onCheckedChange={() => toggleEvent(ev)}
                         />
-                        {ev}
-                      </label>
+                        <Label
+                          htmlFor={`nc-ev-${ev}`}
+                          className="text-xs text-muted-foreground font-mono truncate cursor-pointer"
+                        >
+                          {ev}
+                        </Label>
+                      </div>
                     ))}
                   </div>
                 </div>
@@ -473,12 +480,13 @@ function ChannelFormDialog({
             <Label htmlFor="nc-active">Active</Label>
           </div>
 
+          {errors.root && (
+            <p className="text-xs text-destructive" role="alert">
+              {errors.root.message}
+            </p>
+          )}
+
           <DialogFooter>
-            {errors.root && (
-              <p className="text-xs text-destructive w-full text-left">
-                {errors.root.message}
-              </p>
-            )}
             <Button
               type="button"
               variant="outline"
@@ -545,7 +553,7 @@ export function NotificationsPage() {
         {},
       );
       if (ok) {
-        toast({ title: "Test message sent ✓" });
+        toast({ title: "Test message sent" });
       } else {
         toast({ title: `Test failed: ${message}`, variant: "destructive" });
       }
@@ -603,18 +611,18 @@ export function NotificationsPage() {
       render: (c) =>
         c.type === "google_chat" ? (
           c.has_webhook ? (
-            <CheckCircle2 className="h-4 w-4 text-green-500" />
+            <CheckCircle2 className="h-4 w-4 text-success" />
           ) : (
             <XCircle className="h-4 w-4 text-muted-foreground" />
           )
         ) : c.type === "webhook" ? (
           c.has_webhook_url ? (
-            <CheckCircle2 className="h-4 w-4 text-green-500" />
+            <CheckCircle2 className="h-4 w-4 text-success" />
           ) : (
             <XCircle className="h-4 w-4 text-muted-foreground" />
           )
         ) : c.has_token ? (
-          <CheckCircle2 className="h-4 w-4 text-green-500" />
+          <CheckCircle2 className="h-4 w-4 text-success" />
         ) : (
           <XCircle className="h-4 w-4 text-muted-foreground" />
         ),
@@ -629,19 +637,21 @@ export function NotificationsPage() {
     },
     {
       header: "Status",
-      render: (c) =>
-        c.active ? (
-          <Badge variant="default">Active</Badge>
-        ) : (
-          <Badge variant="outline">Inactive</Badge>
-        ),
+      render: (c) => (
+        <StatusBadge
+          status={c.active ? "online" : "inactive"}
+          label={c.active ? "Active" : "Inactive"}
+        />
+      ),
     },
   ];
 
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Notifications"
+        title="Notification Channels"
+        description="Configure outbound alert destinations and review dispatch history."
+        icon={<Bell className="h-4 w-4" />}
         onCreate={() => setCreateOpen(true)}
         createLabel="New Channel"
       />
@@ -657,7 +667,12 @@ export function NotificationsPage() {
         renderActions={(channel) => (
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <Button variant="ghost" size="icon" className="h-7 w-7">
+              <Button
+                variant="ghost"
+                size="icon"
+                className="h-8 w-8"
+                aria-label={`Actions for ${channel.name}`}
+              >
                 <MoreHorizontal className="h-4 w-4" />
               </Button>
             </DropdownMenuTrigger>
@@ -690,24 +705,35 @@ export function NotificationsPage() {
         <div>
           <Separator className="mb-4" />
           <h2 className="text-base font-semibold mb-3">Recent Dispatch Logs</h2>
-          <div className="rounded-md border overflow-hidden">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="bg-muted/40 border-b">
-                  <th className="px-4 py-2 text-left font-medium">Channel</th>
-                  <th className="px-4 py-2 text-left font-medium">Event</th>
-                  <th className="px-4 py-2 text-left font-medium">Status</th>
-                  <th className="px-4 py-2 text-left font-medium">Error</th>
-                  <th className="px-4 py-2 text-left font-medium">Time</th>
-                </tr>
-              </thead>
-              <tbody>
+          <div className="rounded-xl border border-border/75 bg-card overflow-hidden shadow-2xs">
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead className="border-b border-border/60 bg-muted/45">
+                  <tr>
+                    <th className="px-4 py-2.5 text-left text-xs font-semibold text-muted-foreground">
+                      Channel
+                    </th>
+                    <th className="px-4 py-2.5 text-left text-xs font-semibold text-muted-foreground">
+                      Event
+                    </th>
+                    <th className="px-4 py-2.5 text-left text-xs font-semibold text-muted-foreground">
+                      Status
+                    </th>
+                    <th className="px-4 py-2.5 text-left text-xs font-semibold text-muted-foreground">
+                      Error
+                    </th>
+                    <th className="px-4 py-2.5 text-left text-xs font-semibold text-muted-foreground">
+                      Time
+                    </th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-border/40">
                 {logs
                   .slice((logPage - 1) * LOG_PAGE_SIZE, logPage * LOG_PAGE_SIZE)
                   .map((log) => (
                     <tr
                       key={log.id}
-                      className="border-b last:border-0 hover:bg-muted/20"
+                      className="hover:bg-muted/30 transition-colors"
                     >
                       <td className="px-4 py-2 text-muted-foreground">
                         {log.channel?.name ?? "—"}
@@ -717,7 +743,7 @@ export function NotificationsPage() {
                       </td>
                       <td className="px-4 py-2">
                         {log.status === "sent" ? (
-                          <CheckCircle2 className="h-4 w-4 text-green-500" />
+                          <CheckCircle2 className="h-4 w-4 text-success" />
                         ) : (
                           <XCircle className="h-4 w-4 text-destructive" />
                         )}
@@ -732,6 +758,7 @@ export function NotificationsPage() {
                   ))}
               </tbody>
             </table>
+            </div>
           </div>
           <div className="mt-3">
             <Pagination

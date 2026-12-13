@@ -154,7 +154,7 @@ function SslBadge({ sslExpiresAt }: { sslExpiresAt: string | null }) {
 
   return (
     <span className="text-sm text-muted-foreground flex items-center gap-1">
-      <ShieldCheck className="h-3.5 w-3.5 text-green-500" />
+      <ShieldCheck className="h-3.5 w-3.5 text-success" />
       {new Date(sslExpiresAt!).toLocaleDateString()}
     </span>
   );
@@ -480,7 +480,12 @@ export function DomainsPage() {
         renderActions={(d) => (
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <Button variant="ghost" size="icon" className="h-7 w-7">
+              <Button
+                variant="ghost"
+                size="icon"
+                className="h-8 w-8"
+                aria-label={`Actions for ${d.name}`}
+              >
                 <MoreHorizontal className="h-4 w-4" />
               </Button>
             </DropdownMenuTrigger>
@@ -622,7 +627,7 @@ export function DomainsPage() {
           <DialogHeader>
             <DialogTitle>WHOIS — {whoisTarget?.name}</DialogTitle>
           </DialogHeader>
-          <pre className="text-[11px] bg-muted rounded p-3 overflow-auto max-h-96 whitespace-pre-wrap font-mono">
+          <pre className="text-xs bg-muted/60 rounded-lg border border-border/60 p-3 overflow-auto max-h-96 whitespace-pre-wrap font-mono">
             {whoisTarget?.whois_json
               ? JSON.stringify(whoisTarget.whois_json, null, 2)
               : "No WHOIS data yet. Refresh to fetch."}

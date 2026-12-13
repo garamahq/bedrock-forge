@@ -1,6 +1,6 @@
 import { Processor, WorkerHost, InjectQueue } from "@nestjs/bullmq";
 import { Logger, Optional } from "@nestjs/common";
-import { Job, Queue } from "bullmq";
+import { DelayedError, Job, Queue } from "bullmq";
 import { join, dirname } from "path";
 import { PrismaService } from "../../prisma/prisma.service";
 import { SshKeyService } from "../../services/ssh-key.service";
@@ -19,11 +19,26 @@ import { ConfigService } from "@nestjs/config";
 import {
   buildWpCliPrefix,
   resolveWpCorePath,
+  resolveSitePhpBinary,
+  fixCyberPanelOwnership,
+  didComposerMutatePackages,
   shellQuote,
   pushRemoteScript,
   WpCliBuilder,
 } from "../../utils/processor-utils";
 import { runPreflightSafetyBackup } from "../../utils/preflight-backup";
+import { acquireEnvLockOrDefer, type EnvLockHandle } from "../../utils/env-lock";
+import {
+  checkSiteHealth,
+  probeRemoteHealthOverSsh,
+  probeWpBootstrap,
+  shouldRollbackOnHealthDegradation,
+  describeHealth,
+  type SiteHealthResult,
+  type HybridHealthResult,
+} from "../../utils/site-health";
+
+const HEALTH_RETRY_DELAY_MS = 5_000;
 
 function parsePluginScanOutput(value: unknown): PluginScanOutput {
   const output = PluginScanOutputSchema.safeParse(value);
@@ -123,6 +138,9 @@ export class PluginScanProcessor extends WorkerHost {
     @Optional()
     @InjectQueue(QUEUES.BACKUPS)
     private readonly backupsQueue?: Queue,
+    @Optional()
+    @InjectQueue(QUEUES.PLUGIN_SCANS)
+    private readonly pluginScansQueue?: Queue,
   ) {
     super();
   }
@@ -132,6 +150,51 @@ export class PluginScanProcessor extends WorkerHost {
       return this.processManage(job);
     }
     return this.processScan(job);
+  }
+
+  protected checkHealth(url: string): Promise<SiteHealthResult> {
+    return checkSiteHealth(url);
+  }
+
+  protected sleep(ms: number): Promise<void> {
+    return new Promise((resolve) => setTimeout(resolve, ms));
+  }
+
+  private async checkHealthWithRetry(url: string): Promise<SiteHealthResult> {
+    const first = await this.checkHealth(url);
+    if (first.healthy) return first;
+    await this.sleep(HEALTH_RETRY_DELAY_MS);
+    return this.checkHealth(url);
+  }
+
+  private async recordPostRollbackHealth(
+    executor: ReturnType<typeof createRemoteExecutor>,
+    wpPath: string,
+    wpCli: WpCliBuilder,
+    url: string | null | undefined,
+    tracker: StepTracker,
+  ): Promise<void> {
+    const afterRollbackBootstrap = await probeWpBootstrap(
+      executor,
+      wpPath,
+      30_000,
+      wpCli,
+    );
+    const afterRollbackHttp = url ? await this.checkHealthWithRetry(url) : null;
+    await tracker.track({
+      step: "Post-rollback site health check",
+      level:
+        afterRollbackBootstrap.healthy &&
+        (afterRollbackHttp ? afterRollbackHttp.healthy : true)
+          ? "info"
+          : "error",
+      detail: [
+        `WP bootstrap: ${afterRollbackBootstrap.healthy ? "OK" : (afterRollbackBootstrap.reason ?? "failed")}`,
+        afterRollbackHttp ? describeHealth(afterRollbackHttp) : null,
+      ]
+        .filter(Boolean)
+        .join(" | "),
+    });
   }
 
   // ─────────────────────────────────────────────────────────────────────────
@@ -346,6 +409,7 @@ export class PluginScanProcessor extends WorkerHost {
       job,
     );
 
+    let envLock: EnvLockHandle | null = null;
     try {
       const env = await this.prisma.environment.findUniqueOrThrow({
         where: { id: BigInt(environmentId) },
@@ -392,6 +456,15 @@ export class PluginScanProcessor extends WorkerHost {
         await job.updateProgress(5);
       }
 
+      if (action !== "read") {
+        envLock = await acquireEnvLockOrDefer({
+          queue: this.pluginScansQueue ?? this.backupsQueue,
+          job,
+          environmentId,
+          logger: this.logger,
+        });
+      }
+
       await tracker.track({
         step: "Connecting to server",
         level: "info",
@@ -414,8 +487,38 @@ export class PluginScanProcessor extends WorkerHost {
       });
 
       const wpCli = await WpCliBuilder.create(executor, wpPath);
-      const phpCmd = wpCli.lsphpBin ? shellQuote(wpCli.lsphpBin) : "php";
       const buildWpCmd = (args: string): string => wpCli.buildCommand(args);
+
+      let baselineHealth: HybridHealthResult | null = null;
+      let baselineBootstrap: HybridHealthResult | null = null;
+      if (action !== "read") {
+        if (env.url) {
+          const rawBaseline = await this.checkHealth(env.url);
+          baselineHealth = { ...rawBaseline, source: "external" };
+          if (!baselineHealth.healthy && baselineHealth.failureKind === "network") {
+            baselineHealth = await probeRemoteHealthOverSsh(
+              executor,
+              env.root_path,
+              env.url,
+              wpCli.lsphpBin,
+            );
+          }
+          await tracker.track({
+            step: "Pre-action site health check",
+            level: baselineHealth.healthy ? "info" : "warn",
+            detail: describeHealth(baselineHealth),
+          });
+        }
+
+        baselineBootstrap = await probeWpBootstrap(executor, wpPath, 30_000, wpCli);
+        await tracker.track({
+          step: "Pre-action WP bootstrap check",
+          level: baselineBootstrap.healthy ? "info" : "warn",
+          detail: baselineBootstrap.healthy
+            ? "WP_BOOTSTRAP_OK"
+            : (baselineBootstrap.reason ?? "WP bootstrap unhealthy before action"),
+        });
+      }
 
       // Fetch the latest scan to check plugin attributes (like managed_by_composer)
       const latestScan = await this.prisma.pluginScan.findFirst({
@@ -462,226 +565,452 @@ export class PluginScanProcessor extends WorkerHost {
         useComposer = true;
       }
 
-      let manageResult: { code: number; stdout: string; stderr: string };
+      let manageResult!: { code: number; stdout: string; stderr: string };
       const manageStart = Date.now();
+      const safeJobId = String(job.id ?? "job").replace(/[^A-Za-z0-9_-]/g, "_");
+      const remoteScript = `/tmp/composer_mgr_${safeJobId}.php`;
+      const snapshotDir =
+        useComposer && action !== "read"
+          ? `/tmp/bf_composer_snapshot_${safeJobId}`
+          : null;
+      let cleanupRemoteComposer: (() => Promise<void>) | null = null;
+      let rollbackComposer:
+        | ((reason: string, skipComposerInstall?: boolean) => Promise<void>)
+        | null = null;
 
-      if (useComposer) {
-        const scriptsPath = this.config.get<string>("scriptsPath")!;
-        const remoteScript = `/tmp/composer_mgr_${job.id}.php`;
+      try {
+        if (useComposer) {
+          const scriptsPath = this.config.get<string>("scriptsPath")!;
+          const composerPhpBin =
+            action === "read"
+              ? (wpCli.lsphpBin ?? "php")
+              : await resolveSitePhpBinary(executor, env.root_path, [
+                  "json",
+                  "curl",
+                  "zip",
+                ]);
+          const composerPhpCmd = shellQuote(composerPhpBin);
 
-        await tracker.track({
-          step: "Uploading composer-manager script",
-          level: "info",
-        });
-        await pushRemoteScript(
-          executor,
-          join(scriptsPath, "composer-manager.php"),
-          remoteScript,
-        );
-
-        await job.updateProgress(20);
-
-        if (action === "migrate-to-composer") {
-          if (!isBedrockLayout) {
-            throw new Error(
-              "Migration to Composer is only supported in Bedrock environments.",
-            );
-          }
-          if (!slug) {
-            throw new Error("Plugin slug is required for migration.");
-          }
-          if (!isPublicDomain) {
-            throw new Error(
-              `Plugin ${slug} is not available in the public WordPress repository and cannot be migrated to Composer.`,
-            );
-          }
+          cleanupRemoteComposer = () =>
+            executor
+              .execute(
+                snapshotDir
+                  ? `rm -rf ${shellQuote(snapshotDir)} && rm -f ${shellQuote(remoteScript)}`
+                  : `rm -f ${shellQuote(remoteScript)}`,
+              )
+              .then(() => undefined)
+              .catch(() => undefined);
 
           await tracker.track({
-            step: "Renaming manual plugin directory for backup",
+            step: "Uploading composer-manager script",
+            level: "info",
+          });
+          await pushRemoteScript(
+            executor,
+            join(scriptsPath, "composer-manager.php"),
+            remoteScript,
+          );
+
+          const runManager = (args: string, timeoutMs: number) =>
+            executor.execute(
+              `${composerPhpCmd} ${shellQuote(remoteScript)} ${args} --docroot=${shellQuote(env.root_path)}`,
+              { timeout: timeoutMs },
+            );
+
+          if (snapshotDir) {
+            const snapshotResult = await runManager(
+              `--action=snapshot --snapshot=${shellQuote(snapshotDir)}`,
+              60_000,
+            );
+            if (snapshotResult.code !== 0) {
+              throw new Error(
+                `Could not snapshot composer state before plugin ${action}: ${snapshotResult.stderr?.trim() || snapshotResult.stdout.trim()}`,
+              );
+            }
+            await tracker.track({
+              step: "Composer state snapshot taken (rollback point)",
+              level: "info",
+              detail: snapshotDir,
+            });
+
+            rollbackComposer = async (
+              reason: string,
+              skipComposerInstall = false,
+            ): Promise<void> => {
+              await tracker.track({
+                step: `Rolling back plugin ${action}`,
+                level: "warn",
+                detail: skipComposerInstall
+                  ? `${reason} (Composer failed before mutating packages — skipping composer install)`
+                  : reason,
+              });
+              const skipFlag = skipComposerInstall ? " --skip-install=1" : "";
+              const restore = await runManager(
+                `--action=restore --snapshot=${shellQuote(snapshotDir)}${skipFlag}`,
+                10 * 60 * 1000,
+              );
+              await fixCyberPanelOwnership(executor, env.root_path, tracker, {
+                preserveExecutable: true,
+                preservePrivateFiles: true,
+              }).catch(() => undefined);
+              await tracker.track({
+                step:
+                  restore.code === 0
+                    ? "Rollback completed — previous plugin versions restored"
+                    : "Rollback FAILED — manual intervention required",
+                level: restore.code === 0 ? "info" : "error",
+                detail:
+                  restore.code === 0
+                    ? snapshotDir
+                    : restore.stderr?.trim() || restore.stdout.trim(),
+              });
+            };
+          }
+
+          await job.updateProgress(20);
+
+          if (action === "migrate-to-composer") {
+            if (!isBedrockLayout) {
+              throw new Error(
+                "Migration to Composer is only supported in Bedrock environments.",
+              );
+            }
+            if (!slug) {
+              throw new Error("Plugin slug is required for migration.");
+            }
+            if (!isPublicDomain) {
+              throw new Error(
+                `Plugin ${slug} is not available in the public WordPress repository and cannot be migrated to Composer.`,
+              );
+            }
+
+            await tracker.track({
+              step: "Renaming manual plugin directory for backup",
+              level: "info",
+              detail: slug,
+            });
+
+            const pluginsBaseDir = `${dirname(wpPath)}/app/plugins`;
+            const backupDirCmd = `mv ${shellQuote(`${pluginsBaseDir}/${slug}`)} ${shellQuote(`${pluginsBaseDir}/${slug}_backup`)}`;
+            await executor.execute(backupDirCmd);
+
+            const composerCmd = `${composerPhpCmd} ${shellQuote(remoteScript)} --docroot=${shellQuote(env.root_path)} --action=add --package=${shellQuote("wpackagist-plugin/" + slug)}`;
+            await tracker.track({
+              step: "Requiring package via composer",
+              level: "info",
+              detail: `wpackagist-plugin/${slug}`,
+            });
+
+            manageResult = await executor.execute(composerCmd, {
+              timeout: 10 * 60 * 1000,
+            });
+            await tracker.trackCommand(
+              `composer add wpackagist-plugin/${slug}`,
+              composerCmd,
+              manageResult,
+              Date.now() - manageStart,
+            );
+
+            if (manageResult.code === 0) {
+              await tracker.track({
+                step: "Cleaning up manual backup",
+                level: "info",
+              });
+              await executor.execute(
+                `rm -rf ${shellQuote(`${pluginsBaseDir}/${slug}_backup`)}`,
+              );
+            } else {
+              await tracker.track({
+                step: "Composer failed. Restoring manual plugin backup",
+                level: "warn",
+                detail: manageResult.stderr,
+              });
+              if (rollbackComposer) {
+                const mutated = didComposerMutatePackages(
+                  `${manageResult.stdout}\n${manageResult.stderr}`,
+                );
+                await rollbackComposer("composer migration failed", !mutated);
+              }
+              await executor.execute(
+                `mv ${shellQuote(`${pluginsBaseDir}/${slug}_backup`)} ${shellQuote(`${pluginsBaseDir}/${slug}`)}`,
+              );
+              throw new Error(
+                `composer migration failed: ${manageResult.stderr}`,
+              );
+            }
+          } else {
+            const pkgArg = slug
+              ? ` --package=${shellQuote(`wpackagist-plugin/${slug}`)}`
+              : "";
+            const versionArg = version
+              ? ` --version=${shellQuote(version)}`
+              : "";
+            let composerAction = action === "delete" ? "remove" : action;
+            let nextConstraint = payload.constraint;
+            if (
+              action === "update" &&
+              slug &&
+              matchedPlugin?.latest_version &&
+              matchedPlugin?.version &&
+              compareVersions(
+                matchedPlugin.latest_version,
+                matchedPlugin.version,
+              ) > 0 &&
+              !constraintAllowsVersion(
+                matchedPlugin.composer_constraint,
+                matchedPlugin.latest_version,
+              )
+            ) {
+              nextConstraint =
+                caretConstraintFor(matchedPlugin.latest_version) ?? undefined;
+              if (nextConstraint) {
+                composerAction = "change-constraint";
+                await tracker.track({
+                  step: "Widening composer constraint",
+                  level: "info",
+                  detail: `${slug}: ${matchedPlugin.composer_constraint ?? "(none)"} → ${nextConstraint}`,
+                });
+              }
+            }
+            const constraintArg = nextConstraint
+              ? ` --constraint=${shellQuote(nextConstraint)}`
+              : "";
+            const cmd =
+              `${composerPhpCmd} ${shellQuote(remoteScript)} --docroot=${shellQuote(env.root_path)}` +
+              ` --action=${shellQuote(composerAction)}${pkgArg}${versionArg}${constraintArg}`;
+
+            await tracker.track({
+              step: `Running composer ${composerAction}`,
+              level: "info",
+              detail: slug ?? "all packages",
+            });
+
+            manageResult = await executor.execute(cmd, {
+              timeout: 10 * 60 * 1000,
+            });
+            await tracker.trackCommand(
+              `composer ${composerAction}`,
+              cmd,
+              manageResult,
+              Date.now() - manageStart,
+            );
+          }
+        } else {
+          // WP-CLI Action
+          let cliArgs = "";
+          if (action === "add") {
+            if (!slug) throw new Error("Plugin slug is required to install.");
+            const wpVer = version ? ` --version=${shellQuote(version)}` : "";
+            cliArgs = `plugin install ${shellQuote(slug)}${wpVer}`;
+          } else if (action === "update") {
+            if (!slug) throw new Error("Plugin slug is required to update.");
+            cliArgs = `plugin update ${shellQuote(slug)}`;
+          } else if (action === "delete") {
+            if (!slug) throw new Error("Plugin slug is required to delete.");
+            cliArgs = `plugin delete ${shellQuote(slug)}`;
+          } else if (action === "activate") {
+            if (!slug) throw new Error("Plugin slug is required to activate.");
+            cliArgs = `plugin activate ${shellQuote(slug)}`;
+          } else if (action === "deactivate") {
+            if (!slug) throw new Error("Plugin slug is required to deactivate.");
+            cliArgs = `plugin deactivate ${shellQuote(slug)}`;
+          } else {
+            throw new Error(`Unsupported WP-CLI action: ${action}`);
+          }
+
+          const cmd = buildWpCmd(
+            `${cliArgs} --skip-plugins --path=${shellQuote(wpPath)}`,
+          );
+
+          await tracker.track({
+            step: `Running wp-cli ${action}`,
             level: "info",
             detail: slug,
           });
 
-          const pluginsBaseDir = `${dirname(wpPath)}/app/plugins`;
-          const backupDirCmd = `mv ${shellQuote(`${pluginsBaseDir}/${slug}`)} ${shellQuote(`${pluginsBaseDir}/${slug}_backup`)}`;
-          await executor.execute(backupDirCmd);
-
-          const composerCmd = `${phpCmd} ${shellQuote(remoteScript)} --docroot=${shellQuote(env.root_path)} --action=add --package=${shellQuote("wpackagist-plugin/" + slug)}`;
-          await tracker.track({
-            step: "Requiring package via composer",
-            level: "info",
-            detail: `wpackagist-plugin/${slug}`,
-          });
-
-          manageResult = await executor.execute(composerCmd, {
-            timeout: 10 * 60 * 1000,
-          });
+          manageResult = await executor.execute(cmd, { timeout: 2 * 60 * 1000 });
           await tracker.trackCommand(
-            `composer add wpackagist-plugin/${slug}`,
-            composerCmd,
-            manageResult,
-            Date.now() - manageStart,
-          );
-
-          if (manageResult.code === 0) {
-            await tracker.track({
-              step: "Cleaning up manual backup",
-              level: "info",
-            });
-            await executor.execute(
-              `rm -rf ${shellQuote(`${pluginsBaseDir}/${slug}_backup`)}`,
-            );
-          } else {
-            await tracker.track({
-              step: "Composer failed. Restoring manual plugin backup",
-              level: "warn",
-              detail: manageResult.stderr,
-            });
-            await executor.execute(
-              `mv ${shellQuote(`${pluginsBaseDir}/${slug}_backup`)} ${shellQuote(`${pluginsBaseDir}/${slug}`)}`,
-            );
-            throw new Error(
-              `composer migration failed: ${manageResult.stderr}`,
-            );
-          }
-        } else {
-          const pkgArg = slug
-            ? ` --package=${shellQuote(`wpackagist-plugin/${slug}`)}`
-            : "";
-          const versionArg = version ? ` --version=${shellQuote(version)}` : "";
-          let composerAction = action === "delete" ? "remove" : action;
-          let nextConstraint = payload.constraint;
-          if (
-            action === "update" &&
-            slug &&
-            matchedPlugin?.latest_version &&
-            matchedPlugin?.version &&
-            compareVersions(
-              matchedPlugin.latest_version,
-              matchedPlugin.version,
-            ) > 0 &&
-            !constraintAllowsVersion(
-              matchedPlugin.composer_constraint,
-              matchedPlugin.latest_version,
-            )
-          ) {
-            nextConstraint =
-              caretConstraintFor(matchedPlugin.latest_version) ?? undefined;
-            if (nextConstraint) {
-              composerAction = "change-constraint";
-              await tracker.track({
-                step: "Widening composer constraint",
-                level: "info",
-                detail: `${slug}: ${matchedPlugin.composer_constraint ?? "(none)"} → ${nextConstraint}`,
-              });
-            }
-          }
-          const constraintArg = nextConstraint
-            ? ` --constraint=${shellQuote(nextConstraint)}`
-            : "";
-          const cmd =
-            `${phpCmd} ${shellQuote(remoteScript)} --docroot=${shellQuote(env.root_path)}` +
-            ` --action=${shellQuote(composerAction)}${pkgArg}${versionArg}${constraintArg}`;
-
-          await tracker.track({
-            step: `Running composer ${composerAction}`,
-            level: "info",
-            detail: slug ?? "all packages",
-          });
-
-          manageResult = await executor.execute(cmd, {
-            timeout: 10 * 60 * 1000,
-          });
-          await tracker.trackCommand(
-            `composer ${composerAction}`,
+            `wp-cli ${action}`,
             cmd,
             manageResult,
             Date.now() - manageStart,
           );
         }
 
-        await executor.execute(`rm -f ${shellQuote(remoteScript)}`);
-      } else {
-        // WP-CLI Action
-        let cliArgs = "";
-        if (action === "add") {
-          if (!slug) throw new Error("Plugin slug is required to install.");
-          const wpVer = version ? ` --version=${shellQuote(version)}` : "";
-          cliArgs = `plugin install ${shellQuote(slug)}${wpVer}`;
-        } else if (action === "update") {
-          if (!slug) throw new Error("Plugin slug is required to update.");
-          cliArgs = `plugin update ${shellQuote(slug)}`;
-        } else if (action === "delete") {
-          if (!slug) throw new Error("Plugin slug is required to delete.");
-          cliArgs = `plugin delete ${shellQuote(slug)}`;
-        } else if (action === "activate") {
-          if (!slug) throw new Error("Plugin slug is required to activate.");
-          cliArgs = `plugin activate ${shellQuote(slug)}`;
-        } else if (action === "deactivate") {
-          if (!slug) throw new Error("Plugin slug is required to deactivate.");
-          cliArgs = `plugin deactivate ${shellQuote(slug)}`;
-        } else {
-          throw new Error(`Unsupported WP-CLI action: ${action}`);
-        }
-
-        const cmd = buildWpCmd(
-          `${cliArgs} --skip-plugins --path=${shellQuote(wpPath)}`,
-        );
-
-        await tracker.track({
-          step: `Running wp-cli ${action}`,
-          level: "info",
-          detail: slug,
-        });
-
-        manageResult = await executor.execute(cmd, { timeout: 2 * 60 * 1000 });
-        await tracker.trackCommand(
-          `wp-cli ${action}`,
-          cmd,
-          manageResult,
-          Date.now() - manageStart,
-        );
-      }
-
-      if (manageResult.code !== 0) {
-        throw new Error(
-          `Action ${action} failed (exit ${manageResult.code}): ${manageResult.stderr}`,
-        );
-      }
-
-      if (
-        action === "update" &&
-        slug &&
-        matchedPlugin?.latest_version &&
-        compareVersions(matchedPlugin.latest_version, matchedPlugin.version) > 0
-      ) {
-        const verifyCmd = buildWpCmd(
-          `plugin get ${shellQuote(slug)} --field=version --skip-plugins --path=${shellQuote(wpPath)}`,
-        );
-        const verifyStart = Date.now();
-        const verifyResult = await executor.execute(verifyCmd, {
-          timeout: 60_000,
-        });
-        await tracker.trackCommand(
-          `wp-cli verify ${slug} version`,
-          verifyCmd,
-          verifyResult,
-          Date.now() - verifyStart,
-        );
-        if (verifyResult.code !== 0) {
+        if (manageResult.code !== 0) {
+          if (useComposer && rollbackComposer) {
+            const mutated = didComposerMutatePackages(
+              `${manageResult.stdout}\n${manageResult.stderr}`,
+            );
+            await rollbackComposer(
+              `composer ${action} failed (exit ${manageResult.code})`,
+              !mutated,
+            );
+          }
           throw new Error(
-            `Could not verify ${slug} after update: ${verifyResult.stderr || verifyResult.stdout}`,
+            `Action ${action} failed (exit ${manageResult.code}): ${manageResult.stderr?.trim() || manageResult.stdout.trim() || "unknown error"}`,
           );
         }
 
-        const installedVersion = verifyResult.stdout.trim();
+        if (useComposer && action !== "read") {
+          await fixCyberPanelOwnership(executor, env.root_path, tracker, {
+            preserveExecutable: true,
+            preservePrivateFiles: true,
+          }).catch(() => undefined);
+        }
+
         if (
-          installedVersion &&
-          compareVersions(installedVersion, matchedPlugin.latest_version) < 0
+          action === "update" &&
+          slug &&
+          matchedPlugin?.latest_version &&
+          compareVersions(matchedPlugin.latest_version, matchedPlugin.version) > 0
         ) {
-          throw new Error(
-            `${useComposer ? "Composer" : "WP-CLI"} finished without updating ${slug}. Installed ${installedVersion}, latest ${matchedPlugin.latest_version}. Check ${useComposer ? "composer constraints and lockfile output" : "the wp-cli output and WordPress.org availability"}.`,
+          const verifyCmd = buildWpCmd(
+            `plugin get ${shellQuote(slug)} --field=version --skip-plugins --path=${shellQuote(wpPath)}`,
           );
+          const verifyStart = Date.now();
+          const verifyResult = await executor.execute(verifyCmd, {
+            timeout: 60_000,
+          });
+          await tracker.trackCommand(
+            `wp-cli verify ${slug} version`,
+            verifyCmd,
+            verifyResult,
+            Date.now() - verifyStart,
+          );
+          if (verifyResult.code !== 0) {
+            throw new Error(
+              `Could not verify ${slug} after update: ${verifyResult.stderr || verifyResult.stdout}`,
+            );
+          }
+
+          const installedVersion = verifyResult.stdout.trim();
+          if (
+            installedVersion &&
+            compareVersions(installedVersion, matchedPlugin.latest_version) < 0
+          ) {
+            throw new Error(
+              `${useComposer ? "Composer" : "WP-CLI"} finished without updating ${slug}. Installed ${installedVersion}, latest ${matchedPlugin.latest_version}. Check ${useComposer ? "composer constraints and lockfile output" : "the wp-cli output and WordPress.org availability"}.`,
+            );
+          }
+        }
+
+        if (action !== "read") {
+          const postBootstrap = await probeWpBootstrap(
+            executor,
+            wpPath,
+            30_000,
+            wpCli,
+          );
+          await tracker.track({
+            step: "Post-action WP bootstrap check",
+            level: postBootstrap.healthy ? "info" : "error",
+            detail: postBootstrap.healthy
+              ? "WP_BOOTSTRAP_OK"
+              : (postBootstrap.reason ?? "WP bootstrap check failed"),
+          });
+
+          let postHealth: HybridHealthResult | null = null;
+          if (env.url) {
+            const rawPost = await this.checkHealthWithRetry(env.url);
+            postHealth = { ...rawPost, source: "external" };
+            if (
+              !postHealth.healthy &&
+              postHealth.failureKind === "network" &&
+              baselineHealth?.source === "ssh_loopback"
+            ) {
+              postHealth = await probeRemoteHealthOverSsh(
+                executor,
+                env.root_path,
+                env.url,
+                wpCli.lsphpBin,
+              );
+            }
+            await tracker.track({
+              step: "Post-action site health check",
+              level: postHealth.healthy ? "info" : "error",
+              detail: describeHealth(postHealth),
+            });
+          }
+
+          const bootstrapDegraded =
+            baselineBootstrap !== null &&
+            baselineBootstrap.healthy &&
+            !postBootstrap.healthy &&
+            postBootstrap.failureKind === "bootstrap_fatal";
+
+          const baselineAlreadyAutoloadFatal =
+            baselineHealth !== null &&
+            !baselineHealth.healthy &&
+            baselineHealth.failureKind === "bootstrap_fatal";
+
+          const httpDecision =
+            baselineAlreadyAutoloadFatal &&
+            postHealth?.failureKind === "bootstrap_fatal"
+              ? { rollback: false }
+              : shouldRollbackOnHealthDegradation(baselineHealth, postHealth);
+          const httpDegraded = httpDecision.rollback;
+
+          if (bootstrapDegraded || httpDegraded) {
+            const reason = bootstrapDegraded
+              ? (postBootstrap.reason ?? "WP bootstrap fatal error")
+              : (httpDecision.reason ??
+                postHealth?.reason ??
+                "Site became unhealthy");
+
+            if (useComposer && rollbackComposer) {
+              await rollbackComposer(
+                `Site degraded after plugin ${action}: ${reason}`,
+              );
+              await this.recordPostRollbackHealth(
+                executor,
+                wpPath,
+                wpCli,
+                env.url,
+                tracker,
+              );
+              throw new Error(
+                `Plugin ${action} broke the site (${reason}) and was rolled back`,
+              );
+            }
+
+            if (action === "activate" && slug) {
+              await tracker.track({
+                step: `Rolling back plugin ${action}`,
+                level: "warn",
+                detail: `Deactivating ${slug} via WP-CLI --skip-plugins: ${reason}`,
+              });
+              const deactivateCmd = buildWpCmd(
+                `plugin deactivate ${shellQuote(slug)} --skip-plugins --path=${shellQuote(wpPath)}`,
+              );
+              await executor
+                .execute(deactivateCmd, { timeout: 60_000 })
+                .catch(() => undefined);
+              await this.recordPostRollbackHealth(
+                executor,
+                wpPath,
+                wpCli,
+                env.url,
+                tracker,
+              );
+              throw new Error(
+                `Plugin ${action} broke the site (${reason}) and was rolled back`,
+              );
+            }
+
+            await tracker.track({
+              step: `Plugin ${action} broke the site — manual restore required`,
+              level: "error",
+              detail: `${reason}. Automatic rollback is unavailable for non-Composer ${action}; restore from the pre-flight safety backup.`,
+            });
+            throw new Error(
+              `Plugin ${action} broke the site (${reason}); automatic rollback is unavailable for non-Composer operations — restore from the pre-flight safety backup`,
+            );
+          }
+        }
+      } finally {
+        if (cleanupRemoteComposer) {
+          await cleanupRemoteComposer();
         }
       }
 
@@ -713,17 +1042,27 @@ export class PluginScanProcessor extends WorkerHost {
           },
         });
 
-        const { Queue } = await import("bullmq");
-        const redisUrl = this.config.get<string>("redis.url")!;
-        const scanQueue = new Queue(QUEUES.PLUGIN_SCANS, {
-          connection: { url: redisUrl },
-        });
-        await scanQueue.add(
-          JOB_TYPES.PLUGIN_SCAN_RUN,
-          { environmentId, jobExecutionId: Number(scanExec.id) },
-          { jobId: scanBullJobId },
-        );
-        await scanQueue.close();
+        if (this.pluginScansQueue) {
+          await this.pluginScansQueue.add(
+            JOB_TYPES.PLUGIN_SCAN_RUN,
+            { environmentId, jobExecutionId: Number(scanExec.id) },
+            { jobId: scanBullJobId },
+          );
+        } else {
+          const redisUrl = this.config.get<string>("redis.url")!;
+          const scanQueue = new Queue(QUEUES.PLUGIN_SCANS, {
+            connection: { url: redisUrl },
+          });
+          try {
+            await scanQueue.add(
+              JOB_TYPES.PLUGIN_SCAN_RUN,
+              { environmentId, jobExecutionId: Number(scanExec.id) },
+              { jobId: scanBullJobId },
+            );
+          } finally {
+            await scanQueue.close().catch(() => undefined);
+          }
+        }
       }
 
       await job.updateProgress(100);
@@ -735,11 +1074,18 @@ export class PluginScanProcessor extends WorkerHost {
 
       await tracker.complete();
     } catch (err: unknown) {
+      if (err instanceof DelayedError) {
+        throw err;
+      }
       this.logger.error(
         `Plugin manage job ${job.id} failed: ${err instanceof Error ? err.message : String(err)}`,
       );
       await tracker.fail(err, `plugin ${action}`);
       throw err;
+    } finally {
+      if (envLock) {
+        await envLock.release();
+      }
     }
   }
 }

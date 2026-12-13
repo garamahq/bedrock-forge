@@ -205,29 +205,42 @@ export class PluginScansService {
   }
 
   async checkCustomPluginVersions(envId: number) {
-    const installed = await this.repo.listEnvironmentCustomPlugins(
-      BigInt(envId),
+    const [catalog, installed] = await Promise.all([
+      this.repo.listAllCustomPlugins(),
+      this.repo.listEnvironmentCustomPlugins(BigInt(envId)),
+    ]);
+
+    const installedByCatalogId = new Map(
+      installed.map((entry) => [entry.custom_plugin_id, entry]),
     );
 
     const results = await Promise.all(
-      installed.map(async (entry) => {
+      catalog.map(async (plugin) => {
+        const entry = installedByCatalogId.get(plugin.id);
         const latestVersion = await this.github.getLatestTag(
-          entry.custom_plugin.repo_url,
-          entry.custom_plugin.repo_path,
-          entry.custom_plugin.type,
-          entry.custom_plugin.slug,
+          plugin.repo_url,
+          plugin.repo_path,
+          plugin.type,
+          plugin.slug,
         );
         if (latestVersion !== null) {
-          await this.repo.updateEnvironmentCustomPlugin(
-            entry.environment_id,
-            entry.custom_plugin_id,
-            { latest_version: latestVersion, version_checked_at: new Date() },
+          await this.repo.updateCustomPluginLatestVersion(
+            plugin.id,
+            latestVersion,
           );
+          if (entry) {
+            await this.repo.updateEnvironmentCustomPlugin(
+              entry.environment_id,
+              entry.custom_plugin_id,
+              { latest_version: latestVersion, version_checked_at: new Date() },
+            );
+          }
         }
         return {
-          slug: entry.custom_plugin.slug,
-          installed_version: entry.installed_version,
-          latest_version: latestVersion ?? entry.latest_version,
+          slug: plugin.slug,
+          installed_version: entry?.installed_version ?? null,
+          latest_version:
+            latestVersion ?? entry?.latest_version ?? plugin.latest_version ?? null,
         };
       }),
     );

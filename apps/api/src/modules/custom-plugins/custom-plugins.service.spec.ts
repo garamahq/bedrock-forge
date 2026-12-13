@@ -6,16 +6,19 @@ function makeRepo() {
   return {
     findAll: jest.fn(),
     findById: jest.fn(),
+    create: jest.fn(),
+    update: jest.fn(),
     findInventoryData: jest.fn(),
     countInstallations: jest.fn(),
     listInstallations: jest.fn(),
+    updateLatestVersion: jest.fn(),
     updateLatestVersionForInstallations: jest.fn(),
     createJobExecution: jest.fn(),
   };
 }
 
 function makeGithub() {
-  return { getLatestTag: jest.fn() };
+  return { getLatestTag: jest.fn(), inspectRepoRelease: jest.fn() };
 }
 
 function makeQueue() {
@@ -163,5 +166,72 @@ describe("CustomPluginsService", () => {
       customPluginId: 7,
       slug: "wp-secure-guard",
     });
+  });
+
+  it("normalizes owner/repo shorthand on create", async () => {
+    repo.create.mockResolvedValue({ id: BigInt(10) });
+
+    await svc.create({
+      name: "MIS Booking System",
+      slug: "mis-booking-system",
+      repo_url: "lamah-dev/mis-booking",
+      type: "plugin",
+    });
+
+    expect(repo.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        repo_url: "https://github.com/lamah-dev/mis-booking.git",
+      }),
+    );
+  });
+
+  it("previewRelease normalizes repo_url and returns inspectRepoRelease result", async () => {
+    github.inspectRepoRelease.mockResolvedValue({
+      latestVersion: "1.8.0",
+      hasToken: true,
+      error: null,
+    });
+
+    const res = await (svc as any).previewRelease({
+      repo_url: "lamah-dev/mis-booking",
+      repo_path: ".",
+      type: "plugin",
+      slug: "mis-booking-system",
+    });
+
+    expect(github.inspectRepoRelease).toHaveBeenCalledWith(
+      "https://github.com/lamah-dev/mis-booking.git",
+      ".",
+      "plugin",
+      "mis-booking-system",
+    );
+    expect(res).toEqual({
+      normalized_repo_url: "https://github.com/lamah-dev/mis-booking.git",
+      latest_version: "1.8.0",
+      has_token: true,
+      error: null,
+    });
+  });
+
+  it("checkVersions persists latest_version on both CustomPlugin and EnvironmentCustomPlugin", async () => {
+    repo.findById.mockResolvedValue({
+      id: BigInt(10),
+      slug: "mis-booking-system",
+      repo_url: "https://github.com/lamah-dev/mis-booking.git",
+      repo_path: ".",
+      type: "plugin",
+    });
+    github.getLatestTag.mockResolvedValue("1.8.0");
+    repo.updateLatestVersion.mockResolvedValue({});
+    repo.updateLatestVersionForInstallations.mockResolvedValue({ count: 1 });
+
+    const res = await svc.checkVersions(10);
+
+    expect(repo.updateLatestVersion).toHaveBeenCalledWith(BigInt(10), "1.8.0");
+    expect(repo.updateLatestVersionForInstallations).toHaveBeenCalledWith(
+      BigInt(10),
+      "1.8.0",
+    );
+    expect(res).toEqual({ latest_version: "1.8.0", updated: 1 });
   });
 });

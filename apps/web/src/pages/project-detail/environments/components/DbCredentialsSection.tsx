@@ -80,7 +80,7 @@ export function DbCredentialsSection({
   }
 
   return (
-    <div className="border rounded-md overflow-hidden">
+    <div className="border border-border/75 bg-card rounded-xl overflow-hidden shadow-2xs">
       <button
         type="button"
         className="w-full flex items-center justify-between px-3 py-2 text-xs font-medium bg-muted/50 hover:bg-muted transition-colors"
@@ -116,7 +116,6 @@ export function DbCredentialsSection({
               <Button
                 size="sm"
                 variant="outline"
-                className="h-6 text-xs"
                 onClick={() => setEditing(true)}
               >
                 Add credentials
@@ -124,13 +123,13 @@ export function DbCredentialsSection({
             </div>
           ) : editing ? (
             <form onSubmit={handleSubmit(saveCreds)} className="space-y-2">
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 <div className="space-y-1">
                   <Label className="text-xs">DB Name</Label>
                   <Input
                     {...register("dbName")}
                     placeholder="wordpress_db"
-                    className="h-7 text-xs"
+                    className="h-8 text-xs"
                   />
                   {errors.dbName && (
                     <p className="text-destructive text-xs">
@@ -143,7 +142,7 @@ export function DbCredentialsSection({
                   <Input
                     {...register("dbHost")}
                     placeholder="localhost"
-                    className="h-7 text-xs"
+                    className="h-8 text-xs"
                   />
                   {errors.dbHost && (
                     <p className="text-destructive text-xs">
@@ -152,13 +151,13 @@ export function DbCredentialsSection({
                   )}
                 </div>
               </div>
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 <div className="space-y-1">
                   <Label className="text-xs">Username</Label>
                   <Input
                     {...register("dbUser")}
                     placeholder="db_user"
-                    className="h-7 text-xs"
+                    className="h-8 text-xs"
                   />
                   {errors.dbUser && (
                     <p className="text-destructive text-xs">
@@ -172,7 +171,7 @@ export function DbCredentialsSection({
                     type="password"
                     {...register("dbPassword")}
                     placeholder="••••••••"
-                    className="h-7 text-xs"
+                    className="h-8 text-xs"
                   />
                   {errors.dbPassword && (
                     <p className="text-destructive text-xs">
@@ -191,7 +190,7 @@ export function DbCredentialsSection({
                   <Button
                     type="submit"
                     size="sm"
-                    className="h-6 text-xs flex-1"
+                    className="flex-1"
                     disabled={isSubmitting}
                   >
                     {isSubmitting ? "Saving…" : "Save"}
@@ -200,7 +199,6 @@ export function DbCredentialsSection({
                     type="button"
                     size="sm"
                     variant="outline"
-                    className="h-6 text-xs"
                     onClick={() => {
                       setEditing(false);
                       resetForm();
@@ -271,10 +269,11 @@ export function DbCredentialsSection({
                   </button>
                   <button
                     type="button"
+                    aria-label="Copy database password"
                     onClick={() =>
                       copyToClipboard(creds!.dbPassword, "Password")
                     }
-                    className="text-muted-foreground hover:text-foreground"
+                    className="text-muted-foreground hover:text-foreground rounded-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   >
                     <Copy className="h-3 w-3" />
                   </button>
@@ -283,7 +282,7 @@ export function DbCredentialsSection({
               <Button
                 size="sm"
                 variant="outline"
-                className="h-6 text-xs w-full mt-1"
+                className="w-full mt-1"
                 onClick={() => setEditing(true)}
               >
                 Edit credentials

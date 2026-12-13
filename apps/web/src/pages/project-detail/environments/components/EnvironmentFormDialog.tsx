@@ -59,6 +59,7 @@ export function EnvironmentFormDialog({
       server_id: initial?.server.id ?? undefined,
       url: initial?.url ?? "",
       root_path: initial?.root_path ?? "",
+      php_version: initial?.php_version ?? "",
       backup_path: initial?.backup_path ?? "",
       google_drive_folder_id: initial?.google_drive_folder_id ?? "",
     },
@@ -81,6 +82,7 @@ export function EnvironmentFormDialog({
         type: data.type,
         server_id: data.server_id,
         url: data.url,
+        php_version: data.php_version?.trim() || null,
         backup_path: data.backup_path || null,
         google_drive_folder_id: data.google_drive_folder_id || null,
         protected_tables: protectedTables,
@@ -177,18 +179,34 @@ export function EnvironmentFormDialog({
             )}
           </div>
 
-          <div className="space-y-1">
-            <Label htmlFor="env-root">Root Path *</Label>
-            <Input
-              id="env-root"
-              {...register("root_path")}
-              placeholder="/home/user/public_html"
-            />
-            {errors.root_path && (
-              <p className="text-xs text-destructive">
-                {errors.root_path.message}
-              </p>
-            )}
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div className="space-y-1 sm:col-span-2">
+              <Label htmlFor="env-root">Root Path *</Label>
+              <Input
+                id="env-root"
+                {...register("root_path")}
+                placeholder="/home/user/public_html"
+              />
+              {errors.root_path && (
+                <p className="text-xs text-destructive">
+                  {errors.root_path.message}
+                </p>
+              )}
+            </div>
+            <div className="space-y-1">
+              <Label htmlFor="env-php">PHP Version</Label>
+              <Input
+                id="env-php"
+                {...register("php_version")}
+                placeholder="e.g. 8.3"
+                className="font-mono"
+              />
+              {errors.php_version && (
+                <p className="text-xs text-destructive">
+                  {errors.php_version.message}
+                </p>
+              )}
+            </div>
           </div>
 
           <div className="space-y-1">

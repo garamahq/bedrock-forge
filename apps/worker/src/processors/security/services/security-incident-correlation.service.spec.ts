@@ -65,4 +65,40 @@ describe("SecurityIncidentCorrelationService", () => {
     );
     expect(notifQueue.add).toHaveBeenCalled();
   });
+
+  it("does not create incidents from info or low inventory findings", async () => {
+    (prisma.securityFinding!.findMany as jest.Mock).mockResolvedValue([
+      {
+        id: BigInt(10),
+        server_id: BigInt(10),
+        category: "FAILED_LOGINS",
+        severity: "critical",
+        title: "Brute-force SSH attack detected",
+        status: "new",
+        incident_id: null,
+      },
+      {
+        id: BigInt(11),
+        server_id: BigInt(10),
+        category: "FAIL2BAN",
+        severity: "info",
+        title: "Fail2Ban active with 1 jail(s)",
+        status: "new",
+        incident_id: null,
+      },
+      {
+        id: BigInt(12),
+        server_id: BigInt(10),
+        category: "SSH_CONFIG",
+        severity: "info",
+        title: "Root SSH key access permitted",
+        status: "new",
+        incident_id: null,
+      },
+    ]);
+
+    const result = await service.correlateServerIncidents(10);
+    expect(result.incidentsCreated).toBe(0);
+    expect(prisma.securityIncident!.create).not.toHaveBeenCalled();
+  });
 });

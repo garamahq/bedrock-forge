@@ -8,6 +8,7 @@ export const envSchema = z.object({
     .positive(),
   url: z.string().url("Must be a valid URL"),
   root_path: z.string().min(1, "Root path is required").max(500),
+  php_version: z.string().max(24).optional().or(z.literal("")),
   backup_path: z.string().max(500).optional().or(z.literal("")),
   google_drive_folder_id: z
     .string()

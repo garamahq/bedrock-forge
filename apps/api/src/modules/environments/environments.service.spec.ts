@@ -726,6 +726,59 @@ describe("EnvironmentsService", () => {
       expect(res).toHaveProperty("jobExecutionId");
     });
 
+    it("triggerDeployWebhook deploys published GitHub release when git_deploy_source is latest_release", async () => {
+      repo.findById.mockResolvedValue({
+        ...mockEnvWithGit,
+        git_deploy_source: "latest_release",
+      });
+      const deploySpy = jest.spyOn(svc, "deployGit");
+
+      const res = await svc.triggerDeployWebhook(1, {
+        token: "secret-token-123456",
+        event: "release",
+        body: {
+          action: "published",
+          release: {
+            tag_name: "v2.4.0",
+            draft: false,
+            prerelease: false,
+          },
+        },
+      });
+
+      expect(res).toHaveProperty("jobExecutionId");
+      expect(deploySpy).toHaveBeenCalledWith(1, {
+        releaseTag: "v2.4.0",
+        useLatestRelease: true,
+      });
+    });
+
+    it("triggerDeployWebhook skips prereleases and branch pushes when git_deploy_source is latest_release", async () => {
+      repo.findById.mockResolvedValue({
+        ...mockEnvWithGit,
+        git_deploy_source: "latest_release",
+      });
+      const deploySpy = jest.spyOn(svc, "deployGit");
+
+      const prerelease = await svc.triggerDeployWebhook(1, {
+        token: "secret-token-123456",
+        event: "release",
+        body: {
+          action: "published",
+          release: { tag_name: "v2.5.0-rc.1", draft: false, prerelease: true },
+        },
+      });
+      expect(prerelease).toMatchObject({ status: "skipped" });
+
+      const branchPush = await svc.triggerDeployWebhook(1, {
+        token: "secret-token-123456",
+        event: "push",
+        body: { ref: "refs/heads/main", after: "deadbeef1234" },
+      });
+      expect(branchPush).toMatchObject({ status: "skipped" });
+      expect(deploySpy).not.toHaveBeenCalled();
+    });
+
     it("getServerDeployKey returns existing server public SSH key", async () => {
       repo.findById.mockResolvedValue(mockEnvWithGit);
       serversService.getServerSshConfig.mockResolvedValue({
@@ -930,6 +983,37 @@ describe("EnvironmentsService", () => {
         BigInt(11),
         expect.objectContaining({ dbName: "site_db", dbUser: "site_u" }),
       );
+    });
+  });
+
+  describe("getPhpInfo", () => {
+    it("fetches PHP info over SSH and persists php_version on the environment", async () => {
+      const env = makeEnv({ id: BigInt(15), server_id: BigInt(5) });
+      repo.findById.mockResolvedValue(env);
+      repo.update.mockResolvedValue(env);
+      serversService.getServerSshConfig.mockResolvedValue({
+        host: "198.51.100.1",
+        port: 22,
+        username: "root",
+        privateKey: "key",
+      });
+
+      const execMock = jest.fn().mockResolvedValue({
+        code: 0,
+        stdout: JSON.stringify({
+          memory_limit: "256M",
+          php_version: "8.3.14",
+        }),
+        stderr: "",
+      });
+      (createRemoteExecutor as jest.Mock).mockReturnValue({ execute: execMock });
+
+      const info = await svc.getPhpInfo(15);
+
+      expect(info.php_version).toBe("8.3.14");
+      expect(repo.update).toHaveBeenCalledWith(BigInt(15), {
+        php_version: "8.3.14",
+      });
     });
   });
 });

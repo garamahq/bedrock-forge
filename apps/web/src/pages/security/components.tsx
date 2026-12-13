@@ -26,6 +26,7 @@ import {
 } from "@/components/ui/dialog";
 import type {
   Severity,
+  FindingStatus,
   SecurityFinding,
   SecurityFindingItem,
   FindingRow,
@@ -40,12 +41,32 @@ import {
   hardeningRiskLabel,
 } from "./utils";
 
+// ─── Shared Severity & Lifecycle Classes ─────────────────────────────────────
+
+export const SECURITY_SEVERITY_CLASSES: Record<Severity, string> = {
+  critical: "bg-destructive/15 text-destructive border-destructive/30",
+  high: "bg-warning/15 text-warning border-warning/35",
+  medium: "bg-warning/10 text-warning border-warning/25",
+  low: "bg-info/15 text-info border-info/30",
+  info: "bg-muted text-muted-foreground border-border",
+};
+
+export const SECURITY_STATUS_CLASSES: Record<FindingStatus, string> = {
+  new: "bg-muted/80 text-foreground border-border/80",
+  investigating: "bg-info/10 text-info border-info/30",
+  acknowledged: "bg-warning/10 text-warning border-warning/35",
+  remediated: "bg-success/10 text-success border-success/30",
+  resolved: "bg-success/10 text-success border-success/30",
+  ignored: "bg-muted text-muted-foreground border-border",
+  false_positive: "bg-secondary text-secondary-foreground border-border",
+};
+
 // ─── SeverityBadge ────────────────────────────────────────────────────────────
 
 export function SeverityBadge({ severity }: { severity: Severity }) {
   const variants: Record<Severity, string> = {
     critical: "bg-destructive/10 text-destructive",
-    high: "bg-destructive/10 text-destructive",
+    high: "bg-warning/15 text-warning",
     medium: "bg-warning/10 text-warning",
     low: "bg-info/10 text-info",
     info: "bg-muted text-muted-foreground",
@@ -221,17 +242,17 @@ export function FindingItem({
   const [open, setOpen] = useState(false);
   const icons: Record<Severity, React.ReactNode> = {
     critical: (
-      <ShieldX className="h-4 w-4 text-red-500 shrink-0" aria-hidden="true" />
+      <ShieldX className="h-4 w-4 text-destructive shrink-0" aria-hidden="true" />
     ),
     high: (
       <AlertTriangle
-        className="h-4 w-4 text-orange-500 shrink-0"
+        className="h-4 w-4 text-destructive shrink-0"
         aria-hidden="true"
       />
     ),
     medium: (
       <AlertTriangle
-        className="h-4 w-4 text-yellow-500 shrink-0"
+        className="h-4 w-4 text-warning shrink-0"
         aria-hidden="true"
       />
     ),
@@ -295,7 +316,7 @@ export function FindingItem({
     Boolean(row && "status" in row && row.status === "acknowledged");
 
   return (
-    <div className="border rounded-md overflow-hidden bg-card">
+    <div className="rounded-xl border border-border/75 overflow-hidden bg-card shadow-2xs">
       <button
         className="w-full flex items-start gap-3 px-3 py-2.5 text-left hover:bg-accent/50 transition-colors"
         onClick={() => setOpen((v) => !v)}
@@ -309,7 +330,7 @@ export function FindingItem({
               {(finding.category ?? "general").replace(/_/g, " ")}
             </span>
             {row && (
-              <span className="text-[10px] bg-muted text-muted-foreground px-1.5 py-0.5 rounded font-mono">
+              <span className="text-xs bg-muted text-muted-foreground px-1.5 py-0.5 rounded font-mono">
                 {serverName
                   ? `${serverName} · ${formatScanType(scanType)}`
                   : projectName
@@ -318,7 +339,7 @@ export function FindingItem({
               </span>
             )}
             {isReviewed && (
-              <span className="inline-flex items-center gap-1 text-xs text-green-600 dark:text-green-400 font-medium">
+              <span className="inline-flex items-center gap-1 text-xs text-success font-medium">
                 <CheckCircle2 className="h-3 w-3" aria-hidden="true" />
                 Reviewed
               </span>
@@ -352,7 +373,7 @@ export function FindingItem({
             </p>
           )}
           {finding.remediation && (
-            <div className="border-l-2 border-green-400 pl-2">
+            <div className="border-l-2 border-success pl-2.5">
               <p className="text-xs text-muted-foreground font-medium mb-0.5">
                 Remediation
               </p>
@@ -395,13 +416,13 @@ export function FindingItem({
           )}
           {hasMetadata && (
             <div className="bg-muted/30 rounded-lg p-3 border border-muted-foreground/10">
-              <p className="text-[10px] text-muted-foreground font-bold uppercase tracking-widest mb-3">
+              <p className="text-xs text-muted-foreground font-semibold uppercase tracking-wider mb-3">
                 Technical Details
               </p>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 {Object.entries(finding.metadata!).map(([k, v]) => (
                   <div key={k} className="space-y-1">
-                    <dt className="text-[10px] text-muted-foreground font-medium uppercase">
+                    <dt className="text-xs text-muted-foreground font-medium uppercase">
                       {k.replace(/_/g, " ")}
                     </dt>
                     <dd className="font-mono text-xs text-foreground break-all bg-background/50 p-1.5 rounded border border-muted-foreground/5">
@@ -424,7 +445,7 @@ export function FindingItem({
                     <Button
                       variant="outline"
                       size="sm"
-                      className="h-6 px-2 text-xs border-orange-300 text-orange-700 hover:bg-orange-50 dark:border-orange-700 dark:text-orange-400"
+                      className="px-2.5 text-xs border-warning/40 text-warning hover:bg-warning/10"
                       onClick={(e) => {
                         e.stopPropagation();
                         onFix(fixAction);
@@ -440,7 +461,7 @@ export function FindingItem({
                 <>
                   <span className="text-xs text-muted-foreground flex items-center gap-1">
                     <CheckCircle2
-                      className="h-3 w-3 text-green-500"
+                      className="h-3 w-3 text-success"
                       aria-hidden="true"
                     />
                     {ackInfo?.acknowledged_by_name
@@ -451,7 +472,7 @@ export function FindingItem({
                     <Button
                       variant="ghost"
                       size="sm"
-                      className="h-6 px-2 text-xs text-muted-foreground hover:text-destructive"
+                      className="px-2.5 text-xs text-muted-foreground hover:text-destructive"
                       onClick={(e) => {
                         e.stopPropagation();
                         onUnAck(row);
@@ -467,7 +488,7 @@ export function FindingItem({
                 <Button
                   variant="outline"
                   size="sm"
-                  className="h-6 px-2 text-xs"
+                  className="px-2.5 text-xs"
                   onClick={(e) => {
                     e.stopPropagation();
                     onAck(row);

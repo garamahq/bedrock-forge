@@ -735,4 +735,42 @@ suite("Composer manager PHP scripts", () => {
       fixture.cleanup();
     }
   });
+
+  it("restores snapshot composer files without running composer install when --skip-install=1", () => {
+    const fixture = makeFixture();
+    const snapDir = `/tmp/bf_composer_snapshot_skip_${Date.now()}`;
+    try {
+      runPhp(
+        composerManager,
+        [`--docroot=${fixture.docroot}`, "--action=snapshot", `--snapshot=${snapDir}`],
+        fixture.env,
+      );
+
+      writeFileSync(join(fixture.projectDir, "composer.json"), '{"mutated":true}\n');
+      writeFileSync(join(fixture.projectDir, "composer.lock"), '{"lock":"mutated"}\n');
+
+      const restoreOut = runPhp(
+        composerManager,
+        [
+          `--docroot=${fixture.docroot}`,
+          "--action=restore",
+          `--snapshot=${snapDir}`,
+          "--skip-install=1",
+        ],
+        fixture.env,
+      );
+      expect(JSON.parse(restoreOut)).toMatchObject({
+        success: true,
+        restored: true,
+        skipped_install: true,
+      });
+      expect(readFileSync(join(fixture.projectDir, "composer.lock"), "utf8")).toBe(
+        '{"lock":"original"}\n',
+      );
+      expect(readFileSync(fixture.composerLog, "utf8")).not.toContain("ARGS:install");
+    } finally {
+      rmSync(snapDir, { recursive: true, force: true });
+      fixture.cleanup();
+    }
+  });
 });

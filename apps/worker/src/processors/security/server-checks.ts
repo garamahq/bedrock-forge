@@ -669,7 +669,12 @@ export async function runServerHardening(
   const suspiciousCrons = cronContent
     .split("\n")
     .map((l) => l.trim())
-    .filter(Boolean);
+    .filter(
+      (l) =>
+        Boolean(l) &&
+        !l.includes("/opt/imunify360/") &&
+        !l.includes("/usr/libexec/imunify"),
+    );
   if (suspiciousCrons.length > 0) {
     findings.push(
       makeFinding(
@@ -768,7 +773,7 @@ export async function runMalwareScan(
 
   for (const { name, pattern } of suspiciousPatterns) {
     const { stdout: matches } = await exec.execute(
-      `grep -rl --exclude-dir=vendor --exclude-dir=wp-includes --exclude-dir=wp-admin -E "${pattern}" /home/*/public_html --include="*.php" 2>/dev/null | head -20 || true`,
+      `grep -rl --exclude-dir=vendor --exclude-dir=wp-includes --exclude-dir=wp-admin --exclude-dir=upgrade-temp-backup -E "${pattern}" /home/*/public_html --include="*.php" 2>/dev/null | head -20 || true`,
       { timeout: 60000 },
     );
     const files = matches
@@ -1174,6 +1179,7 @@ export async function runProcessAudit(exec: Executor): Promise<SecurityFinding[]
 
   if (deletedLines.length > 0) {
     const suspiciousPids: { pid: string; path: string; cmdline: string }[] = [];
+    const systemServiceRestartPids: { pid: string; path: string; cmdline: string }[] = [];
     for (const line of deletedLines) {
       const match = line.match(/\/proc\/(\d+)\/exe\s*->\s*(.+)/);
       if (match) {
@@ -1183,7 +1189,15 @@ export async function runProcessAudit(exec: Executor): Promise<SecurityFinding[]
           `cat /proc/${pid}/cmdline 2>/dev/null | tr '\\0' ' ' || true`,
           { timeout: 5000 },
         );
-        suspiciousPids.push({ pid, path: exePath, cmdline: cmdline.trim() });
+        const entry = { pid, path: exePath, cmdline: cmdline.trim() };
+        const isKnownSystemService =
+          /^\/usr\/(bin|sbin|libexec)\//.test(exePath) &&
+          /\/(usr\/sbin\/firewalld|lib\/systemd|sbin\/|usr\/bin\/dbus)/.test(entry.cmdline);
+        if (isKnownSystemService) {
+          systemServiceRestartPids.push(entry);
+        } else {
+          suspiciousPids.push(entry);
+        }
       }
     }
 
@@ -1201,6 +1215,21 @@ export async function runProcessAudit(exec: Executor): Promise<SecurityFinding[]
         ),
       );
     }
+
+    if (systemServiceRestartPids.length > 0) {
+      findings.push(
+        makeFinding(
+          "low",
+          "SERVICES",
+          `${systemServiceRestartPids.length} system service(s) need restart after package upgrade`,
+          `System services are still running from upgraded binary paths until restarted.`,
+          {
+            remediation: "Restart the listed services or schedule a maintenance reboot.",
+            metadata: { processes: systemServiceRestartPids },
+          },
+        ),
+      );
+    }
   }
 
   // 2. Processes executing out of /tmp, /var/tmp, /dev/shm (excluding legitimate temporary management scripts)
@@ -1211,7 +1240,12 @@ export async function runProcessAudit(exec: Executor): Promise<SecurityFinding[]
   if (tmpProcs.trim()) {
     const rawLines = tmpProcs.split("\n").map((l) => l.trim()).filter(Boolean);
     const suspiciousLines = rawLines.filter(
-      (l) => !l.includes("composer_mgr_") && !l.includes("bf-") && !l.includes("wp-cli"),
+      (l) =>
+        !l.includes("composer_mgr_") &&
+        !l.includes("bf-") &&
+        !l.includes("wp-cli") &&
+        !l.includes("/tmp/lscpd") &&
+        !l.includes("/tmp/lsmcd"),
     );
     if (suspiciousLines.length > 0) {
       findings.push(
@@ -1260,7 +1294,9 @@ export async function runProcessAudit(exec: Executor): Promise<SecurityFinding[]
     const topProc = cpuLines[1].trim().split(/\s+/);
     if (topProc.length >= 4) {
       const cpuVal = parseFloat(topProc[2]);
-      if (!isNaN(cpuVal) && cpuVal >= 90) {
+      const procCmd = topProc.slice(4).join(" ");
+      const isForgeScanProc = procCmd.includes("grep -rl /dev/tcp/");
+      if (!isNaN(cpuVal) && cpuVal >= 90 && !isForgeScanProc) {
         findings.push(
           makeFinding(
             "medium",
@@ -1718,7 +1754,14 @@ export async function runUserAudit(exec: Executor): Promise<SecurityFinding[]> {
     { timeout: 5000 },
   );
   if (nopasswdSudo.trim()) {
-    const lines = nopasswdSudo.split("\n").filter((l) => l.trim() && !l.trim().startsWith("#"));
+    const lines = nopasswdSudo
+      .split("\n")
+      .filter((l) => {
+        const t = l.trim();
+        if (!t || t.startsWith("#")) return false;
+        // Root already has UID 0; cloud-init's root ALL=(ALL) NOPASSWD:ALL entry is benign
+        return !/:\s*root\s+ALL=\(ALL(?::ALL)?\)\s+NOPASSWD:\s*ALL\b/.test(t);
+      });
     if (lines.length > 0) {
       findings.push(
         makeFinding(

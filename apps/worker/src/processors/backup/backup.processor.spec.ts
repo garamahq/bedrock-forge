@@ -390,5 +390,80 @@ describe("BackupProcessor", () => {
         jest.restoreAllMocks();
       }
     });
+
+    it("clears stale error_message when a backup starts running and when it completes", async () => {
+      const path = require("path");
+      const { writeFile } = require("fs/promises");
+      (processor as any).config = {
+        get: jest.fn().mockReturnValue(path.resolve(__dirname, "../../../scripts")),
+      };
+      prisma.backup.update.mockResolvedValue({});
+      (prisma as any).wpDbCredentials = {
+        findUnique: jest.fn().mockResolvedValue(null),
+      };
+      (prisma.environment as any).findUniqueOrThrow = jest.fn().mockResolvedValue({
+        id: BigInt(1),
+        google_drive_folder_id: "folder-1",
+        root_path: "/home/site/public_html",
+        type: "production",
+        project: { id: BigInt(9), name: "Site A" },
+        server: { ip_address: "192.0.2.1", ssh_port: 22, ssh_user: "root" },
+      });
+      const rcloneAny = rclone as unknown as { upload: jest.Mock };
+      rcloneAny.upload = jest.fn().mockResolvedValue("gdrive:folder-1/site.tar.gz");
+
+      const remoteExec = require("@bedrock-forge/remote-executor");
+      jest.spyOn(remoteExec, "createRemoteExecutor").mockReturnValue({
+        execute: jest.fn().mockImplementation(async (cmd: string) => {
+          if (cmd.startsWith("stat -c%s")) return { code: 0, stdout: "4\n", stderr: "" };
+          if (cmd.includes("command -v php")) return { code: 0, stdout: "/usr/bin/php", stderr: "" };
+          if (cmd.includes("echo yes")) return { code: 0, stdout: "yes", stderr: "" };
+          if (cmd.includes("-r ") || cmd.includes("tar -tzf") || cmd.includes("df ")) {
+            return { code: 0, stdout: "", stderr: "" };
+          }
+          return {
+            code: 0,
+            stdout: JSON.stringify({ size: 4, filename: "site.tar.gz", archive_verified: true }),
+            stderr: "",
+          };
+        }),
+        pushFile: jest.fn().mockResolvedValue(undefined),
+        pullFileToPath: jest.fn().mockImplementation(async (_r: string, localPath: string) => {
+          await writeFile(localPath, Buffer.from([0x1f, 0x8b, 0x08, 0x00]));
+        }),
+      });
+
+      const job = makeJob(JOB_TYPES.BACKUP_CREATE, {
+        environmentId: 1,
+        type: "full",
+        jobExecutionId: 10,
+        backupId: 20,
+      });
+
+      try {
+        await processor.process(job);
+        expect(prisma.backup.update).toHaveBeenNthCalledWith(
+          1,
+          expect.objectContaining({
+            where: { id: BigInt(20) },
+            data: expect.objectContaining({
+              status: "running",
+              error_message: null,
+            }),
+          }),
+        );
+        expect(prisma.backup.update).toHaveBeenCalledWith(
+          expect.objectContaining({
+            where: { id: BigInt(20) },
+            data: expect.objectContaining({
+              status: "completed",
+              error_message: null,
+            }),
+          }),
+        );
+      } finally {
+        jest.restoreAllMocks();
+      }
+    });
   });
 });

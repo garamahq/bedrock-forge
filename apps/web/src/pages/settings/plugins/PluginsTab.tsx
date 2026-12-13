@@ -1,6 +1,6 @@
 import React from "react";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { CustomPluginsSettings } from "../CustomPluginsSettings";
+import { CustomPluginsSettings } from "../custom-plugins/CustomPluginsSettings";
 import { InstalledPluginsInventory } from "./components/InstalledPluginsInventory";
 
 export function PluginsTab() {

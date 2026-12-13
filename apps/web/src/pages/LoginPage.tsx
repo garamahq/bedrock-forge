@@ -1,11 +1,13 @@
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
+import { useDocumentTitle } from "@/hooks/useDocumentTitle";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { Eye, EyeOff, Loader2 } from "lucide-react";
 import { api } from "@/lib/api-client";
 import { useAuthStore } from "@/store/auth.store";
+import { BrandMark } from "@/components/BrandMark";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -24,6 +26,7 @@ const schema = z.object({
 type FormData = z.infer<typeof schema>;
 
 export function LoginPage() {
+  useDocumentTitle("Sign In");
   const navigate = useNavigate();
   const { setAccessToken, setUser } = useAuthStore();
   const [error, setError] = useState("");
@@ -37,7 +40,10 @@ export function LoginPage() {
     handleSubmit,
     getValues,
     formState: { errors, isSubmitting },
-  } = useForm<FormData>({ resolver: zodResolver(schema) });
+  } = useForm<FormData>({
+    mode: "onTouched",
+    resolver: zodResolver(schema),
+  });
 
   const onSubmit = async (data: FormData) => {
     setError("");
@@ -86,22 +92,22 @@ export function LoginPage() {
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-background px-4">
+    <div className="min-h-dvh flex items-center justify-center bg-background bf-surface-grid px-4 py-10">
       <div className="w-full max-w-sm">
         {/* Logo */}
         <div className="text-center mb-6">
-          <div className="inline-flex items-center justify-center w-12 h-12 rounded-xl bg-primary text-primary-foreground text-2xl font-bold mb-3">
-            B
-          </div>
-          <h1 className="text-2xl font-bold tracking-tight">Bedrock Forge</h1>
+          <BrandMark size="lg" className="mb-3" />
+          <h1 className="text-2xl font-bold tracking-tight text-foreground">
+            Bedrock Forge
+          </h1>
           <p className="text-muted-foreground text-sm mt-1">
-            WordPress management platform
+            WordPress infrastructure &amp; operations console
           </p>
         </div>
 
-        <Card className="shadow-md">
+        <Card className="border-border/80 shadow-lg shadow-black/5 dark:shadow-black/30">
           <CardHeader className="pb-4">
-            <CardTitle className="text-lg">
+            <CardTitle className="text-base font-semibold">
               {mfaRequired ? "Two-Factor Authentication" : "Sign in"}
             </CardTitle>
             <CardDescription>
@@ -123,6 +129,7 @@ export function LoginPage() {
                     pattern="[0-9]*"
                     maxLength={6}
                     placeholder="000000"
+                    className="text-center font-mono text-lg tracking-[0.35em]"
                     value={mfaCode}
                     onChange={(e) =>
                       setMfaCode(e.target.value.replace(/\D/g, ""))
@@ -132,7 +139,10 @@ export function LoginPage() {
                 </div>
 
                 {error && (
-                  <div className="rounded-md bg-destructive/10 border border-destructive/20 px-3 py-2">
+                  <div
+                    role="alert"
+                    className="rounded-md bg-destructive/10 border border-destructive/20 px-3 py-2"
+                  >
                     <p className="text-destructive text-sm">{error}</p>
                   </div>
                 )}
@@ -160,7 +170,7 @@ export function LoginPage() {
                       setMfaCode("");
                       setError("");
                     }}
-                    className="text-xs text-muted-foreground hover:text-foreground underline transition-colors"
+                    className="text-xs text-muted-foreground hover:text-foreground underline rounded-md px-2 py-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring transition-colors cursor-pointer"
                   >
                     Back to login
                   </button>
@@ -168,19 +178,24 @@ export function LoginPage() {
               </form>
             ) : (
               <>
-                <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
+                <form onSubmit={handleSubmit(onSubmit)} noValidate className="space-y-4">
                   <div className="space-y-1.5">
                     <Label htmlFor="email">Email</Label>
                     <Input
                       id="email"
                       {...register("email")}
                       type="email"
-                      placeholder="admin@bedrockforge.local"
+                      placeholder="you@company.com"
                       autoComplete="email"
+                      aria-invalid={errors.email ? "true" : undefined}
+                      aria-describedby={errors.email ? "login-email-error" : undefined}
                       autoFocus
                     />
                     {errors.email && (
-                      <p className="text-destructive text-xs">
+                      <p
+                        id="login-email-error"
+                        className="text-destructive text-xs"
+                      >
                         {errors.email.message}
                       </p>
                     )}
@@ -195,12 +210,16 @@ export function LoginPage() {
                         type={showPassword ? "text" : "password"}
                         placeholder="••••••••"
                         autoComplete="current-password"
+                        aria-invalid={errors.password ? "true" : undefined}
+                        aria-describedby={
+                          errors.password ? "login-password-error" : undefined
+                        }
                         className="pr-10"
                       />
                       <button
                         type="button"
                         onClick={() => setShowPassword((v) => !v)}
-                        className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground transition-colors"
+                        className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-md p-1 text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring transition-colors cursor-pointer"
                       >
                         {showPassword ? (
                           <EyeOff className="h-4 w-4" />
@@ -213,14 +232,20 @@ export function LoginPage() {
                       </button>
                     </div>
                     {errors.password && (
-                      <p className="text-destructive text-xs">
+                      <p
+                        id="login-password-error"
+                        className="text-destructive text-xs"
+                      >
                         {errors.password.message}
                       </p>
                     )}
                   </div>
 
                   {error && (
-                    <div className="rounded-md bg-destructive/10 border border-destructive/20 px-3 py-2">
+                    <div
+                      role="alert"
+                      className="rounded-md bg-destructive/10 border border-destructive/20 px-3 py-2"
+                    >
                       <p className="text-destructive text-sm">{error}</p>
                     </div>
                   )}

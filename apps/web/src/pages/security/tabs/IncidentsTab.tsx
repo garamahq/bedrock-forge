@@ -26,6 +26,7 @@ import {
 import { api } from "@/lib/api-client";
 import { toast } from "@/hooks/use-toast";
 import type { ServerSummary, Severity } from "../types";
+import { SECURITY_SEVERITY_CLASSES } from "../components";
 import { ErrorState, Pagination } from "@/components/crud";
 
 export interface CorrelatedIncident {
@@ -51,19 +52,11 @@ export interface CorrelatedIncident {
 }
 
 const INCIDENT_STATUS_STYLES: Record<string, string> = {
-  open: "bg-red-500/10 text-red-400 border-red-500/30",
-  investigating: "bg-amber-500/10 text-amber-400 border-amber-500/30",
-  contained: "bg-blue-500/10 text-blue-400 border-blue-500/30",
-  resolved: "bg-emerald-500/10 text-emerald-400 border-emerald-500/30",
+  open: "bg-destructive/10 text-destructive border-destructive/30",
+  investigating: "bg-warning/10 text-warning border-warning/35",
+  contained: "bg-info/10 text-info border-info/30",
+  resolved: "bg-success/10 text-success border-success/30",
   false_positive: "bg-muted text-muted-foreground border-border",
-};
-
-const SEVERITY_STYLES: Record<Severity, string> = {
-  critical: "bg-red-600 text-white font-bold",
-  high: "bg-orange-500 text-white font-semibold",
-  medium: "bg-amber-500/10 text-amber-400 border-amber-500/30",
-  low: "bg-blue-500/10 text-blue-400 border-blue-500/30",
-  info: "bg-slate-500/10 text-slate-400 border-slate-500/30",
 };
 
 export function IncidentsTab({ servers }: { servers: ServerSummary[] }) {
@@ -221,7 +214,7 @@ export function IncidentsTab({ servers }: { servers: ServerSummary[] }) {
 
       {!isError && incidents.length === 0 && !isFetching && (
         <div className="text-center py-16 bg-card rounded-lg border border-border text-muted-foreground space-y-2">
-          <CheckCircle2 className="h-10 w-10 mx-auto text-emerald-500 opacity-80" />
+          <CheckCircle2 className="h-10 w-10 mx-auto text-success opacity-80" />
           <p className="font-semibold text-sm text-foreground">
             No Security Incidents
           </p>
@@ -248,26 +241,27 @@ export function IncidentsTab({ servers }: { servers: ServerSummary[] }) {
                 <div className="space-y-1.5">
                   <div className="flex items-center gap-2 flex-wrap">
                     <Badge
-                      className={`text-[10px] uppercase font-bold px-2 py-0.5 ${SEVERITY_STYLES[incident.severity]}`}
+                      variant="outline"
+                      className={`text-xs uppercase font-bold px-2 py-0.5 ${SECURITY_SEVERITY_CLASSES[incident.severity]}`}
                     >
                       {incident.severity}
                     </Badge>
                     <Badge
                       variant="outline"
-                      className={`text-[10px] font-bold uppercase tracking-wide ${statusStyle}`}
+                      className={`text-xs font-semibold uppercase tracking-wide ${statusStyle}`}
                     >
                       {incident.status}
                     </Badge>
                     <Badge
                       variant="outline"
-                      className="text-[10px] text-muted-foreground border-border"
+                      className="text-xs text-muted-foreground border-border"
                     >
                       Confidence: {incident.confidence.toUpperCase()}
                     </Badge>
                   </div>
 
                   <h3 className="font-semibold text-sm text-foreground flex items-center gap-2">
-                    <Flame className="h-4 w-4 text-red-500 shrink-0" />
+                    <Flame className="h-4 w-4 text-destructive shrink-0" />
                     {incident.title}
                   </h3>
 
@@ -283,7 +277,7 @@ export function IncidentsTab({ servers }: { servers: ServerSummary[] }) {
                       {incident.server?.name || "Server"}
                     </span>
                   </div>
-                  <div className="text-[11px] text-muted-foreground flex items-center gap-1 justify-end">
+                  <div className="text-xs text-muted-foreground flex items-center gap-1 justify-end">
                     <Clock className="h-3 w-3" />
                     {new Date(incident.detected_at).toLocaleString()}
                   </div>
@@ -297,7 +291,6 @@ export function IncidentsTab({ servers }: { servers: ServerSummary[] }) {
                     <Button
                       size="sm"
                       variant="outline"
-                      className="h-7 text-xs"
                       onClick={() =>
                         updateStatusMutation.mutate({
                           id: incident.id,
@@ -306,7 +299,7 @@ export function IncidentsTab({ servers }: { servers: ServerSummary[] }) {
                       }
                       disabled={updateStatusMutation.isPending}
                     >
-                      <FileSearch className="h-3 w-3 mr-1 text-amber-500" />
+                      <FileSearch className="h-3.5 w-3.5 mr-1.5 text-warning" />
                       Investigate
                     </Button>
                   )}
@@ -316,7 +309,6 @@ export function IncidentsTab({ servers }: { servers: ServerSummary[] }) {
                     <Button
                       size="sm"
                       variant="outline"
-                      className="h-7 text-xs"
                       onClick={() =>
                         updateStatusMutation.mutate({
                           id: incident.id,
@@ -325,7 +317,7 @@ export function IncidentsTab({ servers }: { servers: ServerSummary[] }) {
                       }
                       disabled={updateStatusMutation.isPending}
                     >
-                      <ShieldAlert className="h-3 w-3 mr-1 text-blue-500" />
+                      <ShieldAlert className="h-3.5 w-3.5 mr-1.5 text-info" />
                       Contain
                     </Button>
                   )}
@@ -334,7 +326,6 @@ export function IncidentsTab({ servers }: { servers: ServerSummary[] }) {
                     <Button
                       size="sm"
                       variant="outline"
-                      className="h-7 text-xs"
                       onClick={() =>
                         updateStatusMutation.mutate({
                           id: incident.id,
@@ -343,7 +334,7 @@ export function IncidentsTab({ servers }: { servers: ServerSummary[] }) {
                       }
                       disabled={updateStatusMutation.isPending}
                     >
-                      <CheckCircle2 className="h-3 w-3 mr-1 text-emerald-500" />
+                      <CheckCircle2 className="h-3.5 w-3.5 mr-1.5 text-success" />
                       Mark Resolved
                     </Button>
                   )}
@@ -352,7 +343,7 @@ export function IncidentsTab({ servers }: { servers: ServerSummary[] }) {
                     <Button
                       size="sm"
                       variant="ghost"
-                      className="h-7 text-xs text-muted-foreground"
+                      className="text-muted-foreground"
                       onClick={() =>
                         updateStatusMutation.mutate({
                           id: incident.id,
@@ -401,7 +392,7 @@ export function IncidentsTab({ servers }: { servers: ServerSummary[] }) {
                       <div className="flex items-center gap-2">
                         <Badge
                           variant="outline"
-                          className="text-[10px] uppercase font-mono"
+                          className="text-xs uppercase font-mono"
                         >
                           {finding.category}
                         </Badge>
@@ -410,7 +401,7 @@ export function IncidentsTab({ servers }: { servers: ServerSummary[] }) {
                         </span>
                       </div>
                       {finding.resource && (
-                        <code className="text-[11px] font-mono text-muted-foreground bg-muted px-1 py-0.5 rounded">
+                        <code className="text-xs font-mono text-muted-foreground bg-muted px-1.5 py-0.5 rounded">
                           {finding.resource}
                         </code>
                       )}

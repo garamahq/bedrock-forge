@@ -73,9 +73,9 @@ export interface DriftEventItem {
 }
 
 const CHANGE_TYPE_STYLES: Record<string, string> = {
-  added: "bg-emerald-500/10 text-emerald-400 border-emerald-500/30",
-  removed: "bg-red-500/10 text-red-400 border-red-500/30",
-  modified: "bg-amber-500/10 text-amber-400 border-amber-500/30",
+  added: "bg-success/10 text-success border-success/30",
+  removed: "bg-destructive/10 text-destructive border-destructive/30",
+  modified: "bg-warning/10 text-warning border-warning/35",
 };
 
 function formatDriftValue(value: unknown): string {
@@ -323,11 +323,11 @@ export function BaselineDriftTab({
                 Active Security Baseline
               </span>
               {baseline ? (
-                <Badge variant="outline" className="bg-emerald-500/10 text-emerald-400 border-emerald-500/30 text-[10px]">
+                <Badge variant="success" className="text-xs">
                   ACTIVE
                 </Badge>
               ) : (
-                <Badge variant="outline" className="bg-yellow-500/10 text-yellow-400 border-yellow-500/30 text-[10px]">
+                <Badge variant="warning" className="text-xs">
                   NOT CONFIGURED
                 </Badge>
               )}
@@ -369,7 +369,7 @@ export function BaselineDriftTab({
             {Object.entries(itemCategoryCounts).map(([cat, count]) => (
               <div key={cat} className="bg-muted/30 p-2.5 rounded border border-border/40 text-center space-y-1">
                 <div className="text-lg font-bold text-foreground">{count}</div>
-                <div className="text-[11px] font-medium text-muted-foreground capitalize">
+                <div className="text-xs font-medium text-muted-foreground capitalize">
                   {cat.replace("_", " ")}
                 </div>
               </div>
@@ -399,9 +399,9 @@ export function BaselineDriftTab({
         {driftData?.data.length === 0 && !isDriftFetching && (
           <div className="text-center py-12 bg-card rounded-lg border border-border text-muted-foreground space-y-2">
             {comparisonComplete ? (
-              <ShieldCheck className="h-10 w-10 mx-auto text-emerald-500 opacity-80" />
+              <ShieldCheck className="h-10 w-10 mx-auto text-success opacity-80" />
             ) : (
-              <AlertTriangle className="h-10 w-10 mx-auto text-amber-500 opacity-80" />
+              <AlertTriangle className="h-10 w-10 mx-auto text-warning opacity-80" />
             )}
             <p className="font-semibold text-sm text-foreground">
               {comparisonComplete
@@ -437,7 +437,7 @@ export function BaselineDriftTab({
                 <div className="flex items-start justify-between gap-3">
                   <div className="space-y-1">
                     <div className="flex items-center gap-2 flex-wrap">
-                      <Badge variant="outline" className={`text-[10px] font-bold uppercase tracking-wide ${style}`}>
+                      <Badge variant="outline" className={`text-xs font-bold uppercase tracking-wide ${style}`}>
                         {event.change_type}
                       </Badge>
                       <span className="text-xs font-semibold text-foreground uppercase tracking-wider">
@@ -480,20 +480,20 @@ export function BaselineDriftTab({
                       <div className="mt-2.5 grid grid-cols-1 md:grid-cols-2 gap-2 text-xs">
                         {event.old_value !== undefined && (
                           <div className="space-y-1">
-                            <span className="text-[11px] font-semibold text-muted-foreground">
+                            <span className="text-xs font-semibold text-muted-foreground">
                               Baseline Value:
                             </span>
-                            <pre className="bg-muted/60 p-2 rounded text-[11px] font-mono overflow-x-auto border border-border/50 text-foreground">
+                            <pre className="bg-muted/60 p-2 rounded text-xs font-mono overflow-x-auto border border-border/50 text-foreground">
                               {formatDriftValue(event.old_value)}
                             </pre>
                           </div>
                         )}
                         {event.new_value !== undefined && (
                           <div className="space-y-1">
-                            <span className="text-[11px] font-semibold text-muted-foreground">
+                            <span className="text-xs font-semibold text-muted-foreground">
                               Live Detected Value:
                             </span>
-                            <pre className="bg-muted/60 p-2 rounded text-[11px] font-mono overflow-x-auto border border-border/50 text-foreground">
+                            <pre className="bg-muted/60 p-2 rounded text-xs font-mono overflow-x-auto border border-border/50 text-foreground">
                               {formatDriftValue(event.new_value)}
                             </pre>
                           </div>

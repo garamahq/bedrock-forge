@@ -40,25 +40,11 @@ import { SEVERITY_LEVELS, SCAN_TYPE_LABELS } from "../constants";
 import { FindingDetailDrawer } from "./FindingDetailDrawer";
 import { RemediationModal } from "./RemediationModal";
 import { HardenDialog } from "../dialogs";
-import { ErrorState } from "@/components/crud";
-
-const SEVERITY_CLASSES: Record<Severity, string> = {
-  critical: "bg-red-500/15 text-red-400 border-red-500/30",
-  high: "bg-orange-500/15 text-orange-400 border-orange-500/30",
-  medium: "bg-yellow-500/15 text-yellow-400 border-yellow-500/30",
-  low: "bg-blue-500/15 text-blue-400 border-blue-500/30",
-  info: "bg-slate-500/15 text-slate-400 border-slate-500/30",
-};
-
-const STATUS_CLASSES: Record<FindingStatus, string> = {
-  new: "bg-red-500/10 text-red-400 border-red-500/30",
-  investigating: "bg-blue-500/10 text-blue-400 border-blue-500/30",
-  acknowledged: "bg-amber-500/10 text-amber-400 border-amber-500/30",
-  remediated: "bg-emerald-500/10 text-emerald-400 border-emerald-500/30",
-  resolved: "bg-emerald-500/10 text-emerald-400 border-emerald-500/30",
-  ignored: "bg-slate-500/10 text-slate-400 border-slate-500/30",
-  false_positive: "bg-purple-500/10 text-purple-400 border-purple-500/30",
-};
+import {
+  SECURITY_SEVERITY_CLASSES,
+  SECURITY_STATUS_CLASSES,
+} from "../components";
+import { ErrorState, Pagination } from "@/components/crud";
 
 type FindingListItem = SecurityFindingItem & {
   server_name?: string | null;
@@ -249,7 +235,7 @@ export function FindingsTab({
                   <SelectItem value="all">All Targets</SelectItem>
                   {servers.length > 0 && (
                     <>
-                      <div className="px-2 pt-1.5 pb-0.5 text-[10px] text-muted-foreground font-semibold uppercase tracking-wide">
+                      <div className="px-2 pt-1.5 pb-0.5 text-xs text-muted-foreground font-semibold uppercase tracking-wide">
                         Servers
                       </div>
                       {servers.map((s) => (
@@ -264,7 +250,7 @@ export function FindingsTab({
                   )}
                   {environments.length > 0 && (
                     <>
-                      <div className="px-2 pt-1.5 pb-0.5 text-[10px] text-muted-foreground font-semibold uppercase tracking-wide">
+                      <div className="px-2 pt-1.5 pb-0.5 text-xs text-muted-foreground font-semibold uppercase tracking-wide">
                         Environments
                       </div>
                       {environments.map((e) => (
@@ -289,19 +275,22 @@ export function FindingsTab({
               {SEVERITY_LEVELS.map((s) => (
                 <button
                   key={s}
+                  type="button"
+                  aria-pressed={sevFilter.includes(s)}
                   onClick={() => toggleSev(s)}
-                  className={`px-2 py-0.5 rounded text-xs font-semibold border transition-all ${SEVERITY_CLASSES[s]} ${sevFilter.length > 0 && !sevFilter.includes(s) ? "opacity-35" : "opacity-100 ring-1 ring-border"}`}
+                  className={`px-2.5 py-1 rounded-md text-xs font-semibold border transition-colors ${SECURITY_SEVERITY_CLASSES[s]} ${sevFilter.length > 0 && !sevFilter.includes(s) ? "opacity-40" : "opacity-100 ring-1 ring-border"}`}
                 >
                   {s.toUpperCase()}
                 </button>
               ))}
               {sevFilter.length > 0 && (
                 <button
+                  type="button"
                   onClick={() => {
                     setSevFilter([]);
                     setPage(1);
                   }}
-                  className="px-2 py-0.5 rounded text-xs border border-muted text-muted-foreground hover:text-foreground"
+                  className="px-2.5 py-1 rounded-md text-xs border border-border text-muted-foreground hover:text-foreground"
                 >
                   Clear
                 </button>
@@ -330,8 +319,8 @@ export function FindingsTab({
 
       {/* Empty State */}
       {!isError && data?.data.length === 0 && !isFetching && (
-        <div className="text-center py-16 text-muted-foreground bg-card rounded-lg border border-border">
-          <ShieldCheck className="h-12 w-12 mx-auto mb-3 opacity-40 text-emerald-500" />
+        <div className="text-center py-16 text-muted-foreground bg-card rounded-xl border border-border/75">
+          <ShieldCheck className="h-12 w-12 mx-auto mb-3 opacity-45 text-success" />
           <p className="font-semibold text-base text-foreground">
             No open findings match criteria
           </p>
@@ -361,7 +350,7 @@ export function FindingsTab({
           return (
             <div
               key={findingId || `${item.scan_id}-${item.title}`}
-              className="bg-card p-4 rounded-lg border border-border hover:border-border/80 transition-all shadow-sm space-y-3 cursor-pointer group"
+              className="bg-card p-4 rounded-xl border border-border/75 hover:border-border transition-colors shadow-2xs space-y-3 cursor-pointer group"
               onClick={() =>
                 typeof findingId === "number" && openFinding(findingId)
               }
@@ -371,13 +360,13 @@ export function FindingsTab({
                   <div className="flex items-center gap-2 flex-wrap">
                     <Badge
                       variant="outline"
-                      className={`text-[10px] font-bold uppercase tracking-wider ${SEVERITY_CLASSES[severity] || SEVERITY_CLASSES.info}`}
+                      className={`text-xs font-bold uppercase tracking-wider ${SECURITY_SEVERITY_CLASSES[severity] || SECURITY_SEVERITY_CLASSES.info}`}
                     >
                       {severity}
                     </Badge>
                     <Badge
                       variant="outline"
-                      className={`text-[10px] capitalize ${STATUS_CLASSES[status] || STATUS_CLASSES.new}`}
+                      className={`text-xs capitalize ${SECURITY_STATUS_CLASSES[status] || SECURITY_STATUS_CLASSES.new}`}
                     >
                       {status.replace("_", " ")}
                     </Badge>
@@ -408,7 +397,7 @@ export function FindingsTab({
 
               {/* Resource & Quick Actions footer */}
               <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-border/50 text-xs">
-                <div className="text-muted-foreground truncate max-w-md font-mono text-[11px]">
+                <div className="text-muted-foreground truncate max-w-md font-mono text-xs">
                   {item.resource ? (
                     <span className="bg-muted/40 px-1.5 py-0.5 rounded border border-border/40">
                       {item.resource}
@@ -432,7 +421,7 @@ export function FindingsTab({
                       <Button
                         size="sm"
                         variant="ghost"
-                        className="h-7 text-xs px-2 text-muted-foreground hover:text-foreground"
+                        className="text-muted-foreground hover:text-foreground"
                         onClick={() =>
                           quickStatusMutation.mutate({
                             id: findingId,
@@ -440,7 +429,7 @@ export function FindingsTab({
                           })
                         }
                       >
-                        <Eye className="h-3 w-3 mr-1 text-blue-400" />
+                        <Eye className="h-3.5 w-3.5 mr-1 text-info" />
                         Investigate
                       </Button>
                     )}
@@ -448,7 +437,7 @@ export function FindingsTab({
                     <Button
                       size="sm"
                       variant="ghost"
-                      className="h-7 text-xs px-2 text-muted-foreground hover:text-foreground"
+                      className="text-muted-foreground hover:text-foreground"
                       onClick={() =>
                         quickStatusMutation.mutate({
                           id: findingId,
@@ -456,14 +445,13 @@ export function FindingsTab({
                         })
                       }
                     >
-                      <CheckCircle2 className="h-3 w-3 mr-1 text-emerald-400" />
+                      <CheckCircle2 className="h-3.5 w-3.5 mr-1 text-success" />
                       Resolve
                     </Button>
                   )}
                   <Button
                     size="sm"
                     variant="outline"
-                    className="h-7 text-xs px-2.5"
                     onClick={() =>
                       typeof findingId === "number" && openFinding(findingId)
                     }
@@ -479,31 +467,11 @@ export function FindingsTab({
 
       {/* Pagination */}
       {data && data.totalPages > 1 && (
-        <div className="flex items-center justify-between text-xs text-muted-foreground pt-2">
-          <span>
-            Page {page} of {data.totalPages}
-          </span>
-          <div className="flex gap-2">
-            <Button
-              variant="outline"
-              size="sm"
-              className="h-7 text-xs"
-              disabled={page <= 1}
-              onClick={() => setPage((p) => p - 1)}
-            >
-              Previous
-            </Button>
-            <Button
-              variant="outline"
-              size="sm"
-              className="h-7 text-xs"
-              disabled={page >= data.totalPages}
-              onClick={() => setPage((p) => p + 1)}
-            >
-              Next
-            </Button>
-          </div>
-        </div>
+        <Pagination
+          page={page}
+          totalPages={data.totalPages}
+          onPageChange={setPage}
+        />
       )}
 
       {/* Detail & Lifecycle Drawer */}

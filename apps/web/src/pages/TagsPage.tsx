@@ -143,8 +143,10 @@ function TagFormDialog({
                 <button
                   key={c}
                   type="button"
+                  aria-label={`Select color ${c}`}
+                  aria-pressed={currentColor === c}
                   onClick={() => setValue("color", c)}
-                  className={`w-6 h-6 rounded-full border-2 transition-all ${
+                  className={`w-6 h-6 rounded-full border-2 transition-[transform,border-color] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 ${
                     currentColor === c
                       ? "border-foreground scale-110"
                       : "border-transparent hover:border-muted-foreground"
@@ -301,7 +303,8 @@ export function TagsPage() {
                   <Button
                     variant="ghost"
                     size="icon"
-                    className="h-7 w-7"
+                    className="h-8 w-8"
+                    aria-label={`Edit tag ${t.name}`}
                     onClick={() => setEditTarget(t)}
                   >
                     <Pencil className="h-3.5 w-3.5" />
@@ -309,7 +312,8 @@ export function TagsPage() {
                   <Button
                     variant="ghost"
                     size="icon"
-                    className="h-7 w-7 text-destructive hover:text-destructive"
+                    className="h-8 w-8 text-destructive hover:text-destructive"
+                    aria-label={`Delete tag ${t.name}`}
                     onClick={() => setDeleteTarget(t)}
                   >
                     <Trash2 className="h-3.5 w-3.5" />

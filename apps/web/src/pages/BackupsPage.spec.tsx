@@ -203,4 +203,47 @@ describe("Backup Center & project BackupsList Drive links (#42)", () => {
       "noopener",
     );
   });
+
+  it("renders shared ErrorState on backups load failure and wraps tables with overflow-x-auto", async () => {
+    apiMocks.get.mockImplementation(async (path: string) => {
+      if (path === "/environments") {
+        return [
+          {
+            id: 10,
+            type: "production",
+            url: "https://example.test",
+            google_drive_folder_id: null,
+            project: { id: 1, name: "Alpha Site" },
+            server: { name: "prod-1" },
+          },
+        ];
+      }
+      throw new Error("Backups offline");
+    });
+
+    const { container } = renderBackupsPage();
+    expect(await screen.findByText("Failed to load backups")).toBeVisible();
+    const retryBtn = screen.getByRole("button", { name: /Retry/i });
+    expect(retryBtn.className).toContain("border");
+
+    const { container: listContainer } = render(
+      <BackupsList
+        data={{ items: [], total: 0 }}
+        isLoading={false}
+        selectedEnv={{
+          id: 10,
+          type: "production",
+          url: "https://example.test",
+          google_drive_folder_id: null,
+          server: { name: "prod-1" },
+        }}
+        onRestoreClick={vi.fn()}
+        onDeleteClick={vi.fn()}
+        canDelete={false}
+        cancelBackupMutation={{ isPending: false, mutate: vi.fn() }}
+      />,
+    );
+    expect(listContainer.querySelector(".overflow-x-auto")).not.toBeNull();
+    expect(container.querySelector(".animate-in")).not.toBeNull();
+  });
 });

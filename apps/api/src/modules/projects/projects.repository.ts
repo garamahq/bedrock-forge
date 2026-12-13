@@ -91,11 +91,17 @@ const PROJECT_LIST_INCLUDE = {
       id: true,
       url: true,
       type: true,
+      php_version: true,
       server: { select: { id: true, name: true, ip_address: true } },
       monitors: {
         take: 1,
         orderBy: { created_at: "desc" as const },
-        select: { last_status: true, uptime_pct: true },
+        select: {
+          last_status: true,
+          last_is_up: true,
+          last_error: true,
+          uptime_pct: true,
+        },
       },
       backups: {
         take: 1,
@@ -115,6 +121,11 @@ const PROJECT_DETAIL_INCLUDE = {
     include: {
       server: {
         select: { id: true, name: true, ip_address: true, status: true },
+      },
+      plugin_scans: {
+        orderBy: { scanned_at: "desc" as const },
+        take: 1,
+        select: { plugins: true },
       },
     },
     orderBy: { created_at: "asc" as const },
@@ -211,7 +222,16 @@ export class ProjectsRepository {
         };
       } else if (query.coverage === "down") {
         environmentFilter.monitors = {
-          some: { enabled: true, last_status: { not: 200 } },
+          some: {
+            enabled: true,
+            OR: [
+              { last_is_up: false },
+              {
+                last_is_up: null,
+                last_status: { notIn: [200, 301, 302, 304] },
+              },
+            ],
+          },
         };
       } else if (query.coverage === "unmonitored") {
         environmentFilter.monitors = { none: { enabled: true } };
@@ -557,6 +577,7 @@ export class ProjectsRepository {
     envType: string;
     siteUrl: string;
     rootPath: string;
+    phpVersion?: string;
     queueName: string;
     jobType: string;
     bullJobId?: string;
@@ -589,6 +610,7 @@ export class ProjectsRepository {
           type: data.envType,
           url: data.siteUrl,
           root_path: data.rootPath,
+          ...(data.phpVersion ? { php_version: data.phpVersion } : {}),
         },
       });
       if (data.dbCredentials) {

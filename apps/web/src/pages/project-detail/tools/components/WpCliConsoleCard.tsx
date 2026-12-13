@@ -11,6 +11,17 @@ import {
   Sparkles,
   AlertCircle,
   CheckCircle2,
+  Zap,
+  Eraser,
+  RefreshCw,
+  BarChart2,
+  Wrench,
+  Database,
+  Users,
+  Plug,
+  Palette,
+  Globe,
+  Home,
 } from "lucide-react";
 import { api } from "@/lib/api-client";
 import { toast } from "@/hooks/use-toast";
@@ -41,18 +52,18 @@ interface WpCliResponse {
 }
 
 const PRESET_COMMANDS = [
-  { label: "⚡ Flush Cache", command: "cache flush", desc: "Flush object cache and rewrite rules" },
-  { label: "🧹 Delete Transients", command: "transient delete --all", desc: "Purge all expired & active transients" },
-  { label: "🔄 Reset Permalinks", command: "rewrite structure /%postname%/", desc: "Enforce standard pretty permalinks" },
-  { label: "📊 DB Table Sizes", command: "db size --tables", desc: "Inspect disk size per database table" },
-  { label: "🛠️ Check Database", command: "db check", desc: "Verify database table integrity" },
-  { label: "⚡ Optimize Database", command: "db optimize", desc: "Run MySQL table optimization" },
-  { label: "👤 List Administrators", command: "user list --role=administrator", desc: "Audit user accounts with admin role" },
-  { label: "🔌 Plugin Status", command: "plugin status", desc: "Inspect active/inactive plugins and updates" },
-  { label: "🎨 Theme List", command: "theme list", desc: "List all installed themes and active theme" },
-  { label: "⏰ WP Cron Events", command: "cron event list", desc: "List all scheduled WordPress cron hooks" },
-  { label: "🌐 Get Site URL", command: "option get siteurl", desc: "Check siteurl option value" },
-  { label: "🏠 Get Home URL", command: "option get home", desc: "Check home option value" },
+  { label: "Flush Cache", command: "cache flush", desc: "Flush object cache and rewrite rules", icon: Zap },
+  { label: "Delete Transients", command: "transient delete --all", desc: "Purge all expired & active transients", icon: Eraser },
+  { label: "Reset Permalinks", command: "rewrite structure /%postname%/", desc: "Enforce standard pretty permalinks", icon: RefreshCw },
+  { label: "DB Table Sizes", command: "db size --tables", desc: "Inspect disk size per database table", icon: BarChart2 },
+  { label: "Check Database", command: "db check", desc: "Verify database table integrity", icon: Wrench },
+  { label: "Optimize Database", command: "db optimize", desc: "Run MySQL table optimization", icon: Database },
+  { label: "List Administrators", command: "user list --role=administrator", desc: "Audit user accounts with admin role", icon: Users },
+  { label: "Plugin Status", command: "plugin status", desc: "Inspect active/inactive plugins and updates", icon: Plug },
+  { label: "Theme List", command: "theme list", desc: "List all installed themes and active theme", icon: Palette },
+  { label: "WP Cron Events", command: "cron event list", desc: "List all scheduled WordPress cron hooks", icon: Clock },
+  { label: "Get Site URL", command: "option get siteurl", desc: "Check siteurl option value", icon: Globe },
+  { label: "Get Home URL", command: "option get home", desc: "Check home option value", icon: Home },
 ];
 
 export function WpCliConsoleCard({
@@ -139,21 +150,27 @@ export function WpCliConsoleCard({
           {/* Preset Selector */}
           <div className="flex items-center gap-2">
             <span className="text-xs text-muted-foreground shrink-0 flex items-center gap-1">
-              <Sparkles className="h-3 w-3 text-amber-500" /> Presets:
+              <Sparkles className="h-3 w-3 text-warning" /> Presets:
             </span>
             <Select onValueChange={handlePresetSelect}>
               <SelectTrigger className="h-8 w-44 sm:w-56 text-xs bg-background">
                 <SelectValue placeholder="Quick presets..." />
               </SelectTrigger>
               <SelectContent>
-                {PRESET_COMMANDS.map((p) => (
-                  <SelectItem key={p.command} value={p.command} className="text-xs">
-                    <span className="font-medium">{p.label}</span>
-                    <span className="text-muted-foreground text-[10px] block font-mono">
-                      wp {p.command}
-                    </span>
-                  </SelectItem>
-                ))}
+                {PRESET_COMMANDS.map((p) => {
+                  const PresetIcon = p.icon;
+                  return (
+                    <SelectItem key={p.command} value={p.command} className="text-xs">
+                      <span className="inline-flex items-center gap-1.5 font-medium">
+                        <PresetIcon className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+                        <span>{p.label}</span>
+                      </span>
+                      <span className="text-muted-foreground text-xs block font-mono">
+                        wp {p.command}
+                      </span>
+                    </SelectItem>
+                  );
+                })}
               </SelectContent>
             </Select>
           </div>
@@ -193,7 +210,7 @@ export function WpCliConsoleCard({
         {/* History Pills */}
         {history.length > 0 && (
           <div className="flex items-center gap-1.5 flex-wrap text-xs text-muted-foreground">
-            <span className="text-[11px] font-medium shrink-0">Recent:</span>
+            <span className="text-xs font-medium shrink-0">Recent:</span>
             {history.map((h, i) => (
               <button
                 key={i}
@@ -202,7 +219,7 @@ export function WpCliConsoleCard({
                   setCommand(h);
                   if (selectedEnvId) cliMutation.mutate(h);
                 }}
-                className="font-mono text-[11px] bg-muted/50 hover:bg-muted text-muted-foreground hover:text-foreground px-2 py-0.5 rounded border border-border/40 transition-colors truncate max-w-[200px]"
+                className="font-mono text-xs bg-muted/50 hover:bg-muted text-muted-foreground hover:text-foreground px-2 py-0.5 rounded border border-border/50 transition-colors truncate max-w-[200px] cursor-pointer"
               >
                 {h}
               </button>
@@ -211,16 +228,16 @@ export function WpCliConsoleCard({
         )}
 
         {/* Terminal Output Window */}
-        <div className="rounded-lg border border-slate-800 bg-slate-950 text-slate-100 overflow-hidden shadow-inner">
+        <div className="rounded-lg border border-border/70 bg-muted/35 text-foreground overflow-hidden">
           {/* Terminal Title Bar */}
-          <div className="flex items-center justify-between px-3 py-2 border-b border-slate-800 bg-slate-900/60 text-xs">
+          <div className="flex items-center justify-between px-3 py-2 border-b border-border/60 bg-muted/60 text-xs">
             <div className="flex items-center gap-2">
-              <div className="flex gap-1.5">
-                <span className="w-2.5 h-2.5 rounded-full bg-red-500/80 inline-block" />
-                <span className="w-2.5 h-2.5 rounded-full bg-amber-500/80 inline-block" />
-                <span className="w-2.5 h-2.5 rounded-full bg-green-500/80 inline-block" />
+              <div className="flex gap-1.5" aria-hidden="true">
+                <span className="w-2.5 h-2.5 rounded-full bg-destructive/75 inline-block" />
+                <span className="w-2.5 h-2.5 rounded-full bg-warning/75 inline-block" />
+                <span className="w-2.5 h-2.5 rounded-full bg-success/75 inline-block" />
               </div>
-              <span className="text-slate-400 font-mono text-[11px]">
+              <span className="text-muted-foreground font-mono text-xs">
                 {output ? output.command : "console output"}
               </span>
             </div>
@@ -229,11 +246,11 @@ export function WpCliConsoleCard({
               <div className="flex items-center gap-2">
                 <Badge
                   variant={output.exitCode === 0 ? "success" : "destructive"}
-                  className="text-[10px] px-1.5 py-0 font-mono"
+                  className="text-xs px-1.5 py-0 font-mono"
                 >
                   exit {output.exitCode}
                 </Badge>
-                <span className="text-[11px] text-slate-400 font-mono flex items-center gap-1">
+                <span className="text-xs text-muted-foreground font-mono tabular-nums flex items-center gap-1">
                   <Clock className="h-3 w-3" />
                   {output.durationMs < 1000
                     ? `${output.durationMs}ms`
@@ -242,11 +259,11 @@ export function WpCliConsoleCard({
                 <button
                   type="button"
                   onClick={handleCopy}
-                  className="text-slate-400 hover:text-slate-200 transition-colors p-1"
+                  className="text-muted-foreground hover:text-foreground transition-colors p-1"
                   title="Copy output"
                 >
                   {copied ? (
-                    <Check className="h-3.5 w-3.5 text-green-400" />
+                    <Check className="h-3.5 w-3.5 text-success" />
                   ) : (
                     <Copy className="h-3.5 w-3.5" />
                   )}
@@ -254,7 +271,7 @@ export function WpCliConsoleCard({
                 <button
                   type="button"
                   onClick={() => setOutput(null)}
-                  className="text-slate-400 hover:text-slate-200 transition-colors p-1"
+                  className="text-muted-foreground hover:text-foreground transition-colors p-1"
                   title="Clear output"
                 >
                   <Trash2 className="h-3.5 w-3.5" />
@@ -266,28 +283,28 @@ export function WpCliConsoleCard({
           {/* Console Body */}
           <div className="p-4 font-mono text-xs max-h-80 overflow-y-auto whitespace-pre-wrap leading-relaxed select-text">
             {cliMutation.isPending ? (
-              <div className="flex items-center gap-2 text-slate-400 py-4">
+              <div className="flex items-center gap-2 text-muted-foreground py-4">
                 <Loader2 className="h-4 w-4 animate-spin text-primary" />
                 <span>Executing WP-CLI command on remote server...</span>
               </div>
             ) : output ? (
               <div className="space-y-2">
                 {output.stdout && (
-                  <div className="text-slate-200">{output.stdout}</div>
+                  <div className="text-foreground">{output.stdout}</div>
                 )}
                 {output.stderr && (
-                  <div className="text-red-400 bg-red-950/30 p-2 rounded border border-red-900/50">
+                  <div className="text-destructive bg-destructive/10 p-2 rounded border border-destructive/25">
                     {output.stderr}
                   </div>
                 )}
                 {!output.stdout && !output.stderr && (
-                  <div className="text-slate-500 italic">
+                  <div className="text-muted-foreground italic">
                     (Command executed with no output returned)
                   </div>
                 )}
               </div>
             ) : (
-              <div className="text-slate-500 italic py-2">
+              <div className="text-muted-foreground italic py-2">
                 Ready. Select a preset or type a WP-CLI command above and click "Run".
               </div>
             )}

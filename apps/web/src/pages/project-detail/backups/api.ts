@@ -1,5 +1,5 @@
 import { api } from "@/lib/api-client";
-import { Backup, BackupSchedule, BackupScheduleForm } from "./types";
+import { Backup, BackupKind, BackupSchedule, BackupScheduleForm } from "./types";
 
 export const backupsApi = {
   getBackups: async (
@@ -12,7 +12,7 @@ export const backupsApi = {
 
   createBackup: async (payload: {
     environmentId: number;
-    type: "full" | "db_only" | "files_only";
+    type: BackupKind;
   }): Promise<{ jobExecutionId: number; bullJobId: string }> => {
     return api.post<{ jobExecutionId: number; bullJobId: string }>(
       "/backups/create",
@@ -22,6 +22,7 @@ export const backupsApi = {
 
   restoreBackup: async (payload: {
     backupId: number;
+    targetEnvironmentId?: number;
   }): Promise<{ jobExecutionId: number; bullJobId: string }> => {
     return api.post<{ jobExecutionId: number; bullJobId: string }>(
       "/backups/restore",

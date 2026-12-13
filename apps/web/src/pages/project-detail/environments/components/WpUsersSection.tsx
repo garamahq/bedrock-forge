@@ -9,8 +9,9 @@ import {
   ExternalLink,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Badge, type BadgeProps } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
-import { toast } from "@/hooks/use-toast";
+import { showEnhancedErrorToast } from "@/lib/error-explanation";
 import {
   Dialog,
   DialogContent,
@@ -51,8 +52,8 @@ export function WpUsersSection({
       );
       setLoginResult(result);
       setLoginDialogOpen(true);
-    } catch {
-      toast({ title: "Failed to create login link", variant: "destructive" });
+    } catch (err) {
+      showEnhancedErrorToast(err, "Failed to create login link");
     } finally {
       setLoadingUserId(null);
     }
@@ -66,20 +67,17 @@ export function WpUsersSection({
     });
   }
 
-  const ROLE_COLORS: Record<string, string> = {
-    administrator:
-      "bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400",
-    editor: "bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-400",
-    author:
-      "bg-purple-100 text-purple-700 dark:bg-purple-900/30 dark:text-purple-400",
-    contributor:
-      "bg-orange-100 text-orange-700 dark:bg-orange-900/30 dark:text-orange-400",
-    subscriber: "bg-gray-100 text-gray-700 dark:bg-gray-800 dark:text-gray-400",
+  const ROLE_VARIANTS: Record<string, NonNullable<BadgeProps["variant"]>> = {
+    administrator: "destructive",
+    editor: "info",
+    author: "default",
+    contributor: "warning",
+    subscriber: "secondary",
   };
 
   return (
     <>
-      <div className="border rounded-md overflow-hidden">
+      <div className="border border-border/75 bg-card rounded-xl overflow-hidden shadow-2xs">
         <button
           type="button"
           className="w-full flex items-center justify-between px-3 py-2 text-xs font-medium bg-muted/50 hover:bg-muted transition-colors"
@@ -111,7 +109,6 @@ export function WpUsersSection({
                 <Button
                   size="sm"
                   variant="outline"
-                  className="h-6 text-xs"
                   onClick={() => refetch()}
                 >
                   Retry
@@ -138,9 +135,9 @@ export function WpUsersSection({
                     >
                       <div className="flex items-center gap-2 min-w-0">
                         <div
-                          className="h-6 w-6 rounded-full flex items-center justify-center text-white text-xs font-semibold shrink-0"
+                          className="h-7 w-7 rounded-full flex items-center justify-center text-white text-xs font-semibold shrink-0"
                           style={{
-                            backgroundColor: `hsl(${colorCode % 360}, 60%, 45%)`,
+                            backgroundColor: `hsl(${colorCode % 360}, 60%, 42%)`,
                           }}
                         >
                           {initial}
@@ -155,19 +152,20 @@ export function WpUsersSection({
                         </div>
                         <div className="flex flex-wrap gap-1 shrink-0">
                           {roles.map((role) => (
-                            <span
+                            <Badge
                               key={role}
-                              className={`px-1.5 py-0.5 rounded text-[10px] font-medium ${ROLE_COLORS[role] ?? "bg-muted text-muted-foreground"}`}
+                              variant={ROLE_VARIANTS[role] ?? "secondary"}
+                              className="px-1.5 py-0 text-xs rounded"
                             >
                               {role}
-                            </span>
+                            </Badge>
                           ))}
                         </div>
                       </div>
                       <Button
                         size="sm"
                         variant="outline"
-                        className="h-6 text-xs shrink-0"
+                        className="text-xs shrink-0"
                         disabled={loadingUserId === u.id}
                         onClick={() => handleQuickLogin(u.id)}
                       >

@@ -6,6 +6,7 @@ import { BillingSettingsService } from "./services/billing-settings.service";
 import { CloudflareSettingsService } from "./services/cloudflare-settings.service";
 import { GdriveSettingsService } from "./services/gdrive-settings.service";
 import { PagespeedSettingsService } from "./services/pagespeed-settings.service";
+import { GithubSettingsService } from "./services/github-settings.service";
 import { EncryptionModule } from "../../common/encryption/encryption.module";
 
 @Module({
@@ -18,6 +19,7 @@ import { EncryptionModule } from "../../common/encryption/encryption.module";
     CloudflareSettingsService,
     GdriveSettingsService,
     PagespeedSettingsService,
+    GithubSettingsService,
   ],
   exports: [
     SettingsService,
@@ -26,6 +28,7 @@ import { EncryptionModule } from "../../common/encryption/encryption.module";
     CloudflareSettingsService,
     GdriveSettingsService,
     PagespeedSettingsService,
+    GithubSettingsService,
   ],
 })
 export class SettingsModule {}

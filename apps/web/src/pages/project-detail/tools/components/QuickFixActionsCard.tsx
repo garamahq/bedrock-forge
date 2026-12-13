@@ -62,10 +62,7 @@ export function QuickFixActionsCard({
                 <div className="flex items-center justify-between">
                   <span className="text-sm font-medium">{label}</span>
                   {result === "success" && (
-                    <Badge
-                      variant="outline"
-                      className="text-xs text-green-600 border-green-500"
-                    >
+                    <Badge variant="success" className="text-xs">
                       Queued
                     </Badge>
                   )}

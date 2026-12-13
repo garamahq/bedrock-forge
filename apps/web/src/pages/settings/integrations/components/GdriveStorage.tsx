@@ -138,7 +138,8 @@ export function GdriveStorage() {
                   <Button
                     variant="ghost"
                     size="icon"
-                    className="absolute top-2 right-2 h-7 w-7 opacity-0 group-hover/code:opacity-100 transition-opacity"
+                    className="absolute top-2 right-2 h-8 w-8 opacity-100 sm:opacity-0 sm:group-hover/code:opacity-100 sm:group-focus-within/code:opacity-100 focus-visible:opacity-100 transition-opacity"
+                    aria-label="Copy rclone authorize command"
                     onClick={() =>
                       navigator.clipboard.writeText(
                         'docker exec -it bedrock-forge-forge-1 rclone authorize "drive"',

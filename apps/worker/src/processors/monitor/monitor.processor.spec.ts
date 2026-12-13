@@ -931,11 +931,169 @@ describe("MonitorProcessor", () => {
     });
   });
 
+  describe("HTTP 200 fatal error detection", () => {
+    beforeEach(() => {
+      jest
+        .spyOn(global, "setTimeout")
+        .mockImplementation((fn: TimerHandler) => {
+          if (typeof fn === "function") fn();
+          return 0 as unknown as ReturnType<typeof setTimeout>;
+        });
+    });
+
+    it("marks monitor down, sets last_is_up=false & last_error, logs fatal marker, and fires monitor.down on HTTP 200 with fatal marker", async () => {
+      const monitor = baseMonitor({
+        last_checked_at: new Date(Date.now() - 300_000),
+        last_status: 200,
+        last_is_up: true,
+      });
+      prisma.monitor.findUnique.mockResolvedValue(monitor);
+      prisma.monitorResult.count.mockResolvedValue(5);
+
+      const checkHttpSpy = jest
+        .spyOn(processor as any, "checkHttp")
+        .mockResolvedValue({
+          statusCode: 200,
+          body: "",
+          responseMs: 112,
+          keywordFound: null,
+          fatalMarker: "<b>Fatal error</b>:",
+        });
+
+      await processor.process({
+        id: "fatal-200-1",
+        data: { monitorId: 1 },
+      } as any);
+
+      expect(checkHttpSpy).toHaveBeenCalledTimes(2);
+      expect(prisma.monitorResult.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            is_up: false,
+            status_code: 200,
+          }),
+        }),
+      );
+      expect(prisma.monitor.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            last_status: 200,
+            last_is_up: false,
+            last_error: 'Fatal error marker found: "<b>Fatal error</b>:"',
+          }),
+        }),
+      );
+      expect(prisma.monitorLog.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            event_type: "down",
+            status_code: 200,
+            message: expect.stringContaining("<b>Fatal error</b>:"),
+          }),
+        }),
+      );
+      expect(notifQueue.add).toHaveBeenCalledWith(
+        expect.any(String),
+        expect.objectContaining({
+          eventType: "monitor.down",
+          payload: expect.objectContaining({
+            statusCode: 200,
+            fatalMarker: "<b>Fatal error</b>:",
+            transition: "went_down",
+          }),
+        }),
+        expect.any(Object),
+      );
+    });
+
+    it("does NOT fire duplicate monitor.down when last_status=200 and last_is_up=false persists", async () => {
+      const monitor = baseMonitor({
+        last_checked_at: new Date(Date.now() - 300_000),
+        last_status: 200,
+        last_is_up: false,
+        last_error: 'Fatal error marker found: "<b>Fatal error</b>:"',
+      });
+      prisma.monitor.findUnique.mockResolvedValue(monitor);
+      prisma.monitorResult.count.mockResolvedValue(6);
+
+      jest.spyOn(processor as any, "checkHttp").mockResolvedValue({
+        statusCode: 200,
+        body: "",
+        responseMs: 95,
+        keywordFound: null,
+        fatalMarker: "<b>Fatal error</b>:",
+      });
+
+      await processor.process({
+        id: "fatal-200-2",
+        data: { monitorId: 1 },
+      } as any);
+
+      expect(prisma.monitor.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            last_status: 200,
+            last_is_up: false,
+            last_error: 'Fatal error marker found: "<b>Fatal error</b>:"',
+          }),
+        }),
+      );
+      expect(notifQueue.add).not.toHaveBeenCalled();
+      expect(prisma.monitorLog.create).not.toHaveBeenCalled();
+    });
+
+    it("fires monitor.up recovery and clears last_error when HTTP 200 fatal marker disappears", async () => {
+      const monitor = baseMonitor({
+        last_checked_at: new Date(Date.now() - 300_000),
+        last_status: 200,
+        last_is_up: false,
+        last_error: 'Fatal error marker found: "<b>Fatal error</b>:"',
+      });
+      prisma.monitor.findUnique.mockResolvedValue(monitor);
+      prisma.monitorResult.count.mockResolvedValue(7);
+
+      const checkHttpSpy = jest
+        .spyOn(processor as any, "checkHttp")
+        .mockResolvedValue({
+          statusCode: 200,
+          body: "",
+          responseMs: 85,
+          keywordFound: null,
+          fatalMarker: null,
+        });
+
+      await processor.process({
+        id: "fatal-200-3",
+        data: { monitorId: 1 },
+      } as any);
+
+      expect(checkHttpSpy).toHaveBeenCalledTimes(2);
+      expect(prisma.monitor.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            last_status: 200,
+            last_is_up: true,
+            last_error: null,
+          }),
+        }),
+      );
+      expect(notifQueue.add).toHaveBeenCalledWith(
+        expect.any(String),
+        expect.objectContaining({
+          eventType: "monitor.up",
+          payload: expect.objectContaining({ transition: "recovered" }),
+        }),
+        expect.any(Object),
+      );
+    });
+  });
+
   describe("Streaming bounded HTTP monitoring (#106)", () => {
-    it("destroys response stream immediately on availability-only checks without buffering body", async () => {
+    it("stops reading and destroys stream at MAX_MONITOR_FATAL_SCAN_BYTES (64 KB) while sending Accept-Encoding: identity", async () => {
       const http = require("http");
       const mockRes = Object.assign(new EventEmitter(), {
         statusCode: 200,
+        headers: { "content-type": "text/html; charset=utf-8" },
         destroy: jest.fn(() => {
           mockRes.emit("close");
         }),
@@ -943,8 +1101,14 @@ describe("MonitorProcessor", () => {
       const mockReq = new EventEmitter();
       const getSpy = jest
         .spyOn(http, "get")
-        .mockImplementation((_url: any, _opts: any, cb: any) => {
-          queueMicrotask(() => cb(mockRes));
+        .mockImplementation((_url: any, opts: any, cb: any) => {
+          expect(opts?.headers?.["Accept-Encoding"]).toBe("identity");
+          queueMicrotask(() => {
+            cb(mockRes);
+            mockRes.emit("data", Buffer.alloc(40 * 1024, "a"));
+            mockRes.emit("data", Buffer.alloc(40 * 1024, "b"));
+            mockRes.emit("end");
+          });
           return mockReq;
         });
 
@@ -956,7 +1120,76 @@ describe("MonitorProcessor", () => {
       expect(mockRes.destroy).toHaveBeenCalled();
       expect(result.statusCode).toBe(200);
       expect(result.body).toBe("");
+      expect(result.fatalMarker).toBeNull();
       getSpy.mockRestore();
+    });
+
+    it("detects fatal error marker split across chunks on HTTP 200 and destroys stream immediately", async () => {
+      const http = require("http");
+      const mockRes = Object.assign(new EventEmitter(), {
+        statusCode: 200,
+        headers: { "content-type": "text/html" },
+        destroy: jest.fn(() => {
+          mockRes.emit("close");
+        }),
+      });
+      const mockReq = new EventEmitter();
+      const getSpy = jest
+        .spyOn(http, "get")
+        .mockImplementation((_url: any, _opts: any, cb: any) => {
+          queueMicrotask(() => {
+            cb(mockRes);
+            mockRes.emit("data", Buffer.from("<html><body><b>Fatal"));
+            mockRes.emit("data", Buffer.from(" error</b>: Uncaught Error</body></html>"));
+            mockRes.emit("end");
+          });
+          return mockReq;
+        });
+
+      const result = await (processor as any).checkHttp(
+        "http://stream.example.test",
+        5000,
+      );
+
+      expect(mockRes.destroy).toHaveBeenCalled();
+      expect(result.statusCode).toBe(200);
+      expect(result.body).toBe("");
+      expect(result.fatalMarker).toBe("<b>Fatal error</b>:");
+      getSpy.mockRestore();
+    });
+
+    it("skips fatal scanning and immediately destroys stream for non-textual content-type and 3xx redirects when !keyword", async () => {
+      const http = require("http");
+      for (const caseCfg of [
+        { statusCode: 200, headers: { "content-type": "application/json" } },
+        { statusCode: 200, headers: { "content-type": "image/png" } },
+        { statusCode: 301, headers: { "content-type": "text/html" } },
+      ]) {
+        const mockRes = Object.assign(new EventEmitter(), {
+          statusCode: caseCfg.statusCode,
+          headers: caseCfg.headers,
+          destroy: jest.fn(() => {
+            mockRes.emit("close");
+          }),
+        });
+        const mockReq = new EventEmitter();
+        const getSpy = jest
+          .spyOn(http, "get")
+          .mockImplementation((_url: any, _opts: any, cb: any) => {
+            queueMicrotask(() => cb(mockRes));
+            return mockReq;
+          });
+
+        const result = await (processor as any).checkHttp(
+          "http://stream.example.test",
+          5000,
+        );
+
+        expect(mockRes.destroy).toHaveBeenCalled();
+        expect(result.statusCode).toBe(caseCfg.statusCode);
+        expect(result.fatalMarker).toBeNull();
+        getSpy.mockRestore();
+      }
     });
 
     it("detects keyword split across chunks while bounding retained memory", async () => {
@@ -988,6 +1221,40 @@ describe("MonitorProcessor", () => {
 
       expect(result.statusCode).toBe(200);
       expect(result.keywordFound).toBe(true);
+      expect(mockRes.destroy).toHaveBeenCalled();
+      getSpy.mockRestore();
+    });
+
+    it("detects fatal error marker in parallel during keyword streaming checks", async () => {
+      const http = require("http");
+      const mockRes = Object.assign(new EventEmitter(), {
+        statusCode: 200,
+        headers: { "content-type": "text/html" },
+        destroy: jest.fn(() => {
+          mockRes.emit("close");
+        }),
+      });
+      const mockReq = new EventEmitter();
+      const getSpy = jest
+        .spyOn(http, "get")
+        .mockImplementation((_url: any, _opts: any, cb: any) => {
+          queueMicrotask(() => {
+            cb(mockRes);
+            mockRes.emit("data", Buffer.from("<html><body><b>Fatal error</b>: broken</body></html>"));
+            mockRes.emit("end");
+          });
+          return mockReq;
+        });
+
+      const result = await (processor as any).checkHttp(
+        "http://stream.example.test",
+        5000,
+        { keyword: "Bedrock Ready", maxBodyBytes: 1024 },
+      );
+
+      expect(result.statusCode).toBe(200);
+      expect(result.fatalMarker).toBe("<b>Fatal error</b>:");
+      expect(result.keywordFound).toBe(false);
       expect(mockRes.destroy).toHaveBeenCalled();
       getSpy.mockRestore();
     });

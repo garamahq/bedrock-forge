@@ -1,4 +1,4 @@
-import { Search } from "lucide-react";
+import { Search, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 
@@ -30,28 +30,37 @@ export function SearchBar({
           e.preventDefault();
           onSearch();
         }}
-        className="flex gap-2 max-w-sm"
+        className="flex flex-wrap items-center gap-2 max-w-md"
       >
-        <div className="relative flex-1">
-          <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
+        <div className="relative flex-1 min-w-[200px]">
+          <Search
+            className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground"
+            aria-hidden="true"
+          />
           <Input
-            className="pl-8"
+            type="search"
+            className="pl-9 pr-8"
             placeholder={placeholder}
             value={value}
             onChange={(e) => onChange(e.target.value)}
           />
+          {value && (
+            <button
+              type="button"
+              onClick={onClear}
+              aria-label="Clear search"
+              className="absolute right-2 top-1/2 -translate-y-1/2 rounded-md p-1 text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring transition-colors cursor-pointer"
+            >
+              <X className="h-3.5 w-3.5" aria-hidden="true" />
+            </button>
+          )}
         </div>
-        <Button type="submit" variant="outline" size="sm">
+        <Button type="submit" variant="outline">
           Search
         </Button>
-        {value && (
-          <Button type="button" variant="ghost" size="sm" onClick={onClear}>
-            Clear
-          </Button>
-        )}
       </form>
       {totalCount !== undefined && (
-        <p className="text-sm text-muted-foreground">
+        <p className="text-xs text-muted-foreground tabular-nums">
           {totalCount} {totalLabel}
         </p>
       )}

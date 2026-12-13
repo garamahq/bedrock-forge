@@ -1,20 +1,25 @@
 import { useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AlertTriangle,
   AlertCircle,
+  Ban,
+  CheckCircle2,
   Info,
   ExternalLink,
+  Layers,
   Search,
   ShieldAlert,
+  X,
 } from "lucide-react";
 import { Link } from "react-router-dom";
 import { api } from "@/lib/api-client";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { EmptyState } from "@/components/ui/EmptyState";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Pagination } from "@/components/crud";
-import { ErrorState } from "@/components/crud";
+import { StatusBadge } from "@/components/ui/status-badge";
+import { Pagination, ErrorState, PageHeader } from "@/components/crud";
 import { Input } from "@/components/ui/input";
 import {
   Select,
@@ -23,7 +28,10 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { toast } from "@/hooks/use-toast";
+import { cn } from "@/lib/utils";
 import { useAuthStore } from "@/store/auth.store";
+import { attentionHref } from "@/lib/attention-href";
 
 interface AttentionItem {
   id: string;
@@ -81,55 +89,34 @@ function queueSeverity(severity: string): AttentionItem["severity"] {
   return "info";
 }
 
-function attentionHref(item: AttentionItem): string {
-  if (
-    item.actionPayload.domainName &&
-    typeof item.actionPayload.domainName === "string"
-  ) {
-    return `/domains?search=${encodeURIComponent(item.actionPayload.domainName)}`;
-  }
-  if (item.projectId && item.environmentId) {
-    const tab =
-      item.type === "plugin_scan_stale"
-        ? "plugins"
-        : item.type === "no_security_schedule"
-          ? "security"
-          : "backups";
-    return `/projects/${item.projectId}?tab=${tab}&env=${item.environmentId}`;
-  }
-  if (item.projectId) return `/projects/${item.projectId}`;
-  return "/dashboard";
-}
-
 const SEVERITY_CONFIG = {
   critical: {
     icon: AlertCircle,
     label: "Critical",
-    badgeVariant: "destructive" as const,
-    rowClass: "border-l-4 border-l-destructive",
-    iconClass: "text-destructive",
+    statusKey: "critical",
+    iconBoxClass: "bg-destructive/10 text-destructive",
   },
   warning: {
     icon: AlertTriangle,
     label: "Warning",
-    badgeVariant: "warning" as const,
-    rowClass: "border-l-4 border-l-yellow-500",
-    iconClass: "text-yellow-500",
+    statusKey: "warning",
+    iconBoxClass: "bg-warning/10 text-warning",
   },
   info: {
     icon: Info,
     label: "Info",
-    badgeVariant: "secondary" as const,
-    rowClass: "border-l-4 border-l-muted-foreground",
-    iconClass: "text-muted-foreground",
+    statusKey: "info",
+    iconBoxClass: "bg-muted text-muted-foreground",
   },
 };
 
 export function ProblemsPage() {
+  const queryClient = useQueryClient();
   const [page, setPage] = useState(1);
   const [severityFilter, setSeverityFilter] = useState<string | null>(null);
   const [sourceFilter, setSourceFilter] = useState("all");
   const [searchQuery, setSearchQuery] = useState("");
+  const [dismissingId, setDismissingId] = useState<string | null>(null);
   const PAGE_SIZE = 20;
   const roles = useAuthStore((state) => state.user?.roles ?? []);
   const canViewSecurity = roles.includes("admin") || roles.includes("manager");
@@ -176,7 +163,7 @@ export function ProblemsPage() {
     (item) => ({
       ...item,
       source: "Operations",
-      href: attentionHref(item),
+      href: attentionHref(item, "/dashboard"),
     }),
   );
   const findingItems: WorkQueueItem[] = (findingsQuery.data?.data ?? [])
@@ -262,39 +249,198 @@ export function ProblemsPage() {
     (a, b) => SEVERITY_ORDER[a.severity] - SEVERITY_ORDER[b.severity],
   );
 
+  const dismissMutation = useMutation<void, Error, WorkQueueItem>({
+    mutationFn: async (item) => {
+      if (item.action === "review-security-finding") {
+        const findingId = item.actionPayload.findingId;
+        await api.post(`/security/findings/${findingId}/transition`, {
+          status: "false_positive",
+          note: "Marked as false positive from Work Queue",
+        });
+        return;
+      }
+      if (item.action === "review-security-incident") {
+        const incidentId = item.actionPayload.incidentId;
+        await api.patch(`/security/incidents/${incidentId}/status`, {
+          status: "false_positive",
+        });
+      }
+    },
+    onMutate: (item) => {
+      setDismissingId(item.id);
+    },
+    onSettled: () => {
+      setDismissingId(null);
+    },
+    onSuccess: (_data, item) => {
+      toast({
+        title: "Marked as false positive",
+        description: item.title,
+      });
+      void queryClient.invalidateQueries({ queryKey: ["work-queue"] });
+      void queryClient.invalidateQueries({ queryKey: ["security"] });
+      void queryClient.invalidateQueries({ queryKey: ["attention"] });
+    },
+    onError: (err) => {
+      toast({
+        title: "Failed to dismiss item",
+        description: err.message,
+        variant: "destructive",
+      });
+    },
+  });
+
   const totalPages = Math.ceil(sorted.length / PAGE_SIZE);
   const paged = sorted.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
 
   const counts = {
+    all: items.length,
     critical: items.filter((i) => i.severity === "critical").length,
     warning: items.filter((i) => i.severity === "warning").length,
     info: items.filter((i) => i.severity === "info").length,
   };
 
-  return (
-    <div className="space-y-6 max-w-5xl">
-      <div>
-        <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight bg-gradient-to-r from-foreground via-foreground/90 to-foreground/75 bg-clip-text text-transparent">
-          Work Queue
-        </h1>
-        <p className="text-muted-foreground text-sm mt-1">
-          Open operational issues and security work, with links to their source
-          records.
-        </p>
-      </div>
+  const rangeStart = sorted.length === 0 ? 0 : (page - 1) * PAGE_SIZE + 1;
+  const rangeEnd = Math.min(page * PAGE_SIZE, sorted.length);
+  const hasActiveFilters =
+    severityFilter !== null ||
+    sourceFilter !== "all" ||
+    searchQuery.trim().length > 0;
 
-      <div className="flex flex-col sm:flex-row gap-3">
+  return (
+    <div className="space-y-5">
+      <PageHeader
+        title="Work Queue"
+        description="Open operational issues and security findings, linked directly to their source records."
+        icon={<ShieldAlert className="h-4 w-4" />}
+      />
+
+      {/* Summary KPI & Quick Severity Filter Strip */}
+      {!isLoading && !isError && (
+        <div
+          className="grid grid-cols-2 lg:grid-cols-4 gap-3.5"
+          role="group"
+          aria-label="Filter by severity"
+        >
+          {(
+            [
+              {
+                value: null,
+                label: "All Open",
+                count: counts.all,
+                subtext: `${operations.length} ops · ${findingItems.length + incidentItems.length} security`,
+                icon: Layers,
+                iconBox: "bg-muted/80 text-foreground",
+                valueColor: "text-foreground",
+              },
+              {
+                value: "critical" as const,
+                label: "Critical",
+                count: counts.critical,
+                subtext: "Immediate triage",
+                icon: AlertCircle,
+                iconBox: "bg-destructive/10 text-destructive",
+                valueColor:
+                  counts.critical > 0 ? "text-destructive" : "text-foreground",
+              },
+              {
+                value: "warning" as const,
+                label: "Warnings",
+                count: counts.warning,
+                subtext: "Overdue or medium/high",
+                icon: AlertTriangle,
+                iconBox: "bg-warning/10 text-warning",
+                valueColor:
+                  counts.warning > 0 ? "text-warning" : "text-foreground",
+              },
+              {
+                value: "info" as const,
+                label: "Info & Hygiene",
+                count: counts.info,
+                subtext: "Schedules & posture",
+                icon: Info,
+                iconBox: "bg-muted text-muted-foreground",
+                valueColor: "text-muted-foreground",
+              },
+            ] as const
+          ).map((card) => {
+            const active = severityFilter === card.value;
+            const CardIcon = card.icon;
+            return (
+              <button
+                key={card.label}
+                type="button"
+                aria-pressed={active}
+                onClick={() => {
+                  setSeverityFilter(card.value);
+                  setPage(1);
+                }}
+                className={cn(
+                  "text-left rounded-xl border bg-card p-3.5 shadow-2xs transition-[border-color,box-shadow,background-color] duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                  active
+                    ? "border-primary/50 ring-1 ring-primary/30 bg-primary/[0.03]"
+                    : "border-border/65 hover:border-border hover:shadow-sm",
+                )}
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <p className="text-xs font-medium text-muted-foreground">
+                      {card.label}
+                    </p>
+                    <p
+                      className={cn(
+                        "mt-1 text-2xl font-bold tracking-tight tabular-nums leading-none",
+                        card.valueColor,
+                      )}
+                    >
+                      {card.count}
+                    </p>
+                  </div>
+                  <div
+                    className={cn(
+                      "flex h-8 w-8 items-center justify-center rounded-lg shrink-0",
+                      card.iconBox,
+                    )}
+                  >
+                    <CardIcon className="h-4 w-4" aria-hidden="true" />
+                  </div>
+                </div>
+                <p className="mt-2.5 text-xs text-muted-foreground truncate">
+                  {card.subtext}
+                </p>
+              </button>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Search & Source Toolbar */}
+      <div className="flex flex-col sm:flex-row sm:items-center gap-3 rounded-xl border border-border/75 bg-card p-3 shadow-2xs">
         <div className="relative flex-1">
-          <Search className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
+          <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
           <Input
+            type="search"
             value={searchQuery}
             onChange={(event) => {
               setSearchQuery(event.target.value);
               setPage(1);
             }}
             placeholder="Search issues, sites, resources…"
-            className="pl-9"
+            className="pl-9 pr-8 bg-background/60"
           />
+          {searchQuery && (
+            <button
+              type="button"
+              onClick={() => {
+                setSearchQuery("");
+                setPage(1);
+              }}
+              aria-label="Clear work queue search"
+              className="absolute right-2 top-1/2 -translate-y-1/2 rounded-md p-1 text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring transition-colors cursor-pointer"
+            >
+              <X className="h-3.5 w-3.5" aria-hidden="true" />
+            </button>
+          )}
         </div>
         <Select
           value={sourceFilter}
@@ -303,7 +449,7 @@ export function ProblemsPage() {
             setPage(1);
           }}
         >
-          <SelectTrigger className="sm:w-52">
+          <SelectTrigger className="sm:w-52 bg-background/60">
             <SelectValue placeholder="All sources" />
           </SelectTrigger>
           <SelectContent>
@@ -321,10 +467,35 @@ export function ProblemsPage() {
             )}
           </SelectContent>
         </Select>
+        {!isLoading && !isError && (
+          <div className="flex items-center gap-2 text-xs text-muted-foreground px-1 shrink-0 tabular-nums">
+            <span>
+              {sorted.length === 0
+                ? "0 items"
+                : `${rangeStart}–${rangeEnd} of ${sorted.length}`}
+            </span>
+            {hasActiveFilters && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="h-7 px-2 text-xs"
+                onClick={() => {
+                  setSeverityFilter(null);
+                  setSourceFilter("all");
+                  setSearchQuery("");
+                  setPage(1);
+                }}
+              >
+                Reset
+              </Button>
+            )}
+          </div>
+        )}
       </div>
 
       {securityError && (
-        <div className="flex items-center justify-between gap-3 rounded-md border border-amber-500/30 bg-amber-500/5 p-3 text-sm">
+        <div className="flex items-center justify-between gap-3 rounded-xl border border-border/70 bg-muted/40 p-3 text-sm">
           <p className="text-muted-foreground">
             Security findings or incidents could not be loaded. Operational
             issues are still available.
@@ -348,76 +519,10 @@ export function ProblemsPage() {
         </p>
       )}
 
-      {/* Summary badges and filters */}
-      {!isLoading && !isError && items.length > 0 && (
-        <div className="flex items-center gap-4 flex-wrap">
-          <div className="flex gap-1 bg-muted p-1 rounded-md">
-            <Button
-              variant={severityFilter === null ? "secondary" : "ghost"}
-              size="sm"
-              className="h-7 text-xs px-2"
-              onClick={() => {
-                setSeverityFilter(null);
-                setPage(1);
-              }}
-            >
-              All
-            </Button>
-            <Button
-              variant={severityFilter === "critical" ? "secondary" : "ghost"}
-              size="sm"
-              className="h-7 text-xs px-2"
-              onClick={() => {
-                setSeverityFilter("critical");
-                setPage(1);
-              }}
-            >
-              Critical
-            </Button>
-            <Button
-              variant={severityFilter === "warning" ? "secondary" : "ghost"}
-              size="sm"
-              className="h-7 text-xs px-2"
-              onClick={() => {
-                setSeverityFilter("warning");
-                setPage(1);
-              }}
-            >
-              Warning
-            </Button>
-            <Button
-              variant={severityFilter === "info" ? "secondary" : "ghost"}
-              size="sm"
-              className="h-7 text-xs px-2"
-              onClick={() => {
-                setSeverityFilter("info");
-                setPage(1);
-              }}
-            >
-              Info
-            </Button>
-          </div>
-
-          <div className="flex gap-3 flex-wrap">
-            {counts.critical > 0 && (
-              <Badge variant="destructive">{counts.critical} critical</Badge>
-            )}
-            {counts.warning > 0 && (
-              <Badge variant="warning">
-                {counts.warning} warning{counts.warning !== 1 ? "s" : ""}
-              </Badge>
-            )}
-            {counts.info > 0 && (
-              <Badge variant="secondary">{counts.info} info</Badge>
-            )}
-          </div>
-        </div>
-      )}
-
       {isLoading ? (
         <div className="space-y-3">
-          {[1, 2, 3].map((i) => (
-            <Skeleton key={i} className="h-16 rounded-lg" />
+          {[1, 2, 3, 4].map((i) => (
+            <Skeleton key={i} className="h-20 rounded-xl" />
           ))}
         </div>
       ) : isError ? (
@@ -427,89 +532,122 @@ export function ProblemsPage() {
           onRetry={() => void attentionQuery.refetch()}
         />
       ) : sorted.length === 0 ? (
-        <div className="border rounded-lg p-8 text-center">
-          <AlertTriangle className="h-8 w-8 text-muted-foreground mx-auto mb-3" />
-          <p className="font-medium">No queue items match</p>
-          <p className="text-sm text-muted-foreground mt-1">
-            Try another search or clear the selected filters.
-          </p>
-        </div>
+        <EmptyState
+          icon={items.length === 0 ? CheckCircle2 : AlertTriangle}
+          title={items.length === 0 ? "Queue is clear" : "No queue items match"}
+          description={
+            items.length === 0
+              ? "No open operational alerts or security findings need attention right now."
+              : "Try another search or clear the selected filters."
+          }
+        />
       ) : (
         <>
-          <div className="border border-border/60 rounded-xl divide-y divide-border/40 overflow-hidden shadow-xs bg-card/90 backdrop-blur-sm">
+          <div className="border border-border/75 rounded-xl divide-y divide-border/55 overflow-hidden shadow-2xs bg-card">
             {paged.map((item) => {
               const cfg = SEVERITY_CONFIG[item.severity];
               const SeverityIcon = cfg.icon;
+              const isSecurityItem =
+                canViewSecurity &&
+                (item.action === "review-security-finding" ||
+                  item.action === "review-security-incident");
+              const typeLabel = item.type
+                .replace(/^(security_|backup_|monitor_)/, "")
+                .replace(/_/g, " ");
+              const showWorkflowStatus =
+                item.status &&
+                item.status !== "new" &&
+                item.status !== "open";
+
               return (
                 <div
                   key={item.id}
-                  className={`flex items-start gap-4 px-4 py-3 bg-card hover:bg-muted/30 transition-colors ${cfg.rowClass}`}
+                  className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-4 py-3.5 bg-card hover:bg-muted/25 transition-colors"
                 >
-                  <SeverityIcon
-                    className={`h-4 w-4 shrink-0 mt-0.5 ${cfg.iconClass}`}
-                  />
-                  <div className="flex-1 min-w-0">
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <span className="font-medium text-sm">{item.title}</span>
-                      <Badge variant={cfg.badgeVariant} className="text-xs">
-                        {item.type
-                          .replace(/^(security_|backup_|monitor_)/, "")
-                          .replace(/_/g, " ")}
-                      </Badge>
-                      <Badge variant="outline" className="text-xs">
-                        {item.source}
-                      </Badge>
-                      {item.status && (
+                  <div className="flex items-start gap-3 flex-1 min-w-0">
+                    <div
+                      className={cn(
+                        "flex h-8 w-8 items-center justify-center rounded-lg shrink-0 mt-0.5",
+                        cfg.iconBoxClass,
+                      )}
+                    >
+                      <SeverityIcon className="h-4 w-4" aria-hidden="true" />
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="font-semibold text-sm text-foreground">
+                          {item.title}
+                        </span>
+                        <StatusBadge
+                          status={cfg.statusKey}
+                          label={cfg.label}
+                          className="text-xs"
+                        />
                         <Badge
-                          variant="secondary"
-                          className="text-xs capitalize"
+                          variant="outline"
+                          className="text-xs capitalize text-muted-foreground border-border/70 bg-muted/35"
                         >
-                          {item.status.replace(/_/g, " ")}
+                          {typeLabel}
                         </Badge>
+                        <span className="text-xs text-muted-foreground/85">
+                          · {item.source}
+                        </span>
+                        {showWorkflowStatus && (
+                          <Badge
+                            variant="secondary"
+                            className="text-xs capitalize"
+                          >
+                            {item.status?.replace(/_/g, " ")}
+                          </Badge>
+                        )}
+                      </div>
+                      <p className="text-xs text-muted-foreground mt-1 line-clamp-2 leading-relaxed">
+                        {item.description}
+                      </p>
+                      {(item.projectName || item.targetName) && (
+                        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 mt-1.5 text-xs text-muted-foreground">
+                          {item.projectName && (
+                            <span>
+                              Project:{" "}
+                              {item.projectId ? (
+                                <Link
+                                  to={`/projects/${item.projectId}`}
+                                  className="text-primary hover:underline inline-flex items-center gap-0.5 font-medium"
+                                >
+                                  {item.projectName}
+                                  <ExternalLink className="h-3 w-3" />
+                                </Link>
+                              ) : (
+                                item.projectName
+                              )}
+                            </span>
+                          )}
+                          {item.targetName && (
+                            <span>Target: {item.targetName}</span>
+                          )}
+                        </div>
                       )}
                     </div>
-                    <p className="text-xs text-muted-foreground mt-0.5 line-clamp-2">
-                      {item.description}
-                    </p>
-                    {item.projectName && (
-                      <p className="text-xs text-muted-foreground mt-0.5">
-                        Project:{" "}
-                        {item.projectId ? (
-                          <Link
-                            to={`/projects/${item.projectId}`}
-                            className="text-primary hover:underline inline-flex items-center gap-0.5"
-                          >
-                            {item.projectName}
-                            <ExternalLink className="h-2.5 w-2.5" />
-                          </Link>
-                        ) : (
-                          item.projectName
-                        )}
-                      </p>
-                    )}
-                    {item.targetName && (
-                      <p className="text-xs text-muted-foreground mt-0.5">
-                        Target: {item.targetName}
-                      </p>
-                    )}
                   </div>
-                  <Button
-                    asChild
-                    variant="outline"
-                    size="sm"
-                    className="shrink-0"
-                  >
-                    <Link to={item.href}>
-                      <ShieldAlert className="h-3.5 w-3.5 mr-1.5" />
-                      Review
-                    </Link>
-                  </Button>
-                  <Badge
-                    variant={cfg.badgeVariant}
-                    className="shrink-0 text-xs capitalize"
-                  >
-                    {item.severity}
-                  </Badge>
+                  <div className="flex items-center gap-2 shrink-0 self-end sm:self-center">
+                    {isSecurityItem && (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        disabled={dismissingId === item.id}
+                        onClick={() => dismissMutation.mutate(item)}
+                        className="text-muted-foreground hover:text-foreground"
+                        title="Mark as false positive"
+                      >
+                        <Ban className="h-3.5 w-3.5 mr-1.5" aria-hidden="true" />
+                        False Positive
+                      </Button>
+                    )}
+                    <Button asChild variant="outline" size="sm">
+                      <Link to={item.href}>Review</Link>
+                    </Button>
+                  </div>
                 </div>
               );
             })}

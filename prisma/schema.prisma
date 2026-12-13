@@ -260,8 +260,10 @@ model Environment {
   is_baseline       Boolean  @default(false) // marked as the canonical reference env for drift detection
   is_multisite      Boolean  @default(false) // WordPress Multisite installation
   multisite_url     String?  // Primary site URL used for WP-CLI --url flag on multisite
+  php_version       String?  // Detected or configured PHP version (e.g. "8.3", "8.2.15")
   git_remote_url    String?
   git_branch        String?  @default("main")
+  git_deploy_source String   @default("branch")
   git_current_commit String?
   git_last_deployed_at DateTime? @db.Timestamptz()
   deploy_webhook_token String?
@@ -415,6 +417,8 @@ model Monitor {
   uptime_pct       Decimal   @db.Decimal(5, 2) @default(100.00)
   last_response_ms Int?
   last_status      Int?      // HTTP status code
+  last_is_up       Boolean?
+  last_error       String?
   last_checked_at  DateTime? @db.Timestamptz()
   // Advanced check configuration
   check_ssl          Boolean   @default(false)
@@ -727,15 +731,17 @@ model SystemBackupSchedule {
 // ──────────────────────────────────────────────────────────────────────────────
 
 model CustomPlugin {
-  id          BigInt   @id @default(autoincrement())
-  name        String   @unique
-  slug        String   @unique // Directory name used by monorepo-fetcher
-  description String?
-  repo_url    String   // SSH (git@github.com:...) or HTTPS GitHub URL
-  repo_path   String   @default(".") // Subdirectory within repo; "." for single-plugin repos
-  type        String   @default("plugin") // plugin | theme
-  created_at  DateTime @default(now()) @db.Timestamptz()
-  updated_at  DateTime @updatedAt @db.Timestamptz()
+  id                 BigInt    @id @default(autoincrement())
+  name               String    @unique
+  slug               String    @unique // Directory name used by monorepo-fetcher
+  description        String?
+  repo_url           String    // SSH (git@github.com:...) or HTTPS GitHub URL
+  repo_path          String    @default(".") // Subdirectory within repo; "." for single-plugin repos
+  type               String    @default("plugin") // plugin | theme
+  latest_version     String?   // Latest GitHub Release/tag cached by version-check
+  version_checked_at DateTime? @db.Timestamptz()
+  created_at         DateTime  @default(now()) @db.Timestamptz()
+  updated_at         DateTime  @updatedAt @db.Timestamptz()
 
   environment_plugins EnvironmentCustomPlugin[]
 

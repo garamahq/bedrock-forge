@@ -1,26 +1,32 @@
-import { useState, type FormEvent } from "react";
+import { useState } from "react";
 import { Link } from "react-router-dom";
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import {
-  FileText,
-  MoreHorizontal,
   CheckCircle2,
-  RefreshCw,
-  Trash2,
   ChevronDown,
   ChevronRight,
-  Package,
-  Send,
   Download,
+  FileText,
+  MoreHorizontal,
+  RefreshCw,
+  Send,
+  Trash2,
 } from "lucide-react";
-import { useAuthStore } from "@/store/auth.store";
-import { api, getValidAccessToken } from "@/lib/api-client";
-import { toast } from "@/hooks/use-toast";
-import { useBillingSettings } from "@/hooks/useBillingSettings";
+import {
+  DataTable,
+  PageHeader,
+  Pagination,
+  type Column,
+} from "@/components/crud";
+import { AlertDialog } from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Label } from "@/components/ui/label";
-import { AlertDialog } from "@/components/ui/alert-dialog";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import {
   Select,
   SelectContent,
@@ -28,614 +34,20 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { toast } from "@/hooks/use-toast";
+import { useBillingSettings } from "@/hooks/useBillingSettings";
+import { getValidAccessToken } from "@/lib/api-client";
+import { GenerateInvoicesDialog } from "./invoices/components/GenerateInvoicesDialog";
+import { InvoiceDetailPanel } from "./invoices/components/InvoiceDetailPanel";
+import { useInvoicesMutations, useInvoicesQueries } from "./invoices/hooks";
 import {
-  PageHeader,
-  DataTable,
-  type Column,
-  Pagination,
-} from "@/components/crud";
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-  DialogDescription,
-  DialogFooter,
-} from "@/components/ui/dialog";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
-
-type InvoiceStatus = "draft" | "sent" | "paid" | "overdue" | "cancelled";
-
-const STATUS_VARIANT: Record<
-  InvoiceStatus,
-  "default" | "secondary" | "destructive" | "outline"
-> = {
-  draft: "outline",
-  sent: "secondary",
-  paid: "default",
-  overdue: "destructive",
-  cancelled: "outline",
-};
-
-const STATUS_LABEL: Record<InvoiceStatus, string> = {
-  draft: "Draft",
-  sent: "Sent",
-  paid: "Paid",
-  overdue: "Overdue",
-  cancelled: "Cancelled",
-};
-
-interface Invoice {
-  id: number;
-  invoice_number: string;
-  status: InvoiceStatus;
-  total_amount: string;
-  hosting_amount: string;
-  support_amount: string;
-  period_start: string;
-  period_end: string;
-  due_date: string;
-  paid_at: string | null;
-  project: { id: number; name: string } | null;
-  client: { id: number; name: string } | null;
-  hosting_package: { id: number; name: string } | null;
-  support_package: { id: number; name: string } | null;
-  hosting_package_snapshot: string | null;
-  support_package_snapshot: string | null;
-}
-
-interface DialogClient {
-  id: number;
-  name: string;
-}
-
-interface DialogProject {
-  id: number;
-  name: string;
-  hosting_package: { name: string } | null;
-  support_package: { name: string } | null;
-}
-
-interface PaginatedInvoices {
-  items: Invoice[];
-  total: number;
-}
+  INVOICE_STATUS_LABEL,
+  INVOICE_STATUS_VARIANT,
+  type Invoice,
+} from "./invoices/types";
+import { fmtInvoiceDate, fmtInvoicePeriod } from "./invoices/utils";
 
 const THIS_YEAR = new Date().getFullYear();
-const THIS_MONTH = new Date().getMonth() + 1;
-const MONTHS = [
-  "Jan",
-  "Feb",
-  "Mar",
-  "Apr",
-  "May",
-  "Jun",
-  "Jul",
-  "Aug",
-  "Sep",
-  "Oct",
-  "Nov",
-  "Dec",
-] as const;
-
-function fmtDate(iso: string) {
-  return new Date(iso).toLocaleDateString();
-}
-
-function fmtPeriod(start: string, end: string) {
-  const s = new Date(start);
-  const e = new Date(end);
-  const fmt = (d: Date) =>
-    d.toLocaleDateString("en-US", { month: "short", year: "numeric" });
-  const startStr = fmt(s);
-  const endStr = fmt(e);
-  return startStr === endStr ? startStr : `${startStr} – ${endStr}`;
-}
-
-function InvoiceDetailPanel({
-  inv,
-  formatMoney,
-}: {
-  inv: Invoice;
-  formatMoney: (amount: string | number) => string;
-}) {
-  const hostingName =
-    inv.hosting_package?.name ?? inv.hosting_package_snapshot ?? null;
-  const supportName =
-    inv.support_package?.name ?? inv.support_package_snapshot ?? null;
-
-  const numMonths = (() => {
-    const s = new Date(inv.period_start);
-    const e = new Date(inv.period_end);
-    return (
-      (e.getUTCFullYear() - s.getUTCFullYear()) * 12 +
-      (e.getUTCMonth() - s.getUTCMonth()) +
-      1
-    );
-  })();
-
-  const hostingMonthly =
-    parseFloat(String(inv.hosting_amount)) > 0
-      ? parseFloat(String(inv.hosting_amount)) / numMonths
-      : null;
-  const supportMonthly =
-    parseFloat(String(inv.support_amount)) > 0
-      ? parseFloat(String(inv.support_amount)) / numMonths
-      : null;
-
-  return (
-    <div className="bg-muted/30 border-t px-6 py-4">
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-sm">
-        {/* Packages */}
-        <div className="space-y-2">
-          <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide flex items-center gap-1.5">
-            <Package className="h-3.5 w-3.5" />
-            Packages
-          </p>
-          {hostingName ? (
-            <div className="flex justify-between gap-2">
-              <span className="text-muted-foreground">Hosting</span>
-              <span className="font-medium truncate">{hostingName}</span>
-            </div>
-          ) : (
-            <p className="text-muted-foreground">No hosting package</p>
-          )}
-          {supportName ? (
-            <div className="flex justify-between gap-2">
-              <span className="text-muted-foreground">Support</span>
-              <span className="font-medium truncate">{supportName}</span>
-            </div>
-          ) : (
-            <p className="text-muted-foreground">No support package</p>
-          )}
-        </div>
-
-        {/* Breakdown */}
-        <div className="space-y-2">
-          <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">
-            Calculation
-          </p>
-          {hostingMonthly && (
-            <div className="flex justify-between gap-2">
-              <span className="text-muted-foreground">
-                {formatMoney(hostingMonthly)}/mo × {numMonths}
-              </span>
-              <span>{formatMoney(inv.hosting_amount)}</span>
-            </div>
-          )}
-          {supportMonthly && (
-            <div className="flex justify-between gap-2">
-              <span className="text-muted-foreground">
-                {formatMoney(supportMonthly)}/mo × {numMonths}
-              </span>
-              <span>{formatMoney(inv.support_amount)}</span>
-            </div>
-          )}
-          <div className="flex justify-between gap-2 border-t pt-1.5">
-            <span className="font-medium">Total</span>
-            <span className="font-semibold">
-              {formatMoney(inv.total_amount)}
-            </span>
-          </div>
-        </div>
-
-        {/* Period & Dates */}
-        <div className="space-y-2">
-          <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">
-            Period
-          </p>
-          <div className="flex justify-between gap-2">
-            <span className="text-muted-foreground">Start</span>
-            <span>{fmtDate(inv.period_start)}</span>
-          </div>
-          <div className="flex justify-between gap-2">
-            <span className="text-muted-foreground">End</span>
-            <span>{fmtDate(inv.period_end)}</span>
-          </div>
-          <div className="flex justify-between gap-2">
-            <span className="text-muted-foreground">Due</span>
-            <span>{fmtDate(inv.due_date)}</span>
-          </div>
-          {inv.paid_at && (
-            <div className="flex justify-between gap-2">
-              <span className="text-muted-foreground">Paid</span>
-              <span className="text-green-600 dark:text-green-400">
-                {fmtDate(inv.paid_at)}
-              </span>
-            </div>
-          )}
-        </div>
-      </div>
-    </div>
-  );
-}
-
-function GenerateDialog({
-  open,
-  onOpenChange,
-  onSuccess,
-}: {
-  open: boolean;
-  onOpenChange: (o: boolean) => void;
-  onSuccess: () => void;
-}) {
-  const [mode, setMode] = useState<"bulk" | "client">("bulk");
-  const [selectedClientId, setSelectedClientId] = useState("");
-  const [selectedProjectIds, setSelectedProjectIds] = useState<number[]>([]);
-  const [fromYear, setFromYear] = useState(THIS_YEAR);
-  const [fromMonth, setFromMonth] = useState(THIS_MONTH);
-  const [toYear, setToYear] = useState(THIS_YEAR);
-  const [toMonth, setToMonth] = useState(THIS_MONTH);
-  const [isSubmitting, setIsSubmitting] = useState(false);
-
-  const periodIsInvalid = toYear * 12 + toMonth < fromYear * 12 + fromMonth;
-  const selectedMonths = periodIsInvalid
-    ? 0
-    : (toYear - fromYear) * 12 + (toMonth - fromMonth) + 1;
-
-  function clampTo(fy: number, fm: number, ty: number, tm: number) {
-    if (ty * 12 + tm < fy * 12 + fm) {
-      setToYear(fy);
-      setToMonth(fm);
-    }
-  }
-
-  const { data: clientsData } = useQuery({
-    queryKey: ["clients-invoice-dialog"],
-    queryFn: () => api.get<{ items: DialogClient[] }>("/clients?limit=100"),
-    enabled: open,
-    staleTime: 60_000,
-  });
-  const clients = clientsData?.items ?? [];
-
-  const { data: projectsData, isLoading: projectsLoading } = useQuery({
-    queryKey: ["projects-for-invoice", selectedClientId],
-    queryFn: () =>
-      api.get<{ items: DialogProject[] }>(
-        `/projects?client_id=${selectedClientId}&limit=100`,
-      ),
-    enabled: mode === "client" && !!selectedClientId,
-  });
-  // Only show projects that have at least one package — packageless projects
-  // cannot generate invoices (the backend would skip/error them anyway).
-  const projects = (projectsData?.items ?? []).filter(
-    (p) => p.hosting_package !== null || p.support_package !== null,
-  );
-  const allSelected =
-    projects.length > 0 && selectedProjectIds.length === projects.length;
-
-  function toggleProject(id: number) {
-    setSelectedProjectIds((prev) =>
-      prev.includes(id) ? prev.filter((p) => p !== id) : [...prev, id],
-    );
-  }
-
-  function toggleAll() {
-    if (allSelected) setSelectedProjectIds([]);
-    else setSelectedProjectIds(projects.map((p) => p.id));
-  }
-
-  function resetState() {
-    setMode("bulk");
-    setSelectedClientId("");
-    setSelectedProjectIds([]);
-    setFromYear(THIS_YEAR);
-    setFromMonth(THIS_MONTH);
-    setToYear(THIS_YEAR);
-    setToMonth(THIS_MONTH);
-  }
-
-  const periodLabel = `${MONTHS[fromMonth - 1]} ${fromYear}${
-    selectedMonths > 1
-      ? ` – ${MONTHS[toMonth - 1]} ${toYear} (${selectedMonths} months)`
-      : ""
-  }`;
-
-  async function handleSubmit(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    setIsSubmitting(true);
-    try {
-      if (mode === "bulk") {
-        const results = await api.post<
-          Array<{ projectId: number; invoiceNumber?: string; skipped?: string }>
-        >("/invoices/generate-bulk", { fromYear, fromMonth, toYear, toMonth });
-        const created = results.filter((r) => r.invoiceNumber).length;
-        const skipped = results.filter((r) => r.skipped).length;
-        toast({
-          title: `Created ${created} invoice(s) for ${periodLabel}${
-            skipped > 0 ? `, ${skipped} skipped` : ""
-          }`,
-        });
-      } else {
-        if (!selectedClientId) {
-          toast({ title: "Select a client", variant: "destructive" });
-          return;
-        }
-        const results = await api.post<
-          Array<{ projectId: number; invoiceNumber?: string; skipped?: string }>
-        >("/invoices/generate-client", {
-          clientId: Number(selectedClientId),
-          ...(selectedProjectIds.length > 0 && {
-            projectIds: selectedProjectIds,
-          }),
-          fromYear,
-          fromMonth,
-          toYear,
-          toMonth,
-        });
-        const created = results.filter((r) => r.invoiceNumber).length;
-        const skipped = results.filter((r) => r.skipped).length;
-        toast({
-          title: `Created ${created} invoice(s) for ${periodLabel}${
-            skipped > 0 ? `, ${skipped} skipped (already exist)` : ""
-          }`,
-        });
-      }
-      resetState();
-      onSuccess();
-      onOpenChange(false);
-    } catch {
-      toast({ title: "Generation failed", variant: "destructive" });
-    } finally {
-      setIsSubmitting(false);
-    }
-  }
-
-  return (
-    <Dialog
-      open={open}
-      onOpenChange={(o) => {
-        if (!o) resetState();
-        onOpenChange(o);
-      }}
-    >
-      <DialogContent className="sm:max-w-md">
-        <DialogHeader>
-          <DialogTitle>Generate Invoices</DialogTitle>
-          <DialogDescription>
-            Invoices are calculated as monthly price × number of selected
-            months.
-          </DialogDescription>
-        </DialogHeader>
-        <form onSubmit={handleSubmit} className="space-y-4">
-          {/* Mode toggle */}
-          <div className="flex gap-2">
-            <button
-              type="button"
-              onClick={() => setMode("bulk")}
-              className={`flex-1 border rounded-md px-3 py-2 text-sm font-medium transition-colors ${
-                mode === "bulk"
-                  ? "bg-primary text-primary-foreground border-primary"
-                  : "hover:bg-accent"
-              }`}
-            >
-              All Projects
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setMode("client");
-                setSelectedProjectIds([]);
-              }}
-              className={`flex-1 border rounded-md px-3 py-2 text-sm font-medium transition-colors ${
-                mode === "client"
-                  ? "bg-primary text-primary-foreground border-primary"
-                  : "hover:bg-accent"
-              }`}
-            >
-              By Client
-            </button>
-          </div>
-
-          {/* Period */}
-          <div className="space-y-3">
-            <div className="space-y-1">
-              <Label>From</Label>
-              <div className="flex gap-2">
-                <Select
-                  value={String(fromMonth)}
-                  onValueChange={(v) => {
-                    const m = Number(v);
-                    setFromMonth(m);
-                    clampTo(fromYear, m, toYear, toMonth);
-                  }}
-                >
-                  <SelectTrigger className="flex-1">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {MONTHS.map((name, i) => (
-                      <SelectItem key={i + 1} value={String(i + 1)}>
-                        {name}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-                <Select
-                  value={String(fromYear)}
-                  onValueChange={(v) => {
-                    const y = Number(v);
-                    setFromYear(y);
-                    clampTo(y, fromMonth, toYear, toMonth);
-                  }}
-                >
-                  <SelectTrigger className="w-24">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {Array.from({ length: 6 }, (_, i) => THIS_YEAR + 1 - i).map(
-                      (y) => (
-                        <SelectItem key={y} value={String(y)}>
-                          {y}
-                        </SelectItem>
-                      ),
-                    )}
-                  </SelectContent>
-                </Select>
-              </div>
-            </div>
-            <div className="space-y-1">
-              <Label>To</Label>
-              <div className="flex gap-2">
-                <Select
-                  value={String(toMonth)}
-                  onValueChange={(v) => setToMonth(Number(v))}
-                >
-                  <SelectTrigger className="flex-1">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {MONTHS.map((name, i) => (
-                      <SelectItem key={i + 1} value={String(i + 1)}>
-                        {name}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-                <Select
-                  value={String(toYear)}
-                  onValueChange={(v) => setToYear(Number(v))}
-                >
-                  <SelectTrigger className="w-24">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {Array.from({ length: 6 }, (_, i) => THIS_YEAR + 1 - i).map(
-                      (y) => (
-                        <SelectItem key={y} value={String(y)}>
-                          {y}
-                        </SelectItem>
-                      ),
-                    )}
-                  </SelectContent>
-                </Select>
-              </div>
-            </div>
-            {periodIsInvalid && (
-              <p className="text-xs text-destructive">
-                "To" must be on or after "From"
-              </p>
-            )}
-            {!periodIsInvalid && selectedMonths > 0 && (
-              <p className="text-xs text-muted-foreground">
-                {selectedMonths} month{selectedMonths !== 1 ? "s" : ""} selected
-              </p>
-            )}
-          </div>
-
-          {/* Client + projects */}
-          {mode === "client" && (
-            <>
-              <div className="space-y-1">
-                <Label htmlFor="gen-client">Client</Label>
-                <Select
-                  value={selectedClientId}
-                  onValueChange={(v) => {
-                    setSelectedClientId(v);
-                    setSelectedProjectIds([]);
-                  }}
-                >
-                  <SelectTrigger id="gen-client">
-                    <SelectValue placeholder="Select client…" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {clients.map((c) => (
-                      <SelectItem key={c.id} value={String(c.id)}>
-                        {c.name}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-
-              {selectedClientId && (
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between">
-                    <Label>Projects</Label>
-                    {projects.length > 0 && (
-                      <button
-                        type="button"
-                        className="text-xs text-muted-foreground underline-offset-2 hover:underline"
-                        onClick={toggleAll}
-                      >
-                        {allSelected ? "Deselect all" : "Select all"}
-                      </button>
-                    )}
-                  </div>
-                  {projectsLoading ? (
-                    <p className="text-sm text-muted-foreground py-2">
-                      Loading projects…
-                    </p>
-                  ) : projects.length === 0 ? (
-                    <p className="text-sm text-muted-foreground py-2">
-                      No invoiceable projects for this client.
-                    </p>
-                  ) : (
-                    <div className="max-h-48 overflow-y-auto rounded-md border divide-y">
-                      {projects.map((p) => (
-                        <label
-                          key={p.id}
-                          className="flex items-start gap-3 px-3 py-2.5 cursor-pointer hover:bg-accent/50 transition-colors"
-                        >
-                          <input
-                            type="checkbox"
-                            className="mt-0.5 accent-primary"
-                            checked={selectedProjectIds.includes(p.id)}
-                            onChange={() => toggleProject(p.id)}
-                          />
-                          <div className="min-w-0">
-                            <p className="text-sm font-medium truncate">
-                              {p.name}
-                            </p>
-                            <p className="text-xs text-muted-foreground">
-                              {[
-                                p.hosting_package?.name,
-                                p.support_package?.name,
-                              ]
-                                .filter(Boolean)
-                                .join(" · ") || "No packages"}
-                            </p>
-                          </div>
-                        </label>
-                      ))}
-                    </div>
-                  )}
-                  {selectedProjectIds.length > 0 && (
-                    <p className="text-xs text-muted-foreground">
-                      {selectedProjectIds.length} project
-                      {selectedProjectIds.length !== 1 ? "s" : ""} selected
-                    </p>
-                  )}
-                </div>
-              )}
-            </>
-          )}
-
-          <DialogFooter>
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => {
-                resetState();
-                onOpenChange(false);
-              }}
-            >
-              Cancel
-            </Button>
-            <Button type="submit" disabled={isSubmitting || periodIsInvalid}>
-              {isSubmitting ? "Generating…" : "Generate"}
-            </Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
-  );
-}
 
 export function InvoicesPage() {
   const qc = useQueryClient();
@@ -647,7 +59,9 @@ export function InvoicesPage() {
   const [generateOpen, setGenerateOpen] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<Invoice | null>(null);
   const [expandedId, setExpandedId] = useState<number | null>(null);
-  const [downloadingIds, setDownloadingIds] = useState<Record<number, boolean>>({});
+  const [downloadingIds, setDownloadingIds] = useState<Record<number, boolean>>(
+    {},
+  );
 
   const downloadInvoicePdf = async (id: number, invoiceNumber: string) => {
     setDownloadingIds((prev) => ({ ...prev, [id]: true }));
@@ -668,56 +82,24 @@ export function InvoicesPage() {
       a.click();
       a.remove();
       window.URL.revokeObjectURL(url);
-    } catch (err) {
+    } catch {
       toast({ title: "Failed to download PDF", variant: "destructive" });
     } finally {
       setDownloadingIds((prev) => ({ ...prev, [id]: false }));
     }
   };
 
-  const params = new URLSearchParams({ page: String(page), limit: "10" });
-  if (statusFilter) params.set("status", statusFilter);
-  if (yearFilter) params.set("year", yearFilter);
-  if (clientFilter) params.set("client_id", clientFilter);
-
-  const { data: clientsForFilter } = useQuery({
-    queryKey: ["clients-filter"],
-    queryFn: () => api.get<{ items: DialogClient[] }>("/clients?limit=100"),
-    staleTime: 120_000,
+  const { clientsQuery, invoicesQuery } = useInvoicesQueries({
+    page,
+    statusFilter,
+    yearFilter,
+    clientFilter,
   });
+  const clientsForFilter = clientsQuery.data;
+  const { data, isLoading, isError, refetch } = invoicesQuery;
 
-  const { data, isLoading, isError, refetch } = useQuery({
-    queryKey: ["invoices", page, statusFilter, yearFilter, clientFilter],
-    queryFn: () => api.get<PaginatedInvoices>(`/invoices?${params}`),
-  });
-
-  const markPaidMutation = useMutation({
-    mutationFn: (id: number) => api.put(`/invoices/${id}/mark-paid`, {}),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["invoices"] });
-      toast({ title: "Invoice marked as paid" });
-    },
-    onError: () => toast({ title: "Failed to update", variant: "destructive" }),
-  });
-
-  const markSentMutation = useMutation({
-    mutationFn: (id: number) => api.put(`/invoices/${id}/mark-sent`, {}),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["invoices"] });
-      toast({ title: "Invoice marked as sent" });
-    },
-    onError: () => toast({ title: "Failed to update", variant: "destructive" }),
-  });
-
-  const deleteMutation = useMutation({
-    mutationFn: (id: number) => api.delete(`/invoices/${id}`),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["invoices"] });
-      setDeleteTarget(null);
-      toast({ title: "Invoice deleted" });
-    },
-    onError: () => toast({ title: "Delete failed", variant: "destructive" }),
-  });
+  const { markPaidMutation, markSentMutation, deleteMutation } =
+    useInvoicesMutations(() => setDeleteTarget(null));
 
   const totalPages = data ? Math.ceil(data.total / 10) : 1;
 
@@ -754,7 +136,9 @@ export function InvoicesPage() {
     {
       header: "Client",
       render: (inv) => (
-        <span className="text-muted-foreground">{inv.client?.name ?? "—"}</span>
+        <span className="text-muted-foreground">
+          {inv.client?.name ?? "—"}
+        </span>
       ),
     },
     {
@@ -765,7 +149,7 @@ export function InvoicesPage() {
       header: "Period",
       render: (inv) => (
         <span className="text-muted-foreground text-sm">
-          {fmtPeriod(inv.period_start, inv.period_end)}
+          {fmtInvoicePeriod(inv.period_start, inv.period_end)}
         </span>
       ),
     },
@@ -786,8 +170,8 @@ export function InvoicesPage() {
     {
       header: "Status",
       render: (inv) => (
-        <Badge variant={STATUS_VARIANT[inv.status]}>
-          {STATUS_LABEL[inv.status]}
+        <Badge variant={INVOICE_STATUS_VARIANT[inv.status]}>
+          {INVOICE_STATUS_LABEL[inv.status]}
         </Badge>
       ),
     },
@@ -795,7 +179,7 @@ export function InvoicesPage() {
       header: "Due",
       render: (inv) => (
         <span className="text-muted-foreground text-sm">
-          {fmtDate(inv.due_date)}
+          {fmtInvoiceDate(inv.due_date)}
         </span>
       ),
     },
@@ -814,7 +198,6 @@ export function InvoicesPage() {
         </Button>
       </PageHeader>
 
-      {/* Filters */}
       <div className="flex gap-3 flex-wrap">
         <Select
           value={statusFilter || "all"}
@@ -928,7 +311,12 @@ export function InvoicesPage() {
         renderActions={(inv) => (
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <Button variant="ghost" size="icon" className="h-7 w-7">
+              <Button
+                variant="ghost"
+                size="icon"
+                className="h-8 w-8"
+                aria-label={`Actions for invoice ${inv.invoice_number}`}
+              >
                 <MoreHorizontal className="h-4 w-4" />
               </Button>
             </DropdownMenuTrigger>
@@ -940,7 +328,9 @@ export function InvoicesPage() {
                 </Link>
               </DropdownMenuItem>
               <DropdownMenuItem
-                onClick={() => downloadInvoicePdf(inv.id, inv.invoice_number)}
+                onClick={() =>
+                  void downloadInvoicePdf(inv.id, inv.invoice_number)
+                }
                 disabled={downloadingIds[inv.id]}
               >
                 <Download className="h-4 w-4 mr-2" />
@@ -976,10 +366,10 @@ export function InvoicesPage() {
 
       <Pagination page={page} totalPages={totalPages} onPageChange={setPage} />
 
-      <GenerateDialog
+      <GenerateInvoicesDialog
         open={generateOpen}
         onOpenChange={setGenerateOpen}
-        onSuccess={() => qc.invalidateQueries({ queryKey: ["invoices"] })}
+        onSuccess={() => void qc.invalidateQueries({ queryKey: ["invoices"] })}
       />
 
       <AlertDialog

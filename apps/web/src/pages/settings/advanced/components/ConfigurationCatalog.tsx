@@ -102,6 +102,7 @@ export function ConfigurationCatalog() {
                           type="submit"
                           size="icon"
                           className="h-9 w-9 shrink-0"
+                          aria-label={`Save ${key}`}
                           disabled={updateMutation.isPending}
                         >
                           <Check className="h-4 w-4" />
@@ -111,6 +112,7 @@ export function ConfigurationCatalog() {
                           variant="ghost"
                           size="icon"
                           className="h-9 w-9 shrink-0"
+                          aria-label={`Cancel editing ${key}`}
                           onClick={() => setEditKey(null)}
                         >
                           <X className="h-4 w-4" />
@@ -130,6 +132,7 @@ export function ConfigurationCatalog() {
                             variant="ghost"
                             size="icon"
                             className="h-8 w-8 hover:bg-muted"
+                            aria-label={`Edit ${key}`}
                             onClick={() => {
                               resetEdit({ value });
                               setEditKey(key);
@@ -147,6 +150,7 @@ export function ConfigurationCatalog() {
                             variant="ghost"
                             size="icon"
                             className="h-8 w-8 text-destructive hover:bg-destructive/5 hover:text-destructive"
+                            aria-label={`Delete ${key}`}
                             onClick={() => setDeleteTarget(key)}
                           >
                             <Trash2 className="h-3.5 w-3.5" />

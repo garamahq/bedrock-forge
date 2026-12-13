@@ -1,6 +1,7 @@
 import {
   runBackdoorSearch,
   runPluginAudit,
+  runProjectMalware,
   runWpAudit,
 } from "./environment-checks";
 
@@ -161,5 +162,51 @@ describe("environment-checks Bedrock & WP-CLI resolution", () => {
         c.includes("core verify-checksums --path='/site/web/wp'"),
       ),
     ).toBe(true);
+  });
+
+  it("ignores WordPress core shell.php, __MACOSX dot-files, and Silence-is-golden stubs", async () => {
+    const mockExec = {
+      execute: jest.fn().mockImplementation((cmd: string) => {
+        if (cmd.includes('*/uploads/*.php')) {
+          return Promise.resolve({
+            code: 0,
+            stdout: "/site/web/app/uploads/index.php\n",
+            stderr: "",
+          });
+        }
+        if (cmd.includes("wc -c < '/site/web/app/uploads/index.php'")) {
+          return Promise.resolve({
+            code: 0,
+            stdout: "28\n<?php\n// Silence is golden.\n",
+            stderr: "",
+          });
+        }
+        if (cmd.includes('-name "shell.php"')) {
+          return Promise.resolve({
+            code: 0,
+            stdout: "/site/web/wp/wp-includes/Text/Diff/Engine/shell.php\n",
+            stderr: "",
+          });
+        }
+        if (cmd.includes('-name ".*.php"')) {
+          return Promise.resolve({
+            code: 0,
+            stdout: "/site/web/app/plugins/demo/__MACOSX/._demo.php\n",
+            stderr: "",
+          });
+        }
+        return Promise.resolve({ code: 0, stdout: "", stderr: "" });
+      }),
+    };
+
+    const malwareFindings = await runProjectMalware(mockExec, "/site/web");
+    expect(malwareFindings.some((f) => f.category === "SUSPICIOUS_FILES")).toBe(
+      false,
+    );
+
+    const backdoorFindings = await runBackdoorSearch(mockExec, "/site/web");
+    expect(
+      backdoorFindings.some((f) => f.category === "SUSPICIOUS_FILES"),
+    ).toBe(false);
   });
 });

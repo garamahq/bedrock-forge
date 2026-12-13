@@ -1,10 +1,14 @@
-import { useParams, useNavigate, useSearchParams } from "react-router-dom";
+import {
+  useParams,
+  useNavigate,
+  useSearchParams,
+  Link,
+} from "react-router-dom";
 import { useState, useEffect, useRef } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowLeft,
   Globe,
-  Package,
   Shield,
   User2,
   Pencil,
@@ -22,31 +26,35 @@ import {
   Archive,
   RotateCcw,
   Loader2,
-  Clock,
   CheckCircle2,
   XCircle,
   Plus,
   Trash2,
   GitBranch,
+  Layers,
+  Server as ServerIcon,
 } from "lucide-react";
 import { api } from "@/lib/api-client";
+import { ProjectMonogram } from "@/components/ProjectMonogram";
 import { useBillingSettings } from "@/hooks/useBillingSettings";
+import { AlertDialog } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { StatusBadge } from "@/components/ui/status-badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Card, CardHeader, CardContent, CardTitle } from "@/components/ui/card";
 import { Textarea } from "@/components/ui/textarea";
-import { EnvironmentsTab } from "./project-detail/EnvironmentsTab";
-import { BackupsTab } from "./project-detail/BackupsTab";
-import { PluginsTab } from "./project-detail/PluginsTab";
-import { SyncTab } from "./project-detail/SyncTab";
-import { ToolsTab } from "./project-detail/ToolsTab";
+import { EnvironmentsTab } from "./project-detail/environments/EnvironmentsTab";
+import { BackupsTab } from "./project-detail/backups/BackupsTab";
+import { PluginsTab } from "./project-detail/plugins/PluginsTab";
+import { SyncTab } from "./project-detail/sync/SyncTab";
+import { ToolsTab } from "./project-detail/tools/ToolsTab";
 import { DriftTab } from "./project-detail/DriftTab";
 import { ThemesTab } from "./project-detail/ThemesTab";
 import { WpCoreTab } from "./project-detail/WpCoreTab";
-import { RemoteOpsTab } from "./project-detail/RemoteOpsTab";
-import { SecurityTab } from "./project-detail/SecurityTab";
+import { RemoteOpsTab } from "./project-detail/remote-ops/RemoteOpsTab";
+import { SecurityTab } from "./project-detail/security/SecurityTab";
 import { GitDeployTab } from "./project-detail/GitDeployTab";
 import { EnvironmentQuickBar } from "./project-detail/EnvironmentQuickBar";
 import { ProjectFormDialog } from "./ProjectsPage";
@@ -69,12 +77,15 @@ import { Checkbox } from "@/components/ui/checkbox";
 import {
   Select,
   SelectContent,
+  SelectGroup,
   SelectItem,
+  SelectLabel,
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { useWebSocketEvent, useSubscribeEnvironment } from "@/lib/websocket";
+import { useWebSocketEvent } from "@/lib/websocket";
 import { toast } from "@/hooks/use-toast";
+import { showEnhancedErrorToast } from "@/lib/error-explanation";
 import { ExecutionLogPanel } from "@/components/ui/execution-log-panel";
 
 interface Server {
@@ -88,11 +99,14 @@ interface Environment {
   id: number;
   type: string;
   url?: string;
+  php_version?: string | null;
+  is_bedrock?: boolean | null;
   root_path?: string;
   backup_path?: string;
   google_drive_folder_id: string | null;
   git_remote_url?: string | null;
   git_branch?: string | null;
+  git_deploy_source?: "branch" | "latest_release" | string | null;
   git_current_commit?: string | null;
   git_last_deployed_at?: string | null;
   has_deploy_webhook_token?: boolean;
@@ -118,6 +132,17 @@ const VALID_PROJECT_TABS = [
   "activity",
 ];
 
+const SINGLE_ENV_TABS = new Set([
+  "deploy",
+  "backups",
+  "plugins",
+  "themes",
+  "wp-core",
+  "tools",
+  "files-config",
+  "security",
+]);
+
 interface Project {
   id: number;
   name: string;
@@ -132,105 +157,117 @@ interface Project {
   github_repo?: string | null;
 }
 
+function formatEnvHost(url?: string): string {
+  if (!url) return "Unconfigured URL";
+  return url.replace(/^https?:\/\//, "").replace(/\/+$/, "");
+}
+
 function ProjectHeader({
   project,
+  selectedEnvId,
+  onSelectEnv,
   onEdit,
   onArchive,
   onRestore,
 }: {
   project: Project;
+  selectedEnvId: number | null;
+  onSelectEnv: (envId: number) => void;
   onEdit: () => void;
   onArchive: () => void;
   onRestore: () => void;
 }) {
-  const navigate = useNavigate();
-
   const getStatusBadge = (status: string) => {
     switch (status) {
       case "active":
         return (
-          <Badge
-            variant="success"
-            className="font-semibold shadow-sm text-xs px-2.5 py-1 capitalize inline-flex items-center gap-1.5 border-emerald-500/20 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
-          >
-            <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />
-            Active
-          </Badge>
+          <StatusBadge
+            status="online"
+            label="Active"
+            className="px-2.5 py-0.5 text-xs"
+          />
         );
       case "inactive":
         return (
-          <Badge
-            variant="warning"
-            className="font-semibold shadow-sm text-xs px-2.5 py-1 capitalize inline-flex items-center gap-1.5 border-amber-500/20 bg-amber-500/10 text-amber-600 dark:text-amber-400"
-          >
-            <span className="h-1.5 w-1.5 rounded-full bg-amber-500" />
-            Inactive
-          </Badge>
+          <StatusBadge
+            status="warning"
+            label="Inactive"
+            className="px-2.5 py-0.5 text-xs"
+          />
         );
       case "archived":
         return (
-          <Badge
-            variant="secondary"
-            className="font-semibold shadow-sm text-xs px-2.5 py-1 capitalize bg-slate-200 text-slate-700 dark:bg-slate-800 dark:text-slate-300"
-          >
-            Archived
-          </Badge>
+          <StatusBadge
+            status="archived"
+            label="Archived"
+            className="px-2.5 py-0.5 text-xs"
+          />
         );
       default:
         return (
-          <Badge
-            variant="outline"
-            className="font-semibold text-xs px-2.5 py-1 capitalize"
-          >
-            {status}
-          </Badge>
+          <StatusBadge status={status} className="px-2.5 py-0.5 text-xs" />
         );
     }
   };
 
   return (
-    <div className="space-y-4">
-      <Button
-        variant="ghost"
-        size="sm"
-        className="-ml-1 text-muted-foreground hover:text-foreground transition-colors hover:bg-muted/60"
-        onClick={() => navigate("/projects")}
-      >
-        <ArrowLeft className="h-4 w-4 mr-1.5" />
-        All Projects
-      </Button>
-
-      <div className="flex flex-wrap items-start gap-4 justify-between border-b border-border/50 pb-5">
-        <div>
-          <div className="flex items-center gap-3 flex-wrap">
-            <h1 className="text-2xl sm:text-3xl lg:text-4xl font-extrabold tracking-tight bg-gradient-to-r from-foreground via-foreground/90 to-foreground/70 bg-clip-text text-transparent break-words">
-              {project.name}
-            </h1>
-            {getStatusBadge(project.status)}
-          </div>
-          <div className="flex items-center gap-2 text-muted-foreground hover:text-foreground transition-colors text-sm mt-2.5">
-            <div className="flex items-center justify-center h-5 w-5 rounded-full bg-primary/10 text-primary border border-primary/20">
-              <User2 className="h-3 w-3" />
+    <div className="rounded-xl border border-border/75 bg-card p-5 shadow-2xs space-y-4">
+      <div className="flex flex-wrap items-start gap-4 justify-between">
+        <div className="flex items-start gap-3.5 min-w-0">
+          <ProjectMonogram name={project.name} size="lg" />
+          <div className="min-w-0 space-y-1.5">
+            <div className="flex items-center gap-2.5 flex-wrap">
+              <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-foreground break-words">
+                {project.name}
+              </h1>
+              {getStatusBadge(project.status)}
             </div>
-            <span className="font-medium text-foreground/90">{project.client.name}</span>
+            <div className="flex items-center gap-2.5 flex-wrap text-xs text-muted-foreground">
+              <span className="inline-flex items-center gap-1.5 font-medium text-foreground/90">
+                <User2 className="h-3.5 w-3.5 text-primary" />
+                {project.client.name}
+              </span>
+              <span aria-hidden="true" className="text-border">
+                •
+              </span>
+              <Link
+                to="/projects"
+                className="inline-flex items-center gap-1 hover:text-foreground hover:underline transition-colors"
+              >
+                <ArrowLeft className="h-3 w-3" />
+                All Projects
+              </Link>
+              {project.github_repo && (
+                <>
+                  <span aria-hidden="true" className="text-border">
+                    •
+                  </span>
+                  <span className="inline-flex items-center gap-1 font-mono text-muted-foreground">
+                    <GitBranch className="h-3 w-3 text-primary/80" />
+                    {project.github_repo}
+                  </span>
+                </>
+              )}
+            </div>
           </div>
         </div>
-        <div className="flex items-center gap-2.5">
+
+        <div className="flex items-center gap-2 shrink-0 flex-wrap">
           <Button
             variant="outline"
             size="sm"
-            className="shadow-sm hover:bg-accent/60 transition-all duration-200 border-border/60 hover:border-border"
+            className="h-8 shadow-2xs hover:bg-accent/70 border-border/75 hover:border-border text-xs"
             onClick={onEdit}
           >
             <Pencil className="h-3.5 w-3.5 mr-1.5 text-muted-foreground" />
-            Edit Project Details
+            Edit Project
           </Button>
 
           {project.status === "archived" ? (
             <Button
               variant="default"
               size="sm"
-              className="shadow-sm bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white border-0 transition-all duration-200 hover:shadow-md"
+              className="h-8 shadow-sm text-xs"
               onClick={onRestore}
             >
               <RotateCcw className="h-3.5 w-3.5 mr-1.5" />
@@ -240,15 +277,73 @@ function ProjectHeader({
             <Button
               variant="outline"
               size="sm"
-              className="shadow-sm text-destructive hover:text-destructive border-destructive/20 hover:border-destructive/40 hover:bg-destructive/5 transition-colors"
+              className="h-8 shadow-2xs text-destructive hover:text-destructive border-destructive/20 hover:border-destructive/40 hover:bg-destructive/5 transition-colors text-xs"
               onClick={onArchive}
             >
               <Archive className="h-3.5 w-3.5 mr-1.5" />
-              Archive Project
+              Archive
             </Button>
           )}
         </div>
       </div>
+
+      {project.environments.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2 pt-3 border-t border-border/50">
+          {project.environments.map((env) => {
+            const isSelected = env.id === selectedEnvId;
+            const host = formatEnvHost(env.url);
+            return (
+              <div
+                key={env.id}
+                className={`inline-flex items-center gap-1.5 rounded-lg border text-xs transition-colors ${
+                  isSelected
+                    ? "border-primary/45 bg-primary/10 text-foreground"
+                    : "border-border/70 bg-muted/35 text-muted-foreground hover:border-border hover:bg-muted/60"
+                }`}
+              >
+                <button
+                  type="button"
+                  onClick={() => onSelectEnv(env.id)}
+                  aria-label={`Focus ${env.type} environment: ${host}`}
+                  aria-pressed={isSelected}
+                  className="inline-flex items-center gap-2 px-2.5 py-1.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-l-lg"
+                >
+                  <ServerIcon className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
+                  <span className="capitalize font-semibold text-foreground">
+                    {env.type}
+                  </span>
+                  <span className="font-mono text-[11px] truncate max-w-[180px]">
+                    {host}
+                  </span>
+                  {env.php_version && (
+                    <Badge
+                      variant="secondary"
+                      className="text-[11px] font-mono px-1.5 py-0"
+                    >
+                      PHP {env.php_version}
+                    </Badge>
+                  )}
+                  <span className="hidden sm:inline text-[11px] text-muted-foreground">
+                    {env.server.name}
+                  </span>
+                </button>
+                {env.url && (
+                  <a
+                    href={env.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    title={`Open ${env.url}`}
+                    aria-label={`Open ${env.url}`}
+                    className="pr-2 py-1.5 text-muted-foreground hover:text-primary transition-colors"
+                  >
+                    <ExternalLink className="h-3 w-3" />
+                  </a>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
     </div>
   );
 }
@@ -279,9 +374,11 @@ export function ProjectDetailPage() {
 
   const [isEditingNotes, setIsEditingNotes] = useState(false);
   const [notesText, setNotesText] = useState("");
+  const [discardNotesOpen, setDiscardNotesOpen] = useState(false);
 
   const [linkDialogOpen, setLinkDialogOpen] = useState(false);
   const [editingLinkIndex, setEditingLinkIndex] = useState<number | null>(null);
+  const [deleteLinkIndex, setDeleteLinkIndex] = useState<number | null>(null);
   const [linkLabel, setLinkLabel] = useState("");
   const [linkUrl, setLinkUrl] = useState("");
   const [linkType, setLinkType] = useState<"link" | "text">("link");
@@ -295,11 +392,7 @@ export function ProjectDetailPage() {
       qc.invalidateQueries({ queryKey: ["projects"] });
     },
     onError: (err) => {
-      toast({
-        title: "Failed to update project",
-        description: err.message,
-        variant: "destructive",
-      });
+      showEnhancedErrorToast(err, "Failed to update project");
     },
   });
 
@@ -338,11 +431,7 @@ export function ProjectDetailPage() {
       }
     },
     onError: (err) => {
-      toast({
-        title: "Archival failed to start",
-        description: err.message || "An unexpected error occurred",
-        variant: "destructive",
-      });
+      showEnhancedErrorToast(err, "Archival failed to start");
     },
   });
 
@@ -369,11 +458,7 @@ export function ProjectDetailPage() {
       }
     },
     onError: (err) => {
-      toast({
-        title: "Restoration failed to start",
-        description: err.message || "An unexpected error occurred",
-        variant: "destructive",
-      });
+      showEnhancedErrorToast(err, "Restoration failed to start");
     },
   });
 
@@ -422,11 +507,10 @@ export function ProjectDetailPage() {
       setJobStatus("failed");
       setJobProgress(null);
       setJobStep(event.error || "An error occurred during execution.");
-      toast({
-        title: "Project action failed",
-        description: event.error ?? "An unexpected error occurred",
-        variant: "destructive",
-      });
+      showEnhancedErrorToast(
+        new Error(event.error ?? "An unexpected error occurred"),
+        "Project action failed",
+      );
     }
   });
 
@@ -542,9 +626,17 @@ export function ProjectDetailPage() {
     null;
 
   return (
-    <div className="container mx-auto py-8 px-4 max-w-full space-y-6">
+    <div className="container mx-auto py-5 px-4 max-w-full space-y-5">
       <ProjectHeader
         project={project}
+        selectedEnvId={currentEnvId}
+        onSelectEnv={(envId) => {
+          setSearchParams((prev) => {
+            const next = new URLSearchParams(prev);
+            next.set("env", String(envId));
+            return next;
+          });
+        }}
         onEdit={() => setEditOpen(true)}
         onArchive={() => setArchiveOpen(true)}
         onRestore={() => setRestoreOpen(true)}
@@ -555,9 +647,9 @@ export function ProjectDetailPage() {
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2.5 text-sm font-semibold">
               {jobStatus === "failed" ? (
-                <XCircle className="h-5 w-5 text-destructive animate-pulse" />
+                <XCircle className="h-5 w-5 text-destructive" />
               ) : jobStatus === "completed" ? (
-                <CheckCircle2 className="h-5 w-5 text-green-500 animate-bounce" />
+                <CheckCircle2 className="h-5 w-5 text-success" />
               ) : (
                 <Loader2 className="h-5 w-5 animate-spin text-primary" />
               )}
@@ -588,11 +680,11 @@ export function ProjectDetailPage() {
           <div className="space-y-1">
             <div className="h-2 rounded-full bg-muted overflow-hidden">
               <div
-                className={`h-2 rounded-full transition-all duration-300 ${
+                className={`h-2 rounded-full transition-[width,background-color] duration-300 ${
                   jobStatus === "failed"
                     ? "bg-destructive"
                     : jobStatus === "completed"
-                      ? "bg-green-500"
+                      ? "bg-success"
                       : "bg-primary"
                 }`}
                 style={{ width: `${jobProgress ?? 0}%` }}
@@ -600,7 +692,9 @@ export function ProjectDetailPage() {
             </div>
             <div className="flex items-center justify-between text-xs text-muted-foreground mt-1">
               <span>{jobStep || "Initializing..."}</span>
-              <span className="font-semibold">{jobProgress ?? 0}%</span>
+              <span className="font-semibold tabular-nums">
+                {jobProgress ?? 0}%
+              </span>
             </div>
           </div>
 
@@ -616,87 +710,78 @@ export function ProjectDetailPage() {
       )}
 
       {/* Top Details, Notes & Links Grid */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-6 items-stretch">
-        {/* Info Column */}
-        <div className="flex flex-col gap-4">
-          {project.hosting_package && (
-            <div className="flex items-center gap-3.5 rounded-xl border bg-card/45 hover:bg-card/85 transition-all duration-200 shadow-sm p-4 backdrop-blur-sm group flex-1">
-              <div className="p-2.5 rounded-xl bg-info/10 text-info border border-info/20 group-hover:scale-105 transition-transform duration-200">
-                <Package className="h-5 w-5" />
-              </div>
-              <div className="min-w-0 flex-1">
-                <p className="text-xs text-muted-foreground font-medium">
-                  Hosting Package
-                </p>
-                <p className="text-sm font-semibold tracking-tight mt-0.5 truncate">
-                  {project.hosting_package.name}
-                </p>
-                <p className="text-xs text-muted-foreground/80 mt-0.5">
-                  {formatMoney(project.hosting_package.price_monthly)}/mo
-                </p>
-              </div>
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-3.5 items-stretch">
+        {/* Consolidated Plan & Stack Column */}
+        <Card className="border-border/75 bg-card overflow-hidden flex flex-col">
+          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2 border-b border-border/50 px-3.5 py-2.5 shrink-0">
+            <CardTitle className="text-xs font-semibold tracking-tight uppercase text-muted-foreground flex items-center gap-1.5">
+              <Layers className="h-3.5 w-3.5 text-primary" />
+              Plan &amp; Stack
+            </CardTitle>
+            {(project.hosting_package || project.support_package) && (
+              <Badge variant="outline" className="text-xs font-semibold tabular-nums">
+                {formatMoney(
+                  (project.hosting_package?.price_monthly ?? 0) +
+                    (project.support_package?.price_monthly ?? 0),
+                )}
+                /mo
+              </Badge>
+            )}
+          </CardHeader>
+          <CardContent className="p-3 grid grid-cols-2 gap-2 flex-1 text-xs">
+            <div className="rounded-lg bg-muted/35 px-2.5 py-1.5 min-w-0">
+              <span className="block text-[11px] text-muted-foreground">Hosting</span>
+              <span className="font-medium text-foreground truncate block">
+                {project.hosting_package ? project.hosting_package.name : "None"}
+              </span>
             </div>
-          )}
-          {project.support_package && (
-            <div className="flex items-center gap-3.5 rounded-xl border bg-card/45 hover:bg-card/85 transition-all duration-200 shadow-sm p-4 backdrop-blur-sm group flex-1">
-              <div className="p-2.5 rounded-xl bg-emerald-50 text-emerald-600 dark:bg-emerald-950/30 dark:text-emerald-400 border border-emerald-100 dark:border-emerald-900 group-hover:scale-105 transition-transform duration-200">
-                <Shield className="h-5 w-5" />
-              </div>
-              <div className="min-w-0 flex-1">
-                <p className="text-xs text-muted-foreground font-medium">
-                  Support Package
-                </p>
-                <p className="text-sm font-semibold tracking-tight mt-0.5 truncate">
-                  {project.support_package.name}
-                </p>
-                <p className="text-xs text-muted-foreground/80 mt-0.5">
-                  {formatMoney(project.support_package.price_monthly)}/mo
-                </p>
-              </div>
+            <div className="rounded-lg bg-muted/35 px-2.5 py-1.5 min-w-0">
+              <span className="block text-[11px] text-muted-foreground">Support</span>
+              <span className="font-medium text-foreground truncate block">
+                {project.support_package ? project.support_package.name : "None"}
+              </span>
             </div>
-          )}
-          <div className="flex items-center gap-3.5 rounded-xl border bg-card/45 hover:bg-card/85 transition-all duration-200 shadow-sm p-4 backdrop-blur-sm group flex-1">
-            <div className="p-2.5 rounded-xl bg-purple-50 text-purple-600 dark:bg-purple-950/30 dark:text-purple-400 border border-purple-100 dark:border-purple-900 group-hover:scale-105 transition-transform duration-200">
-              <Globe className="h-5 w-5" />
+            <div className="rounded-lg bg-muted/35 px-2.5 py-1.5 min-w-0">
+              <span className="block text-[11px] text-muted-foreground">Environments</span>
+              <span className="font-medium text-foreground capitalize truncate block">
+                {project.environments.length > 0
+                  ? `${project.environments.length} (${project.environments.map((e) => e.type).join(", ")})`
+                  : "None"}
+              </span>
             </div>
-            <div className="min-w-0 flex-1">
-              <p className="text-xs text-muted-foreground font-medium">
-                Environments
-              </p>
-              <p className="text-sm font-semibold tracking-tight mt-0.5">
-                {project.environments.length}{" "}
-                {project.environments.length === 1
-                  ? "Environment"
-                  : "Environments"}
-              </p>
-              <p className="text-xs text-muted-foreground/80 mt-0.5 truncate">
-                {project.environments.map((e) => e.type).join(", ") ||
-                  "None configured"}
-              </p>
+            <div className="rounded-lg bg-muted/35 px-2.5 py-1.5 min-w-0">
+              <span className="block text-[11px] text-muted-foreground">Created</span>
+              <span className="font-medium text-foreground tabular-nums block">
+                {new Date(project.created_at).toLocaleDateString("en-US", {
+                  month: "short",
+                  day: "numeric",
+                  year: "numeric",
+                })}
+              </span>
             </div>
-          </div>
-        </div>
+          </CardContent>
+        </Card>
 
         {/* Project Notes Column */}
         <div className="flex w-full">
-          <Card className="border border-border/40 rounded-xl shadow-sm backdrop-blur-sm bg-card overflow-hidden w-full flex flex-col h-full">
-            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-3 border-b border-border/20 px-5 py-4 shrink-0">
-              <CardTitle className="text-sm font-semibold tracking-tight">
+          <Card className="border-border/75 bg-card overflow-hidden w-full flex flex-col h-full">
+            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2 border-b border-border/50 px-3.5 py-2 shrink-0">
+              <CardTitle className="text-xs font-semibold tracking-tight uppercase text-muted-foreground">
                 Project Notes
               </CardTitle>
               {!isEditingNotes && (
                 <Button
                   variant="ghost"
                   size="icon"
-                  className="h-8 w-8 hover:bg-muted"
+                  className="h-7 w-7 hover:bg-muted"
                   aria-label="Edit project notes"
                   onClick={() => setIsEditingNotes(true)}
                 >
-                  <Pencil className="h-4 w-4 text-muted-foreground" />
+                  <Pencil className="h-3.5 w-3.5 text-muted-foreground" />
                 </Button>
               )}
             </CardHeader>
-            <CardContent className="p-5 flex-1 overflow-y-auto min-h-[160px]">
+            <CardContent className="p-3 flex-1 overflow-y-auto min-h-[68px]">
               {isEditingNotes ? (
                 <div className="space-y-3 h-full flex flex-col">
                   <Textarea
@@ -705,7 +790,7 @@ export function ProjectDetailPage() {
                     onChange={(e) => setNotesText(e.target.value)}
                     className="flex-1 min-h-[100px] resize-none text-sm bg-muted/30 focus-visible:ring-primary/30"
                   />
-                  <p className="text-xs text-warning-foreground bg-warning/10 border border-warning/20 rounded-md px-3 py-2">
+                  <p className="text-xs text-warning bg-warning/10 border border-warning/20 rounded-md px-3 py-2">
                     Do not store passwords, API keys, tokens, SSH keys, or other
                     secrets here. Use the relevant server, integration, or
                     environment credential settings.
@@ -716,6 +801,10 @@ export function ProjectDetailPage() {
                       size="sm"
                       className="h-8 text-xs"
                       onClick={() => {
+                        if (notesText !== (project.notes ?? "")) {
+                          setDiscardNotesOpen(true);
+                          return;
+                        }
                         setIsEditingNotes(false);
                         setNotesText(project.notes ?? "");
                       }}
@@ -762,15 +851,15 @@ export function ProjectDetailPage() {
 
         {/* Quick Links Column */}
         <div className="flex w-full">
-          <Card className="border border-border/40 rounded-xl shadow-sm backdrop-blur-sm bg-card overflow-hidden w-full flex flex-col h-full">
-            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-3 border-b border-border/20 px-5 py-4 shrink-0">
-              <CardTitle className="text-sm font-semibold tracking-tight">
-                Quick Links & Custom Info
+          <Card className="border-border/75 bg-card overflow-hidden w-full flex flex-col h-full">
+            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2 border-b border-border/50 px-3.5 py-2 shrink-0">
+              <CardTitle className="text-xs font-semibold tracking-tight uppercase text-muted-foreground">
+                Quick Links &amp; Custom Info
               </CardTitle>
               <Button
                 variant="ghost"
                 size="icon"
-                className="h-8 w-8 hover:bg-muted"
+                className="h-7 w-7 hover:bg-muted"
                 aria-label="Add project reference"
                 onClick={() => {
                   setEditingLinkIndex(null);
@@ -781,10 +870,10 @@ export function ProjectDetailPage() {
                   setLinkDialogOpen(true);
                 }}
               >
-                <Plus className="h-4 w-4 text-muted-foreground" />
+                <Plus className="h-3.5 w-3.5 text-muted-foreground" />
               </Button>
             </CardHeader>
-            <CardContent className="p-5 flex-1 overflow-y-auto min-h-[160px]">
+            <CardContent className="p-3 flex-1 overflow-y-auto min-h-[68px]">
               {!project.links || project.links.length === 0 ? (
                 <p className="text-muted-foreground italic text-xs">
                   No quick links or custom info added yet. Click the plus icon
@@ -795,13 +884,13 @@ export function ProjectDetailPage() {
                   {project.links.map((link, idx) => (
                     <div
                       key={idx}
-                      className="group flex items-center justify-between p-2.5 rounded-lg border border-border/20 bg-muted/10 hover:bg-muted/30 transition-all animate-in fade-in-50 duration-200"
+                      className="group flex items-center justify-between p-2.5 rounded-lg border border-border/50 bg-muted/20 hover:bg-muted/40 transition-colors"
                     >
                       {link.isText ? (
                         <div className="flex items-start gap-2.5 text-sm text-foreground font-medium min-w-0 flex-1 mr-2">
                           <FileText className="h-4 w-4 text-muted-foreground shrink-0 mt-0.5" />
                           <div className="min-w-0 flex-1">
-                            <span className="text-xs text-muted-foreground/70 block font-normal tracking-wide uppercase text-[10px] mb-0.5">
+                            <span className="text-xs text-muted-foreground block font-medium mb-0.5">
                               {link.label}
                             </span>
                             <span className="break-all whitespace-pre-wrap select-text text-xs leading-relaxed font-mono bg-muted/40 px-1.5 py-0.5 rounded border border-border/10 inline-block w-full">
@@ -821,11 +910,12 @@ export function ProjectDetailPage() {
                           <ExternalLink className="h-3 w-3 text-muted-foreground shrink-0 opacity-60" />
                         </a>
                       )}
-                      <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+                      <div className="flex items-center gap-1 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100 focus-within:opacity-100 transition-opacity">
                         <Button
                           variant="ghost"
                           size="icon"
-                          className="h-7 w-7 hover:bg-muted rounded-md"
+                          className="h-8 w-8 hover:bg-muted rounded-md"
+                          aria-label={`Edit ${link.label}`}
                           onClick={() => {
                             setEditingLinkIndex(idx);
                             setLinkLabel(link.label);
@@ -840,19 +930,9 @@ export function ProjectDetailPage() {
                         <Button
                           variant="ghost"
                           size="icon"
-                          className="h-7 w-7 hover:bg-destructive/10 rounded-md"
-                          onClick={() => {
-                            if (
-                              confirm(
-                                `Are you sure you want to delete "${link.label}"?`,
-                              )
-                            ) {
-                              const updated = (project.links ?? []).filter(
-                                (_, i) => i !== idx,
-                              );
-                              updateProjectMutation.mutate({ links: updated });
-                            }
-                          }}
+                          className="h-8 w-8 hover:bg-destructive/10 rounded-md"
+                          aria-label={`Delete ${link.label}`}
+                          onClick={() => setDeleteLinkIndex(idx)}
                         >
                           <Trash2 className="h-3.5 w-3.5 text-destructive" />
                         </Button>
@@ -866,8 +946,8 @@ export function ProjectDetailPage() {
         </div>
       </div>
 
-      {/* Unified Environment Quick Command Bar */}
-      {environments.length > 0 && (
+      {/* Unified Environment Quick Command Bar — only shown on single-environment tabs */}
+      {environments.length > 0 && SINGLE_ENV_TABS.has(currentTab) && (
         <EnvironmentQuickBar
           environments={environments}
           selectedEnvId={currentEnvId}
@@ -902,129 +982,151 @@ export function ProjectDetailPage() {
             >
               Project area
             </Label>
-            <select
-              id="project-area"
-              aria-label="Project area"
+            <Select
               value={currentTab}
-              onChange={(event) => {
+              onValueChange={(value) => {
                 setSearchParams((previous) => {
                   const next = new URLSearchParams(previous);
-                  next.set("tab", event.target.value);
+                  next.set("tab", value);
                   return next;
                 });
               }}
-              className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
             >
-              <optgroup label="Project setup">
-                <option value="environments">Environments</option>
-                <option value="deploy">Git &amp; Deploy</option>
-              </optgroup>
-              <optgroup label="Data operations">
-                <option value="backups">Backups &amp; Restore</option>
-                <option value="sync">Sync</option>
-              </optgroup>
-              <optgroup label="WordPress management">
-                <option value="plugins">Plugins</option>
-                <option value="themes">Themes</option>
-                <option value="wp-core">WordPress Core</option>
-                <option value="tools">Tools</option>
-                <option value="files-config">Files &amp; Config</option>
-              </optgroup>
-              <optgroup label="Health &amp; history">
-                <option value="security">Security</option>
-                <option value="drift">Drift</option>
-                <option value="activity">Activity history</option>
-              </optgroup>
-            </select>
+              <SelectTrigger
+                id="project-area"
+                aria-label="Project area"
+                className="w-full"
+              >
+                <SelectValue placeholder="Choose project area" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectGroup>
+                  <SelectLabel>Deploy &amp; Sync</SelectLabel>
+                  <SelectItem value="environments">Environments</SelectItem>
+                  <SelectItem value="deploy">Git &amp; Deploy</SelectItem>
+                  <SelectItem value="backups">Backups &amp; Restore</SelectItem>
+                  <SelectItem value="sync">Sync</SelectItem>
+                </SelectGroup>
+                <SelectGroup>
+                  <SelectLabel>WordPress Assets</SelectLabel>
+                  <SelectItem value="plugins">Plugins</SelectItem>
+                  <SelectItem value="themes">Themes</SelectItem>
+                  <SelectItem value="wp-core">WordPress Core</SelectItem>
+                  <SelectItem value="tools">Tools</SelectItem>
+                  <SelectItem value="files-config">Files &amp; Config</SelectItem>
+                </SelectGroup>
+                <SelectGroup>
+                  <SelectLabel>Operations &amp; Security</SelectLabel>
+                  <SelectItem value="security">Security</SelectItem>
+                  <SelectItem value="drift">Drift</SelectItem>
+                  <SelectItem value="activity">Activity history</SelectItem>
+                </SelectGroup>
+              </SelectContent>
+            </Select>
           </div>
-          <TabsList aria-label="Project pages" className="hidden md:flex flex-wrap items-center gap-1.5 p-1.5 bg-muted/40 rounded-xl border border-border/50 backdrop-blur-sm">
+          <TabsList
+            aria-label="Project pages"
+            className="hidden md:flex flex-nowrap items-center justify-start gap-1 h-auto w-full overflow-x-auto p-1.5 bg-muted/50 rounded-xl border border-border/65"
+          >
             <TabsTrigger
               value="environments"
-              className="gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-all data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-sm data-[state=active]:font-semibold shrink-0"
+              className="text-xs px-3 py-1.5 shrink-0 whitespace-nowrap data-[state=active]:text-primary data-[state=active]:ring-primary/25"
             >
-              <Globe className="h-3.5 w-3.5 opacity-70" />
+              <Globe className="h-3.5 w-3.5 opacity-80" />
               Environments
               {environments.length > 0 && (
-                <span className="ml-1 text-[11px] opacity-80 bg-muted-foreground/10 px-1.5 py-0.5 rounded-full font-semibold border border-border/30">
+                <span className="ml-0.5 text-xs bg-muted px-1.5 py-0 rounded-full font-semibold tabular-nums border border-border/60">
                   {environments.length}
                 </span>
               )}
             </TabsTrigger>
             <TabsTrigger
               value="deploy"
-              className="gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-all data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-sm data-[state=active]:font-semibold shrink-0"
+              className="text-xs px-3 py-1.5 shrink-0 whitespace-nowrap data-[state=active]:text-primary data-[state=active]:ring-primary/25"
             >
-              <GitBranch className="h-3.5 w-3.5 opacity-70" />
-              Git & Deploy
+              <GitBranch className="h-3.5 w-3.5 opacity-80" />
+              Git &amp; Deploy
             </TabsTrigger>
             <TabsTrigger
               value="backups"
-              className="gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-all data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-sm data-[state=active]:font-semibold shrink-0"
+              className="text-xs px-3 py-1.5 shrink-0 whitespace-nowrap data-[state=active]:text-primary data-[state=active]:ring-primary/25"
             >
-              <History className="h-3.5 w-3.5 opacity-70" />
+              <History className="h-3.5 w-3.5 opacity-80" />
               Backups
             </TabsTrigger>
             <TabsTrigger
-              value="plugins"
-              className="gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-all data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-sm data-[state=active]:font-semibold shrink-0"
+              value="sync"
+              className="text-xs px-3 py-1.5 shrink-0 whitespace-nowrap data-[state=active]:text-primary data-[state=active]:ring-primary/25"
             >
-              <Puzzle className="h-3.5 w-3.5 opacity-70" />
+              <RefreshCw className="h-3.5 w-3.5 opacity-80" />
+              Sync
+            </TabsTrigger>
+
+            <span
+              className="h-4 w-px bg-border/75 mx-1 shrink-0"
+              aria-hidden="true"
+            />
+
+            <TabsTrigger
+              value="plugins"
+              className="text-xs px-3 py-1.5 shrink-0 whitespace-nowrap data-[state=active]:text-primary data-[state=active]:ring-primary/25"
+            >
+              <Puzzle className="h-3.5 w-3.5 opacity-80" />
               Plugins
             </TabsTrigger>
             <TabsTrigger
-              value="sync"
-              className="gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-all data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-sm data-[state=active]:font-semibold shrink-0"
-            >
-              <RefreshCw className="h-3.5 w-3.5 opacity-70" />
-              Sync
-            </TabsTrigger>
-            <TabsTrigger
-              value="tools"
-              className="gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-all data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-sm data-[state=active]:font-semibold shrink-0"
-            >
-              <Wrench className="h-3.5 w-3.5 opacity-70" />
-              Tools
-            </TabsTrigger>
-            <TabsTrigger
-              value="drift"
-              className="gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-all data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-sm data-[state=active]:font-semibold shrink-0"
-            >
-              <GitCompare className="h-3.5 w-3.5 opacity-70" />
-              Drift
-            </TabsTrigger>
-            <TabsTrigger
               value="themes"
-              className="gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-all data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-sm data-[state=active]:font-semibold shrink-0"
+              className="text-xs px-3 py-1.5 shrink-0 whitespace-nowrap data-[state=active]:text-primary data-[state=active]:ring-primary/25"
             >
-              <Palette className="h-3.5 w-3.5 opacity-70" />
+              <Palette className="h-3.5 w-3.5 opacity-80" />
               Themes
             </TabsTrigger>
             <TabsTrigger
-              value="files-config"
-              className="gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-all data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-sm data-[state=active]:font-semibold shrink-0"
-            >
-              <FileCog className="h-3.5 w-3.5 opacity-70" />
-              Files & Config
-            </TabsTrigger>
-            <TabsTrigger
               value="wp-core"
-              className="gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-all data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-sm data-[state=active]:font-semibold shrink-0"
+              className="text-xs px-3 py-1.5 shrink-0 whitespace-nowrap data-[state=active]:text-primary data-[state=active]:ring-primary/25"
             >
-              <Cpu className="h-3.5 w-3.5 opacity-70" />
+              <Cpu className="h-3.5 w-3.5 opacity-80" />
               WP Core
             </TabsTrigger>
             <TabsTrigger
-              value="security"
-              className="gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-all data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-sm data-[state=active]:font-semibold shrink-0"
+              value="tools"
+              className="text-xs px-3 py-1.5 shrink-0 whitespace-nowrap data-[state=active]:text-primary data-[state=active]:ring-primary/25"
             >
-              <Shield className="h-3.5 w-3.5 opacity-70" />
+              <Wrench className="h-3.5 w-3.5 opacity-80" />
+              Tools
+            </TabsTrigger>
+            <TabsTrigger
+              value="files-config"
+              className="text-xs px-3 py-1.5 shrink-0 whitespace-nowrap data-[state=active]:text-primary data-[state=active]:ring-primary/25"
+            >
+              <FileCog className="h-3.5 w-3.5 opacity-80" />
+              Files &amp; Config
+            </TabsTrigger>
+
+            <span
+              className="h-4 w-px bg-border/75 mx-1 shrink-0"
+              aria-hidden="true"
+            />
+
+            <TabsTrigger
+              value="security"
+              className="text-xs px-3 py-1.5 shrink-0 whitespace-nowrap data-[state=active]:text-primary data-[state=active]:ring-primary/25"
+            >
+              <Shield className="h-3.5 w-3.5 opacity-80" />
               Security
             </TabsTrigger>
             <TabsTrigger
-              value="activity"
-              className="gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-all data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-sm data-[state=active]:font-semibold shrink-0"
+              value="drift"
+              className="text-xs px-3 py-1.5 shrink-0 whitespace-nowrap data-[state=active]:text-primary data-[state=active]:ring-primary/25"
             >
-              <ListChecks className="h-3.5 w-3.5 opacity-70" />
+              <GitCompare className="h-3.5 w-3.5 opacity-80" />
+              Drift
+            </TabsTrigger>
+            <TabsTrigger
+              value="activity"
+              className="text-xs px-3 py-1.5 shrink-0 whitespace-nowrap data-[state=active]:text-primary data-[state=active]:ring-primary/25"
+            >
+              <ListChecks className="h-3.5 w-3.5 opacity-80" />
               History
             </TabsTrigger>
           </TabsList>
@@ -1284,6 +1386,44 @@ export function ProjectDetailPage() {
         environments={environments}
         onConfirm={(selections) => restoreMutation.mutate(selections)}
         isPending={restoreMutation.isPending}
+      />
+
+      <AlertDialog
+        open={discardNotesOpen}
+        onOpenChange={setDiscardNotesOpen}
+        title="Discard unsaved notes?"
+        description="You have unsaved edits to Project Notes. Leaving now will discard your changes."
+        confirmLabel="Discard Changes"
+        confirmVariant="destructive"
+        onConfirm={() => {
+          setDiscardNotesOpen(false);
+          setIsEditingNotes(false);
+          setNotesText(project.notes ?? "");
+        }}
+      />
+
+      <AlertDialog
+        open={deleteLinkIndex !== null}
+        onOpenChange={(open) => !open && setDeleteLinkIndex(null)}
+        title="Delete Quick Link"
+        description={
+          deleteLinkIndex !== null && project.links?.[deleteLinkIndex]
+            ? `Remove "${project.links[deleteLinkIndex].label}" from Quick Links & Credentials?`
+            : "Remove this quick link?"
+        }
+        confirmLabel="Delete"
+        confirmVariant="destructive"
+        isPending={updateProjectMutation.isPending}
+        onConfirm={() => {
+          if (deleteLinkIndex === null) return;
+          const updated = (project.links ?? []).filter(
+            (_, i) => i !== deleteLinkIndex,
+          );
+          updateProjectMutation.mutate(
+            { links: updated },
+            { onSuccess: () => setDeleteLinkIndex(null) },
+          );
+        }}
       />
     </div>
   );

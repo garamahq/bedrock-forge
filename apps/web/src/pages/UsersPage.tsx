@@ -334,7 +334,7 @@ export function UsersPage() {
                   | "secondary"
                   | "outline"
               }
-              className="capitalize text-[10px] h-4 px-1.5"
+              className="capitalize text-xs px-2 py-0.5"
             >
               <Shield className="h-2.5 w-2.5 mr-1" />
               {role}
@@ -393,7 +393,12 @@ export function UsersPage() {
         renderActions={(user) => (
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <Button variant="ghost" size="icon" className="h-7 w-7">
+              <Button
+                variant="ghost"
+                size="icon"
+                className="h-8 w-8"
+                aria-label={`Actions for ${user.name}`}
+              >
                 <MoreHorizontal className="h-4 w-4" />
               </Button>
             </DropdownMenuTrigger>

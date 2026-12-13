@@ -79,8 +79,8 @@ export function useAddTagMutation(projectId: number, envId: number) {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["environments", projectId] });
     },
-    onError: () => {
-      toast({ title: "Failed to add tag", variant: "destructive" });
+    onError: (err: unknown) => {
+      showEnhancedErrorToast(err, "Failed to add tag");
     },
   });
 }
@@ -92,8 +92,8 @@ export function useRemoveTagMutation(projectId: number, envId: number) {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["environments", projectId] });
     },
-    onError: () => {
-      toast({ title: "Failed to remove tag", variant: "destructive" });
+    onError: (err: unknown) => {
+      showEnhancedErrorToast(err, "Failed to remove tag");
     },
   });
 }
@@ -112,8 +112,8 @@ export function useDeleteEnvironmentMutation(projectId: number) {
         description: result.message,
       });
     },
-    onError: () => {
-      toast({ title: "Delete failed", variant: "destructive" });
+    onError: (err: unknown) => {
+      showEnhancedErrorToast(err, "Delete failed");
     },
   });
 }
@@ -136,8 +136,8 @@ export function usePluginScanMutation() {
     onSuccess: () => {
       toast({ title: "Plugin scan queued" });
     },
-    onError: () => {
-      toast({ title: "Failed to start scan", variant: "destructive" });
+    onError: (err: unknown) => {
+      showEnhancedErrorToast(err, "Failed to start scan");
     },
   });
 }

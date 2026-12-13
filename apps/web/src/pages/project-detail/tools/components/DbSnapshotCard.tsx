@@ -56,7 +56,7 @@ export function DbSnapshotCard({
     onSuccess: (data) => {
       setSnapshot(data);
       toast({
-        title: "📸 Snapshot Created",
+        title: "Snapshot Created",
         description: `Exported ${data.filename} (${formatBytes(data.sizeBytes)}) in ${(data.durationMs / 1000).toFixed(1)}s`,
       });
     },
@@ -137,11 +137,11 @@ export function DbSnapshotCard({
           <div className="rounded-lg border border-border/50 bg-muted/30 p-3.5 space-y-2.5">
             <div className="flex items-center justify-between flex-wrap gap-2">
               <div className="flex items-center gap-2">
-                <CheckCircle2 className="h-4 w-4 text-green-500 shrink-0" />
+                <CheckCircle2 className="h-4 w-4 text-success shrink-0" />
                 <span className="font-mono text-xs font-semibold text-foreground truncate max-w-xs">
                   {snapshot.filename}
                 </span>
-                <Badge variant="outline" className="text-[10px] font-mono border-border/60">
+                <Badge variant="outline" className="text-xs font-mono border-border/60">
                   {formatBytes(snapshot.sizeBytes)}
                 </Badge>
               </div>
@@ -155,23 +155,23 @@ export function DbSnapshotCard({
                   size="sm"
                   variant="outline"
                   onClick={handleDownload}
-                  className="h-7 text-xs gap-1 px-2.5"
+                  className="text-xs gap-1.5 px-2.5"
                 >
-                  <Download className="h-3 w-3" />
+                  <Download className="h-3.5 w-3.5" />
                   <span>Download SQL</span>
                 </Button>
               </div>
             </div>
 
-            <div className="text-[11px] text-muted-foreground flex items-center gap-1.5 font-mono">
-              <HardDrive className="h-3 w-3 shrink-0 opacity-70" />
+            <div className="text-xs text-muted-foreground flex items-center gap-1.5 font-mono">
+              <HardDrive className="h-3.5 w-3.5 shrink-0 opacity-70" />
               <span className="truncate">{snapshot.path}</span>
             </div>
           </div>
         ) : (
           <div className="flex items-center justify-between text-xs text-muted-foreground py-1">
             <span>No snapshot taken during this session.</span>
-            <span className="text-[11px] opacity-70">Saved to server's .forge-backups/db-snapshots/</span>
+            <span className="text-xs opacity-75">Saved to server&apos;s .forge-backups/db-snapshots/</span>
           </div>
         )}
       </CardContent>

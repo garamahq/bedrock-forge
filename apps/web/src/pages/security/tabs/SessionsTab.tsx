@@ -68,13 +68,14 @@ export function SessionsTab() {
           Sign out all devices
         </Button>
       </div>
-      <div className="border rounded-md overflow-hidden">
+      <div className="rounded-xl border border-border/75 bg-card overflow-hidden shadow-2xs">
         {isLoading ? (
           <div className="flex justify-center py-8">
             <RefreshCw className="h-5 w-5 animate-spin text-muted-foreground" />
           </div>
         ) : (
-          <table className="w-full text-sm">
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
             <thead>
               <tr className="border-b bg-muted/50">
                 <th className="text-left px-3 py-2 text-xs font-medium text-muted-foreground">
@@ -121,7 +122,7 @@ export function SessionsTab() {
                     <Button
                       variant="ghost"
                       size="sm"
-                      className="h-7 px-2 text-xs text-destructive hover:text-destructive"
+                      className="text-destructive hover:text-destructive hover:bg-destructive/10"
                       onClick={() => revokeMutation.mutate(s.id)}
                       disabled={
                         revokeMutation.isPending &&
@@ -135,6 +136,7 @@ export function SessionsTab() {
               ))}
             </tbody>
           </table>
+          </div>
         )}
       </div>
     </div>

@@ -7,9 +7,13 @@ import { InjectQueue } from "@nestjs/bullmq";
 import { Queue } from "bullmq";
 import { JOB_TYPES, QUEUES } from "@bedrock-forge/shared";
 import { CustomPluginsRepository } from "./custom-plugins.repository";
-import { GithubService } from "./github.service";
+import {
+  GithubService,
+  normalizeGithubRepoUrlInput,
+} from "./github.service";
 import { CreateCustomPluginDto } from "./dto/create-custom-plugin.dto";
 import { UpdateCustomPluginDto } from "./dto/update-custom-plugin.dto";
+import { PreviewReleaseDto } from "./dto/preview-release.dto";
 import { JobOrchestratorService } from "../job-executions/job-orchestrator.service";
 
 @Injectable()
@@ -42,12 +46,36 @@ export class CustomPluginsService {
   }
 
   create(dto: CreateCustomPluginDto) {
-    return this.repo.create(dto);
+    return this.repo.create({
+      ...dto,
+      repo_url: normalizeGithubRepoUrlInput(dto.repo_url),
+    });
   }
 
   async update(id: number, dto: UpdateCustomPluginDto) {
     await this.findById(id);
-    return this.repo.update(BigInt(id), dto);
+    return this.repo.update(BigInt(id), {
+      ...dto,
+      ...(dto.repo_url !== undefined && {
+        repo_url: normalizeGithubRepoUrlInput(dto.repo_url),
+      }),
+    });
+  }
+
+  async previewRelease(dto: PreviewReleaseDto) {
+    const normalizedRepoUrl = normalizeGithubRepoUrlInput(dto.repo_url);
+    const inspected = await this.github.inspectRepoRelease(
+      normalizedRepoUrl,
+      dto.repo_path ?? ".",
+      dto.type ?? "plugin",
+      dto.slug,
+    );
+    return {
+      normalized_repo_url: normalizedRepoUrl,
+      latest_version: inspected.latestVersion,
+      has_token: inspected.hasToken,
+      error: inspected.error,
+    };
   }
 
   async delete(id: number) {
@@ -149,6 +177,7 @@ export class CustomPluginsService {
       plugin.type,
       plugin.slug,
     );
+    await this.repo.updateLatestVersion(BigInt(id), latestVersion);
     const result = await this.repo.updateLatestVersionForInstallations(
       BigInt(id),
       latestVersion,

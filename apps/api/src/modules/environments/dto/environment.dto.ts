@@ -139,6 +139,12 @@ export class CreateEnvironmentDto {
       "protected_post_types entries may only contain letters, numbers, underscores, and hyphens",
   })
   protected_post_types?: string[];
+
+  /** Detected or configured PHP version (e.g. "8.3" or "8.3.14") */
+  @IsOptional()
+  @IsString()
+  @MaxLength(24)
+  php_version?: string;
 }
 
 export class UpdateEnvironmentDto extends PartialType(CreateEnvironmentDto) {}

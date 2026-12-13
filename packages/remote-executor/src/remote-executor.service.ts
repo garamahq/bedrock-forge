@@ -63,6 +63,8 @@ function isRetryableChannelError(err: unknown): boolean {
     (err.message === "Not connected" ||
       err.message.includes("Channel open failure") ||
       err.message.includes("open failed") ||
+      err.message.includes("Unable to start SFTP") ||
+      err.message.includes("before exec channel opened") ||
       err.message === "Unable to exec")
   );
 }
@@ -271,12 +273,40 @@ export class RemoteExecutorService {
       let channelRef: Parameters<Parameters<Client["exec"]>[1]>[1] | null =
         null;
 
+      let channelOpened = false;
+
+      const onPreOpenClose = () => {
+        if (!channelOpened) {
+          settle(() =>
+            reject(new Error("SSH connection closed before exec channel opened")),
+          );
+        }
+      };
+
+      const onPreOpenError = (err: Error) => {
+        if (!channelOpened) {
+          settle(() =>
+            reject(
+              err instanceof Error
+                ? err
+                : new Error("SSH connection error before exec channel opened"),
+            ),
+          );
+        }
+      };
+
+      const cleanupPreOpenListeners = () => {
+        client.removeListener("close", onPreOpenClose);
+        client.removeListener("error", onPreOpenError);
+      };
+
       const settle = (fn: () => void) => {
         if (!settled) {
           settled = true;
           clearTimeout(flatTimer);
           clearTimeout(idleTimer);
           clearTimeout(maxTimer);
+          cleanupPreOpenListeners();
           fn();
         }
       };
@@ -341,11 +371,16 @@ export class RemoteExecutorService {
 
       if (idleTimeoutMs) resetIdle(); // start immediately
 
+      client.once("close", onPreOpenClose);
+      client.once("error", onPreOpenError);
+
       client.exec(command, (err, stream) => {
+        cleanupPreOpenListeners();
         if (err) {
           settle(() => reject(err));
           return;
         }
+        channelOpened = true;
         channelRef = stream;
 
         stream.on("data", (data: Buffer) => {

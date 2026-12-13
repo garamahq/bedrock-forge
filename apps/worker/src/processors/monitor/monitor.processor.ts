@@ -12,6 +12,7 @@ import { PrismaService } from "../../prisma/prisma.service";
 import { EncryptionService } from "../../encryption/encryption.service";
 import {
   isHttpStatusWorking,
+  isMonitorWorking,
   JOB_TYPES,
   LighthouseAuditPayloadSchema,
   MonitorCheckPayloadSchema,
@@ -20,6 +21,10 @@ import {
   type LighthouseAuditPayload,
 } from "@bedrock-forge/shared";
 import { toPrismaJsonValue } from "../../utils/prisma-json";
+import {
+  createFatalMarkerScanner,
+  MAX_MONITOR_FATAL_SCAN_BYTES,
+} from "../../utils/site-health";
 
 const DEFAULT_MAX_KEYWORD_BODY_BYTES = 2 * 1024 * 1024;
 
@@ -34,6 +39,27 @@ interface HttpCheckResult {
   responseMs: number;
   keywordFound?: boolean | null;
   keywordTruncated?: boolean;
+  fatalMarker?: string | null;
+}
+
+function isRedirectStatus(statusCode: number): boolean {
+  return statusCode >= 300 && statusCode < 400;
+}
+
+function isTextualContentType(rawHeader: string | string[] | undefined): boolean {
+  const value = Array.isArray(rawHeader) ? rawHeader[0] : rawHeader;
+  if (!value) return true;
+  const mime = value.split(";")[0].trim().toLowerCase();
+  if (!mime) return true;
+  return mime.startsWith("text/") || mime === "application/xhtml+xml";
+}
+
+function destroyHttpResponse(res: http.IncomingMessage): void {
+  if (typeof res.destroy === "function") {
+    res.destroy();
+  } else {
+    res.resume();
+  }
 }
 
 interface SslCheckResult {
@@ -87,6 +113,27 @@ export class MonitorProcessor extends WorkerHost {
     let responseBody = "";
     let httpKeywordFound: boolean | null | undefined = undefined;
     let httpKeywordTruncated = false;
+    let fatalMarker: string | null = null;
+
+    const applyHttpResult = (result: HttpCheckResult): void => {
+      statusCode = result.statusCode;
+      responseTimeMs = result.responseMs;
+      responseBody = result.body;
+      httpKeywordFound = result.keywordFound;
+      httpKeywordTruncated = Boolean(result.keywordTruncated);
+      fatalMarker = result.fatalMarker ?? null;
+      isUp = isHttpStatusWorking(result.statusCode) && !fatalMarker;
+    };
+
+    const applyHttpFailure = (elapsedMs: number): void => {
+      isUp = false;
+      statusCode = 0;
+      responseTimeMs = elapsedMs;
+      responseBody = "";
+      httpKeywordFound = undefined;
+      httpKeywordTruncated = false;
+      fatalMarker = null;
+    };
 
     const monitor = await this.prisma.monitor.findUnique({
       where: { id: BigInt(monitorId) },
@@ -128,8 +175,10 @@ export class MonitorProcessor extends WorkerHost {
 
     // Capture previous state before running the check
     const prevIsUp =
-      monitor.last_checked_at !== null && monitor.last_status !== null
-        ? isHttpStatusWorking(monitor.last_status)
+      monitor.last_checked_at !== null &&
+      (monitor.last_status !== null ||
+        (monitor.last_is_up !== null && monitor.last_is_up !== undefined))
+        ? isMonitorWorking(monitor)
         : null;
 
     const url = monitor.environment.url;
@@ -141,48 +190,28 @@ export class MonitorProcessor extends WorkerHost {
 
     try {
       const result = await this.checkHttp(url, timeout, httpOptions);
-      statusCode = result.statusCode;
-      responseTimeMs = result.responseMs;
-      responseBody = result.body;
-      httpKeywordFound = result.keywordFound;
-      httpKeywordTruncated = Boolean(result.keywordTruncated);
-      isUp = isHttpStatusWorking(result.statusCode);
+      applyHttpResult(result);
     } catch {
-      isUp = false;
-      statusCode = 0;
-      responseTimeMs = Date.now() - start;
-      responseBody = "";
-      httpKeywordFound = undefined;
-      httpKeywordTruncated = false;
+      applyHttpFailure(Date.now() - start);
     }
 
     // Confirmation retry: if first check failed, wait 5 s then try once more
     if (!isUp) {
       this.logger.warn(
-        `Monitor ${monitorId}: first check failed (HTTP ${statusCode ?? 0}) — retrying in 5 s`,
+        `Monitor ${monitorId}: first check failed (${fatalMarker ? `fatal marker on HTTP ${statusCode ?? 0}` : `HTTP ${statusCode ?? 0}`}) — retrying in 5 s`,
       );
       await new Promise((resolve) => setTimeout(resolve, 5_000));
       const retryStart = Date.now();
       try {
         const retryResult = await this.checkHttp(url, timeout, httpOptions);
-        statusCode = retryResult.statusCode;
-        responseTimeMs = retryResult.responseMs;
-        responseBody = retryResult.body;
-        httpKeywordFound = retryResult.keywordFound;
-        httpKeywordTruncated = Boolean(retryResult.keywordTruncated);
-        isUp = isHttpStatusWorking(retryResult.statusCode);
+        applyHttpResult(retryResult);
         if (isUp) {
           this.logger.log(
             `Monitor ${monitorId}: retry succeeded (HTTP ${statusCode}) — not marking as down`,
           );
         }
       } catch {
-        isUp = false;
-        statusCode = 0;
-        responseTimeMs = Date.now() - retryStart;
-        responseBody = "";
-        httpKeywordFound = undefined;
-        httpKeywordTruncated = false;
+        applyHttpFailure(Date.now() - retryStart);
         this.logger.warn(
           `Monitor ${monitorId}: retry also failed — confirming down`,
         );
@@ -199,24 +228,14 @@ export class MonitorProcessor extends WorkerHost {
       const confirmationStart = Date.now();
       try {
         const confirmation = await this.checkHttp(url, timeout, httpOptions);
-        statusCode = confirmation.statusCode;
-        responseTimeMs = confirmation.responseMs;
-        responseBody = confirmation.body;
-        httpKeywordFound = confirmation.keywordFound;
-        httpKeywordTruncated = Boolean(confirmation.keywordTruncated);
-        isUp = isHttpStatusWorking(confirmation.statusCode);
+        applyHttpResult(confirmation);
         if (!isUp) {
           this.logger.warn(
             `Monitor ${monitorId}: recovery confirmation failed (HTTP ${statusCode}) — keeping monitor down`,
           );
         }
       } catch {
-        isUp = false;
-        statusCode = 0;
-        responseTimeMs = Date.now() - confirmationStart;
-        responseBody = "";
-        httpKeywordFound = undefined;
-        httpKeywordTruncated = false;
+        applyHttpFailure(Date.now() - confirmationStart);
         this.logger.warn(
           `Monitor ${monitorId}: recovery confirmation failed — keeping monitor down`,
         );
@@ -296,6 +315,11 @@ export class MonitorProcessor extends WorkerHost {
       data: {
         last_checked_at: checkedAt,
         last_status: statusCode,
+        last_is_up: isUp,
+        last_error:
+          !isUp && fatalMarker
+            ? `Fatal error marker found: "${fatalMarker}"`
+            : null,
         last_response_ms: responseTimeMs,
         uptime_pct: uptime,
         // Cache latest advanced check results on the monitor (clear stale values when check fails)
@@ -455,8 +479,9 @@ export class MonitorProcessor extends WorkerHost {
             event_type: "down",
             status_code: statusCode,
             response_ms: responseTimeMs,
-            message:
-              statusCode === 0
+            message: fatalMarker
+              ? `Fatal PHP/WordPress error on HTTP ${statusCode ?? 0}: ${fatalMarker}`
+              : statusCode === 0
                 ? "Request timed out or connection refused"
                 : `HTTP ${statusCode} — site unreachable`,
           },
@@ -470,6 +495,7 @@ export class MonitorProcessor extends WorkerHost {
         url,
         statusCode: statusCode ?? 0,
         responseMs: responseTimeMs ?? 0,
+        ...(fatalMarker && !isUp ? { fatalMarker } : {}),
         transition: isUp ? "recovered" : "went_down",
         checkedAt: checkedAt.toISOString(),
       });
@@ -844,86 +870,180 @@ export class MonitorProcessor extends WorkerHost {
         reject(err instanceof Error ? err : new Error(String(err)));
       };
 
-      const req = mod.get(url, { timeout }, (res) => {
-        const statusCode = res.statusCode ?? 0;
+      const req = mod.get(
+        url,
+        {
+          timeout,
+          headers: {
+            "Accept-Encoding": "identity",
+            "User-Agent": "BedrockForge-Monitor/1.0",
+          },
+        },
+        (res) => {
+          const statusCode = res.statusCode ?? 0;
+          const shouldScanFatal =
+            !isRedirectStatus(statusCode) &&
+            isTextualContentType(res.headers?.["content-type"]);
 
-        // Availability-only check (#106): do not buffer response body chunks.
-        if (!keyword) {
-          if (typeof res.destroy === "function") {
-            res.destroy();
-          } else {
-            res.resume();
-          }
-          finish({
-            statusCode,
-            body: "",
-            responseMs: Date.now() - start,
-            keywordFound: null,
-          });
-          return;
-        }
-
-        // Bounded streaming keyword matcher (#106): keep only an overlap tail
-        // of (keyword.length - 1) chars so arbitrarily large pages use O(1) RAM.
-        const decoder = new StringDecoder("utf8");
-        const overlapLen = Math.max(0, keyword.length - 1);
-        let tail = "";
-        let bytesRead = 0;
-
-        res.on("data", (chunk: Buffer) => {
-          if (settled) return;
-          bytesRead += chunk.length;
-          const combined = tail + decoder.write(chunk);
-
-          if (combined.includes(keyword)) {
-            if (typeof res.destroy === "function") {
-              res.destroy();
-            }
-            finish({
-              statusCode,
-              body: "",
-              responseMs: Date.now() - start,
-              keywordFound: true,
-              keywordTruncated: false,
-            });
-            return;
-          }
-
-          if (bytesRead > maxBodyBytes) {
-            if (typeof res.destroy === "function") {
-              res.destroy();
-            }
+          // Non-textual / redirect availability-only check (#106): do not read body chunks.
+          if (!keyword && !shouldScanFatal) {
             finish({
               statusCode,
               body: "",
               responseMs: Date.now() - start,
               keywordFound: null,
-              keywordTruncated: true,
+              fatalMarker: null,
             });
+            destroyHttpResponse(res);
             return;
           }
 
-          tail = overlapLen > 0 ? combined.slice(-overlapLen) : "";
-        });
+          // Bounded 64 KB fatal-marker scan when !keyword (#106 O(1) memory).
+          if (!keyword) {
+            const decoder = new StringDecoder("utf8");
+            const fatalScanner = createFatalMarkerScanner();
+            let bytesScanned = 0;
 
-        res.on("end", () => {
-          if (settled) return;
-          const finalText = tail + decoder.end();
-          finish({
-            statusCode,
-            body: "",
-            responseMs: Date.now() - start,
-            keywordFound: finalText.includes(keyword),
-            keywordTruncated: false,
+            res.on("data", (chunk: Buffer) => {
+              if (settled) return;
+              const remaining = MAX_MONITOR_FATAL_SCAN_BYTES - bytesScanned;
+              if (remaining <= 0) {
+                finish({
+                  statusCode,
+                  body: "",
+                  responseMs: Date.now() - start,
+                  keywordFound: null,
+                  fatalMarker: fatalScanner.finish(),
+                });
+                destroyHttpResponse(res);
+                return;
+              }
+
+              const slice =
+                chunk.length > remaining ? chunk.subarray(0, remaining) : chunk;
+              bytesScanned += slice.length;
+              const reachedCap = bytesScanned >= MAX_MONITOR_FATAL_SCAN_BYTES;
+              const text = reachedCap
+                ? decoder.write(slice) + decoder.end()
+                : decoder.write(slice);
+              const marker = fatalScanner.push(text);
+
+              if (marker || reachedCap) {
+                finish({
+                  statusCode,
+                  body: "",
+                  responseMs: Date.now() - start,
+                  keywordFound: null,
+                  fatalMarker: marker ?? fatalScanner.finish(),
+                });
+                destroyHttpResponse(res);
+              }
+            });
+
+            const completeFatalScan = () => {
+              if (settled) return;
+              const tailText = decoder.end();
+              const marker =
+                fatalScanner.push(tailText) ?? fatalScanner.finish();
+              finish({
+                statusCode,
+                body: "",
+                responseMs: Date.now() - start,
+                keywordFound: null,
+                fatalMarker: marker,
+              });
+            };
+
+            res.on("end", completeFatalScan);
+            res.on("close", completeFatalScan);
+            res.on("error", fail);
+            return;
+          }
+
+          // Bounded streaming keyword matcher (#106) + parallel fatal-marker scan:
+          // keep only tiny overlap tails so arbitrarily large pages use O(1) RAM.
+          const decoder = new StringDecoder("utf8");
+          const fatalScanner = shouldScanFatal
+            ? createFatalMarkerScanner()
+            : null;
+          const overlapLen = Math.max(0, keyword.length - 1);
+          let tail = "";
+          let bytesRead = 0;
+
+          res.on("data", (chunk: Buffer) => {
+            if (settled) return;
+            bytesRead += chunk.length;
+            const decodedChunk = decoder.write(chunk);
+            const marker = fatalScanner?.push(decodedChunk) ?? null;
+
+            if (marker) {
+              finish({
+                statusCode,
+                body: "",
+                responseMs: Date.now() - start,
+                keywordFound: false,
+                keywordTruncated: false,
+                fatalMarker: marker,
+              });
+              destroyHttpResponse(res);
+              return;
+            }
+
+            const combined = tail + decodedChunk;
+            if (combined.includes(keyword)) {
+              finish({
+                statusCode,
+                body: "",
+                responseMs: Date.now() - start,
+                keywordFound: true,
+                keywordTruncated: false,
+                fatalMarker: fatalScanner?.finish() ?? null,
+              });
+              destroyHttpResponse(res);
+              return;
+            }
+
+            if (bytesRead > maxBodyBytes) {
+              finish({
+                statusCode,
+                body: "",
+                responseMs: Date.now() - start,
+                keywordFound: null,
+                keywordTruncated: true,
+                fatalMarker: fatalScanner?.finish() ?? null,
+              });
+              destroyHttpResponse(res);
+              return;
+            }
+
+            tail = overlapLen > 0 ? combined.slice(-overlapLen) : "";
           });
-        });
 
-        res.on("error", fail);
-      });
+          const completeKeywordScan = () => {
+            if (settled) return;
+            const endText = decoder.end();
+            const marker =
+              fatalScanner?.push(endText) ?? fatalScanner?.finish() ?? null;
+            const finalText = tail + endText;
+            finish({
+              statusCode,
+              body: "",
+              responseMs: Date.now() - start,
+              keywordFound: marker ? false : finalText.includes(keyword),
+              keywordTruncated: false,
+              fatalMarker: marker,
+            });
+          };
+
+          res.on("end", completeKeywordScan);
+          res.on("close", completeKeywordScan);
+          res.on("error", fail);
+        },
+      );
       req.on("error", fail);
       req.on("timeout", () => {
-        req.destroy();
         fail(new Error("Request timed out"));
+        req.destroy();
       });
     });
   }

@@ -1,6 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, render, screen, waitFor } from "@testing-library/react";
-import { MemoryRouter } from "react-router-dom";
+import userEvent from "@testing-library/user-event";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { useAuthStore } from "@/store/auth.store";
 import { Header } from "./Header";
@@ -175,5 +176,86 @@ describe("Header notification session isolation (#103)", () => {
     expect(
       screen.getByRole("button", { name: "Notifications" }),
     ).toBeInTheDocument();
+  });
+
+  it("marks unread notification as read and navigates to action_url on click, and shows Open Notification Inbox for non-admins", async () => {
+    const user = userEvent.setup();
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    const invalidateSpy = vi.spyOn(queryClient, "invalidateQueries");
+
+    apiGetMock.mockImplementation((path: string) => {
+      if (path === "/notifications/inbox/unread-count") {
+        return Promise.resolve({ count: 1 });
+      }
+      if (path === "/notifications/inbox?limit=10") {
+        return Promise.resolve({
+          data: [
+            {
+              id: 55,
+              type: "monitor.down",
+              title: "Site is down",
+              message: "https://site.test returned HTTP 200",
+              is_read: false,
+              action_url: "/monitors/14",
+              created_at: new Date().toISOString(),
+            },
+          ],
+        });
+      }
+      return Promise.resolve({ data: [] });
+    });
+    apiPostMock.mockResolvedValue({ ok: true });
+
+    useAuthStore.setState({
+      user: {
+        id: 3,
+        email: "viewer@example.test",
+        name: "Viewer User",
+        roles: ["client"],
+      },
+      accessToken: "token-3",
+    });
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter initialEntries={["/dashboard"]}>
+          <Routes>
+            <Route path="/dashboard" element={<Header />} />
+            <Route
+              path="/monitors/:id"
+              element={<div>Monitor Target Page</div>}
+            />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+
+    const bellButton = await screen.findByRole("button", {
+      name: "Notifications, 1 unread",
+    });
+    await user.click(bellButton);
+
+    const inboxLink = await screen.findByRole("menuitem", {
+      name: /Open Notification Inbox/i,
+    });
+    expect(inboxLink).toHaveAttribute("href", "/inbox");
+
+    const itemButton = screen.getByRole("menuitem", {
+      name: /Site is down/i,
+    });
+    await user.click(itemButton);
+
+    await waitFor(() => {
+      expect(apiPostMock).toHaveBeenCalledWith(
+        "/notifications/inbox/55/read",
+        {},
+      );
+    });
+    expect(invalidateSpy).toHaveBeenCalledWith(
+      expect.objectContaining({ queryKey: ["notifications-unread", 3] }),
+    );
+    expect(await screen.findByText("Monitor Target Page")).toBeVisible();
   });
 });

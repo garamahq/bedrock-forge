@@ -6,7 +6,7 @@ if (PHP_VERSION_ID < 70400) {
     exit(1);
 }
 
-$opts = getopt('', ['action:', 'docroot:', 'slug:', 'repo-url:', 'repo-path::', 'type::', 'github-token::']);
+$opts = getopt('', ['action:', 'docroot:', 'slug:', 'repo-url:', 'repo-path::', 'type::', 'github-token::', 'tag::']);
 $action = $opts['action'] ?? '';
 $docroot = rtrim($opts['docroot'] ?? '', '/');
 $slug = $opts['slug'] ?? '';
@@ -14,6 +14,7 @@ $repoUrl = $opts['repo-url'] ?? '';
 $repoPath = trim($opts['repo-path'] ?? '.', '/');
 $type = $opts['type'] ?? 'plugin';
 $token = $opts['github-token'] ?? '';
+$tag = trim($opts['tag'] ?? '');
 
 if (!in_array($action, ['add', 'update', 'remove'], true)) bail('Invalid action');
 if (!is_dir($docroot)) bail('Invalid docroot');
@@ -21,6 +22,7 @@ if (!preg_match('/^[a-z0-9_-]+$/', $slug)) bail('Invalid slug');
 if (!in_array($type, ['plugin', 'theme'], true)) bail('Invalid type');
 if (!preg_match('#^(?:git@github\.com:|https://github\.com/)[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+(?:\.git)?$#', $repoUrl)) bail('Invalid GitHub repository URL');
 if ($repoPath !== '.' && !preg_match('#^[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)*$#', $repoPath)) bail('Invalid repository path');
+if ($tag !== '' && ($tag[0] === '-' || strpos($tag, '..') !== false || !preg_match('/^[A-Za-z0-9._\/@-]+$/', $tag))) bail('Invalid release tag');
 
 $isBedrock = is_dir($docroot . '/web/app');
 $base = $docroot . ($type === 'theme'
@@ -51,7 +53,8 @@ try {
     if (substr($httpsUrl, -4) !== '.git') $httpsUrl .= '.git';
     $cloneUrl = $httpsUrl;
     if ($token !== '') $cloneUrl = preg_replace('#^https://#', 'https://x-access-token:' . rawurlencode($token) . '@', $httpsUrl);
-    run('git clone --depth=1 --quiet ' . escapeshellarg($cloneUrl) . ' ' . escapeshellarg($checkout));
+    $branchArg = $tag !== '' ? ' --branch ' . escapeshellarg($tag) : '';
+    run('git clone --depth=1' . $branchArg . ' --quiet ' . escapeshellarg($cloneUrl) . ' ' . escapeshellarg($checkout));
     $commit = trim(run('git -C ' . escapeshellarg($checkout) . ' rev-parse HEAD'));
 
     $source = $repoPath === '.' ? $checkout : $checkout . '/' . $repoPath;
@@ -68,6 +71,7 @@ try {
         'type' => $type,
         'repo_url' => $repoUrl,
         'repo_path' => $repoPath,
+        'release_tag' => $tag !== '' ? $tag : null,
         'commit' => $commit,
         'installed_at' => gmdate('c'),
     ], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES) . "\n");
@@ -79,7 +83,7 @@ try {
     restoreOwner($docroot, $target);
     if (is_dir($backup) || is_link($backup)) removeTree($backup);
     removeTree($work);
-    success(['commit' => $commit, 'target' => $target]);
+    success(['commit' => $commit, 'tag' => $tag !== '' ? $tag : null, 'target' => $target]);
 } catch (Throwable $e) {
     if ((is_dir($target) || is_link($target)) && $hadTarget && (is_dir($backup) || is_link($backup))) removeTree($target);
     if ($hadTarget && (is_dir($backup) || is_link($backup)) && !is_dir($target)) @rename($backup, $target);

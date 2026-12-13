@@ -20,6 +20,7 @@ import {
   WpDebugModeDto,
   WpLogsQueryDto,
   WpMaintenanceModeDto,
+  WpCoreUpdateDto,
 } from "./dto/wp-actions.dto";
 import { WpCliRunDto, WpSearchReplaceDto } from "./dto/wp-cli.dto";
 
@@ -121,7 +122,10 @@ export class WpActionsController {
   /** Enqueue a WP core update (wp core update + wp core update-db) */
   @Post("core/update")
   @HttpCode(HttpStatus.ACCEPTED)
-  coreUpdate(@Param("id", ParseIntPipe) id: number) {
-    return this.svc.enqueueCoreUpdate(id);
+  coreUpdate(
+    @Param("id", ParseIntPipe) id: number,
+    @Body() dto?: WpCoreUpdateDto,
+  ) {
+    return this.svc.enqueueCoreUpdate(id, dto);
   }
 }

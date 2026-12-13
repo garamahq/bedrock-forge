@@ -1,4 +1,5 @@
 @import 'tailwindcss';
+@custom-variant dark (&:where(.dark, .dark *));
 
 @theme inline {
 	--color-background: hsl(var(--background));
@@ -26,6 +27,14 @@
 	--color-border: hsl(var(--border));
 	--color-input: hsl(var(--input));
 	--color-ring: hsl(var(--ring));
+	--color-chart-1: hsl(var(--chart-1));
+	--color-chart-2: hsl(var(--chart-2));
+	--color-chart-3: hsl(var(--chart-3));
+	--color-chart-4: hsl(var(--chart-4));
+	--color-chart-5: hsl(var(--chart-5));
+	--font-sans: 'Inter', 'IBM Plex Sans Arabic', ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+	--font-display: 'Plus Jakarta Sans', 'IBM Plex Sans Arabic', 'Inter', ui-sans-serif, system-ui, sans-serif;
+	--font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 	--radius-sm: calc(var(--radius) - 4px);
 	--radius-md: calc(var(--radius) - 2px);
 	--radius-lg: var(--radius);
@@ -33,96 +42,152 @@
 
 @layer base {
 	:root {
-		--background: 210 40% 98%;
+		color-scheme: light;
+		--background: 210 25% 97.5%;
 		--foreground: 222 47% 11%;
 		--card: 0 0% 100%;
 		--card-foreground: 222 47% 11%;
 		--popover: 0 0% 100%;
 		--popover-foreground: 222 47% 11%;
-		--primary: 221 83% 53%;
+		--primary: 222 65% 48%;
 		--primary-foreground: 210 40% 98%;
-		--secondary: 210 40% 96%;
-		--secondary-foreground: 222 47% 11%;
-		--muted: 210 40% 95%;
-		--muted-foreground: 215 16% 47%;
-		--accent: 210 40% 94%;
-		--accent-foreground: 222 47% 11%;
-		--destructive: 0 84% 60%;
+		--secondary: 214 22% 92%;
+		--secondary-foreground: 222 40% 16%;
+		--muted: 214 20% 95%;
+		--muted-foreground: 215 16% 44%;
+		--accent: 214 24% 93%;
+		--accent-foreground: 222 40% 14%;
+		--destructive: 0 58% 48%;
 		--destructive-foreground: 210 40% 98%;
-		--success: 152 69% 38%;
+		--success: 158 38% 36%;
 		--success-foreground: 210 40% 98%;
-		--warning: 38 92% 43%;
+		--warning: 36 68% 42%;
 		--warning-foreground: 210 40% 98%;
-		--info: 199 89% 48%;
+		--info: 206 60% 44%;
 		--info-foreground: 210 40% 98%;
-		--border: 214 32% 91%;
-		--input: 214 32% 91%;
-		--ring: 221 83% 53%;
+		--border: 214 18% 88%;
+		--input: 214 18% 85%;
+		--ring: 222 65% 48%;
+		--chart-1: 222 65% 48%;
+		--chart-2: 206 60% 46%;
+		--chart-3: 158 38% 38%;
+		--chart-4: 36 68% 44%;
+		--chart-5: 0 58% 48%;
 		--radius: 0.625rem;
 	}
 
 	.dark {
-		--background: 224 71% 4%;
-		--foreground: 210 40% 98%;
-		--card: 224 71% 6%;
-		--card-foreground: 210 40% 98%;
-		--popover: 224 71% 6%;
-		--popover-foreground: 210 40% 98%;
-		--primary: 217 91% 60%;
-		--primary-foreground: 224 71% 4%;
-		--secondary: 222 47% 11%;
-		--secondary-foreground: 210 40% 98%;
-		--muted: 222 47% 10%;
-		--muted-foreground: 215 20% 65%;
-		--accent: 222 47% 13%;
-		--accent-foreground: 210 40% 98%;
-		--destructive: 0 84% 60%;
-		--destructive-foreground: 210 40% 98%;
-		--success: 152 69% 46%;
-		--success-foreground: 224 71% 4%;
-		--warning: 43 96% 56%;
-		--warning-foreground: 224 71% 4%;
-		--info: 199 95% 61%;
-		--info-foreground: 224 71% 4%;
-		--border: 217 33% 16%;
-		--input: 217 33% 16%;
-		--ring: 217 91% 60%;
+		color-scheme: dark;
+		--background: 222 22% 7%;
+		--foreground: 210 24% 95%;
+		--card: 222 20% 10%;
+		--card-foreground: 210 24% 95%;
+		--popover: 222 20% 12.5%;
+		--popover-foreground: 210 24% 95%;
+		--primary: 221 68% 60%;
+		--primary-foreground: 222 26% 8%;
+		--secondary: 222 18% 17%;
+		--secondary-foreground: 210 24% 93%;
+		--muted: 222 18% 13.5%;
+		--muted-foreground: 215 15% 63%;
+		--accent: 222 18% 16.5%;
+		--accent-foreground: 210 24% 95%;
+		--destructive: 0 56% 58%;
+		--destructive-foreground: 210 30% 98%;
+		--success: 158 32% 48%;
+		--success-foreground: 222 26% 8%;
+		--warning: 38 66% 55%;
+		--warning-foreground: 222 26% 8%;
+		--info: 206 54% 56%;
+		--info-foreground: 222 26% 8%;
+		--border: 220 15% 18%;
+		--input: 220 16% 20%;
+		--ring: 221 68% 60%;
+		--chart-1: 221 68% 60%;
+		--chart-2: 206 54% 56%;
+		--chart-3: 158 32% 48%;
+		--chart-4: 38 66% 55%;
+		--chart-5: 0 56% 58%;
 	}
 
 	* {
 		border-color: hsl(var(--border));
 	}
 
+	button,
+	[role='button'],
+	a,
+	input,
+	select,
+	textarea {
+		touch-action: manipulation;
+	}
+
 	body {
 		background-color: hsl(var(--background));
 		color: hsl(var(--foreground));
+		font-family: var(--font-sans);
+		-webkit-font-smoothing: antialiased;
+		-moz-osx-font-smoothing: grayscale;
 		font-feature-settings:
 			'rlig' 1,
-			'calt' 1;
+			'calt' 1,
+			'cv02' 1,
+			'cv03' 1,
+			'cv04' 1;
+	}
+
+	h1,
+	h2,
+	h3 {
+		font-family: var(--font-display);
+		letter-spacing: -0.02em;
+	}
+
+	::selection {
+		background-color: hsl(var(--primary) / 0.16);
+		color: hsl(var(--foreground));
+	}
+
+	@media (prefers-reduced-motion: reduce) {
+		*,
+		*::before,
+		*::after {
+			animation-duration: 0.01ms !important;
+			animation-iteration-count: 1 !important;
+			transition-duration: 0.01ms !important;
+			scroll-behavior: auto !important;
+		}
 	}
 }
 
 /* Sidebar scrollbar customization */
-.sidebar-scrollbar::-webkit-scrollbar {
-	width: 4px;
+.sidebar-scrollbar::-webkit-scrollbar,
+.bf-scrollbar::-webkit-scrollbar {
+	width: 5px;
+	height: 5px;
 }
 
-.sidebar-scrollbar::-webkit-scrollbar-track {
+.sidebar-scrollbar::-webkit-scrollbar-track,
+.bf-scrollbar::-webkit-scrollbar-track {
 	background: transparent;
 }
 
-.sidebar-scrollbar::-webkit-scrollbar-thumb {
-	background: hsl(var(--border) / 0.5);
-	border-radius: 4px;
+.sidebar-scrollbar::-webkit-scrollbar-thumb,
+.bf-scrollbar::-webkit-scrollbar-thumb {
+	background: hsl(var(--border) / 0.65);
+	border-radius: 9999px;
 }
 
-.sidebar-scrollbar::-webkit-scrollbar-thumb:hover {
-	background: hsl(var(--border));
+.sidebar-scrollbar::-webkit-scrollbar-thumb:hover,
+.bf-scrollbar::-webkit-scrollbar-thumb:hover {
+	background: hsl(var(--muted-foreground) / 0.5);
 }
 
-.sidebar-scrollbar {
+.sidebar-scrollbar,
+.bf-scrollbar {
 	scrollbar-width: thin;
-	scrollbar-color: hsl(var(--border) / 0.5) transparent;
+	scrollbar-color: hsl(var(--border) / 0.65) transparent;
 }
 
 .scrollbar-none::-webkit-scrollbar {
@@ -132,4 +197,79 @@
 .scrollbar-none {
 	-ms-overflow-style: none;
 	scrollbar-width: none;
+}
+
+/* Hide redundant native search clear buttons alongside custom clear controls */
+input[type="search"]::-webkit-search-cancel-button,
+input[type="search"]::-webkit-search-decoration {
+	-webkit-appearance: none;
+	appearance: none;
+}
+
+/* Subtle engineering grid backdrop for auth / empty canvas views */
+.bf-surface-grid {
+	background-image:
+		radial-gradient(hsl(var(--primary) / 0.08) 1px, transparent 1px),
+		linear-gradient(to bottom, hsl(var(--primary) / 0.03), transparent 45%);
+	background-size: 24px 24px, 100% 100%;
+}
+
+/* Lightweight Radix enter / exit keyframes for Tailwind v4 */
+@keyframes bf-enter {
+	from {
+		opacity: var(--bf-enter-opacity, 1);
+		transform: translate3d(var(--bf-enter-x, 0), var(--bf-enter-y, 0), 0) scale(var(--bf-enter-scale, 1));
+	}
+	to {
+		opacity: 1;
+		transform: translate3d(0, 0, 0) scale(1);
+	}
+}
+
+@keyframes bf-exit {
+	from {
+		opacity: 1;
+		transform: translate3d(0, 0, 0) scale(1);
+	}
+	to {
+		opacity: var(--bf-exit-opacity, 1);
+		transform: translate3d(var(--bf-exit-x, 0), var(--bf-exit-y, 0), 0) scale(var(--bf-exit-scale, 1));
+	}
+}
+
+.animate-in {
+	animation: bf-enter 160ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.animate-out {
+	animation: bf-exit 130ms cubic-bezier(0.4, 0, 1, 1);
+}
+
+.fade-in-0 { --bf-enter-opacity: 0; }
+.fade-out-0 { --bf-exit-opacity: 0; }
+.fade-out-80 { --bf-exit-opacity: 0.2; }
+.zoom-in-95 { --bf-enter-scale: 0.96; }
+.zoom-out-95 { --bf-exit-scale: 0.96; }
+.slide-in-from-top-2 { --bf-enter-y: -0.5rem; }
+.slide-in-from-bottom-2 { --bf-enter-y: 0.5rem; }
+.slide-in-from-bottom-4 { --bf-enter-y: 1rem; }
+.slide-in-from-left-2 { --bf-enter-x: -0.5rem; }
+.slide-in-from-right-2 { --bf-enter-x: 0.5rem; }
+.slide-in-from-left { --bf-enter-x: -100%; }
+.slide-in-from-right { --bf-enter-x: 100%; }
+.slide-in-from-top-full { --bf-enter-y: -100%; }
+.slide-in-from-bottom-full { --bf-enter-y: 100%; }
+.slide-in-from-left-1\/2 { --bf-enter-x: -4%; }
+.slide-in-from-top-\[48\%\] { --bf-enter-y: -4%; }
+.slide-out-to-left { --bf-exit-x: -100%; }
+.slide-out-to-right { --bf-exit-x: 100%; }
+.slide-out-to-right-full { --bf-exit-x: 100%; }
+.slide-out-to-left-1\/2 { --bf-exit-x: -4%; }
+.slide-out-to-top-\[48\%\] { --bf-exit-y: -4%; }
+
+@media (prefers-reduced-motion: reduce) {
+	.animate-in,
+	.animate-out {
+		animation: none !important;
+	}
 }

@@ -437,10 +437,10 @@ export class BackupProcessor extends WorkerHost {
         detail: `env=${environmentId} type=${type} server=${foundEnv.server.ip_address}`,
       });
 
-      // Mark the pre-created Backup row as running
+      // Mark the pre-created Backup row as running (clear any stale error_message on retry)
       await this.prisma.backup.update({
         where: { id: BigInt(backupId) },
-        data: { status: "running", started_at: new Date() },
+        data: { status: "running", started_at: new Date(), error_message: null },
       });
 
       await executor.execute(`mkdir -p -m 700 ${shellQuote(remoteWorkDir)}`);
@@ -729,6 +729,7 @@ export class BackupProcessor extends WorkerHost {
             file_path: finalFilePath,
             size_bytes: BigInt(output!.size),
             completed_at: new Date(),
+            error_message: null,
           },
         });
       } catch (updateErr: unknown) {

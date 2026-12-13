@@ -1,6 +1,6 @@
 import { Test } from "@nestjs/testing";
 import { getQueueToken } from "@nestjs/bullmq";
-import { DelayedError } from "bullmq";
+import { DelayedError, UnrecoverableError } from "bullmq";
 import { SyncProcessor } from "./sync.processor";
 import { PrismaService } from "../../prisma/prisma.service";
 import { SshKeyService } from "../../services/ssh-key.service";
@@ -518,6 +518,50 @@ describe("SyncProcessor", () => {
         ),
       ).rejects.toThrow(/Source site directory not found/);
       expect(syncDbMock.createSafetyBackup).not.toHaveBeenCalled();
+    });
+
+    it("releases envLock even if StepTracker.start fails before entering execution body", async () => {
+      prisma.jobExecution.update.mockRejectedValueOnce(
+        Object.assign(new Error("Record to update not found"), { code: "P2025" }),
+      );
+
+      await expect(
+        processor.process(
+          makeJob(JOB_TYPES.SYNC_UPDATES, {
+            sourceEnvironmentId: 1,
+            targetEnvironmentId: 18,
+            jobExecutionId: 999,
+            mode: "selective",
+          }),
+        ),
+      ).rejects.toBeInstanceOf(UnrecoverableError);
+
+      const client = await queue.client;
+      expect(client.eval).toHaveBeenCalled();
+    });
+
+    it("throws UnrecoverableError when sync:updates ends with automatic rollback so BullMQ never auto-retries", async () => {
+      jest
+        .spyOn(processor as never, "processUpdatesSync" as never)
+        .mockRejectedValueOnce(
+          new Error(
+            "Target site health check failed after updates (Loopback HTTP 500) — automatically rolled back Target to pre-update Composer snapshot.",
+          ) as never,
+        );
+
+      await expect(
+        processor.process(
+          makeJob(JOB_TYPES.SYNC_UPDATES, {
+            sourceEnvironmentId: 1,
+            targetEnvironmentId: 2,
+            jobExecutionId: 47,
+            mode: "selective",
+          }),
+        ),
+      ).rejects.toBeInstanceOf(UnrecoverableError);
+
+      const client = await queue.client;
+      expect(client.eval).toHaveBeenCalled();
     });
   });
 });

@@ -43,6 +43,7 @@ export const JOB_TYPES = {
   // Sync
   SYNC_CLONE: "sync:clone",
   SYNC_PUSH: "sync:push",
+  SYNC_UPDATES: "sync:updates",
 
   // Monitors
   MONITOR_CHECK: "monitor:check",

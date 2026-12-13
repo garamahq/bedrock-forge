@@ -35,9 +35,10 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { AlertDialog } from "@/components/ui/alert-dialog";
-import { Pagination } from "@/components/crud";
+import { Pagination, PageHeader, ErrorState } from "@/components/crud";
 import { resolveGdriveFolderUrl } from "@/lib/backup-links";
 import { Badge } from "@/components/ui/badge";
+import { Progress } from "@/components/ui/progress";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -371,27 +372,28 @@ export function BackupsPage() {
   if (envsError) {
     return (
       <div className="space-y-4">
-        <h1 className="text-2xl font-bold">Backups</h1>
-        <div className="flex flex-col items-center justify-center gap-3 py-16 text-center">
-          <AlertCircle className="h-8 w-8 text-destructive" />
-          <p className="text-sm font-medium">Failed to load environments</p>
-          <button
-            onClick={() => refetchEnvs()}
-            className="text-xs text-primary underline underline-offset-2"
-          >
-            Retry
-          </button>
-        </div>
+        <PageHeader
+          title="Backups"
+          description="Create, download, and restore environment database and file snapshots."
+        />
+        <ErrorState
+          title="Failed to load environments"
+          description="Could not retrieve environment list for backup management."
+          onRetry={() => refetchEnvs()}
+        />
       </div>
     );
   }
 
   return (
-    <div className="space-y-4 pb-20">
-      <h1 className="text-2xl font-bold">Backups</h1>
+    <div className="space-y-5 pb-20">
+      <PageHeader
+        title="Backups"
+        description="Create, download, and restore environment database and file snapshots."
+      />
 
       {/* Project + Environment + type selector */}
-      <div className="flex flex-wrap items-end gap-3 bg-card border rounded-lg p-4 shadow-sm">
+      <div className="flex flex-wrap items-end gap-3 bg-card border border-border/75 rounded-xl p-4 shadow-2xs">
         <div className="space-y-1">
           <Label className="text-xs font-medium text-muted-foreground flex items-center gap-1.5">
             <FolderKanban className="h-3.5 w-3.5 text-muted-foreground" />
@@ -530,12 +532,7 @@ export function BackupsPage() {
                 <span className="font-mono text-muted-foreground">{jobId}</span>
                 <span>{progress}%</span>
               </div>
-              <div className="h-1.5 bg-muted rounded-full">
-                <div
-                  className="h-1.5 bg-primary rounded-full transition-all"
-                  style={{ width: `${progress}%` }}
-                />
-              </div>
+              <Progress value={progress} className="h-1.5" />
             </div>
           ))}
         </div>
@@ -558,19 +555,16 @@ export function BackupsPage() {
             </p>
           )}
           {backupsError ? (
-            <div className="flex flex-col items-center justify-center gap-3 py-12 text-center border rounded-lg bg-card">
-              <AlertCircle className="h-6 w-6 text-destructive" />
-              <p className="text-sm font-medium">Failed to load backups</p>
-              <button
-                onClick={() => refetchBackups()}
-                className="text-xs text-primary underline underline-offset-2"
-              >
-                Retry
-              </button>
+            <div className="border rounded-lg bg-card">
+              <ErrorState
+                title="Failed to load backups"
+                onRetry={() => void refetchBackups()}
+              />
             </div>
           ) : (
-            <div className="border rounded-lg overflow-hidden bg-card shadow-sm">
-              <table className="w-full text-sm">
+            <div className="rounded-xl border border-border/75 overflow-hidden bg-card shadow-2xs">
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm">
                 <thead className="border-b bg-muted/40">
                   <tr>
                     <th className="w-10 px-4 py-3">
@@ -666,7 +660,7 @@ export function BackupsPage() {
                                 <Button
                                   variant="outline"
                                   size="sm"
-                                  className="h-7 text-xs shadow-sm"
+                                  className="text-xs shadow-2xs"
                                   onClick={() => {
                                     setRestoreTarget(b);
                                     setRestoreTargetEnvId(envId);
@@ -682,8 +676,9 @@ export function BackupsPage() {
                                   <Button
                                     variant="ghost"
                                     size="icon"
-                                    className="h-7 w-7 text-muted-foreground hover:text-foreground"
+                                    className="h-8 w-8 text-muted-foreground hover:text-foreground"
                                     title="Download backup"
+                                    aria-label="Download backup"
                                     onClick={() => {
                                       void triggerAuthenticatedBackupDownload(
                                         `/backups/${b.id}/download-ticket`,
@@ -712,8 +707,9 @@ export function BackupsPage() {
                                       <Button
                                         variant="ghost"
                                         size="icon"
-                                        className="h-7 w-7 text-muted-foreground hover:text-primary"
+                                        className="h-8 w-8 text-muted-foreground hover:text-primary"
                                         title="Open Drive"
+                                        aria-label="Open backup folder in Google Drive"
                                         onClick={() =>
                                           window.open(
                                             driveUrl,
@@ -732,10 +728,11 @@ export function BackupsPage() {
                                 <Button
                                   variant="ghost"
                                   size="icon"
-                                  className="h-7 w-7 text-muted-foreground hover:text-destructive"
+                                  className="h-8 w-8 text-muted-foreground hover:text-destructive"
                                   onClick={() => setDeleteTarget(b)}
                                   disabled={deleteBackup.isPending}
                                   title="Delete"
+                                  aria-label="Delete backup"
                                 >
                                   <Trash2 className="h-3.5 w-3.5" />
                                 </Button>
@@ -756,6 +753,7 @@ export function BackupsPage() {
                     ))}
                 </tbody>
               </table>
+              </div>
               {!isLoading && !backupsData?.items.length && (
                 <p className="text-center text-muted-foreground py-10 text-sm">
                   No backups yet for this environment.

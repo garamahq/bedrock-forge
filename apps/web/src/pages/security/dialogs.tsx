@@ -239,7 +239,7 @@ export function HardenDialog({
                       onClick={() => setSelected([...preset.actions])}
                     >
                       <p className="text-xs font-semibold">{preset.label}</p>
-                      <p className="mt-0.5 text-[11px] text-muted-foreground">
+                      <p className="mt-0.5 text-xs text-muted-foreground">
                         {preset.description}
                       </p>
                     </button>
@@ -249,7 +249,7 @@ export function HardenDialog({
 
               {groupedActions.map((group) => (
                 <div key={group.group} className="space-y-2">
-                  <p className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground">
+                  <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
                     {group.label}
                   </p>
                   {group.actions.map((a) => (
@@ -275,7 +275,7 @@ export function HardenDialog({
                                     ? "warning"
                                     : "success"
                               }
-                              className="h-4 px-1.5 text-[10px]"
+                              className="px-1.5 text-xs"
                             >
                               {hardeningRiskLabel(a.risk)}
                             </Badge>
@@ -285,7 +285,7 @@ export function HardenDialog({
                           {a.description}
                         </p>
                         {"preview" in a && (
-                          <p className="mt-1 text-[11px] text-muted-foreground">
+                          <p className="mt-1 text-xs text-muted-foreground">
                             {a.preview}
                           </p>
                         )}
@@ -480,7 +480,6 @@ export function ScanDialog({
               type="button"
               variant="outline"
               size="sm"
-              className="h-7 px-2 text-xs"
               onClick={selectAll}
             >
               Select all
@@ -489,7 +488,6 @@ export function ScanDialog({
               type="button"
               variant="ghost"
               size="sm"
-              className="h-7 px-2 text-xs"
               onClick={clearAll}
             >
               Clear

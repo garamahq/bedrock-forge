@@ -30,7 +30,7 @@ export function RecommendationsTab({ data }: { data: OverviewData }) {
   if (atRiskServers.length === 0 && atRiskEnvs.length === 0) {
     return (
       <div className="text-center py-16 text-muted-foreground">
-        <ShieldCheck className="h-12 w-12 mx-auto mb-3 opacity-30 text-green-500" />
+        <ShieldCheck className="h-12 w-12 mx-auto mb-3 opacity-35 text-success" />
         <p className="font-medium">No critical or high findings</p>
         <p className="text-sm mt-1">
           All scanned servers and projects are looking good.

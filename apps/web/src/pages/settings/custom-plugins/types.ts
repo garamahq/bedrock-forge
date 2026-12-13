@@ -6,6 +6,8 @@ export interface CustomPlugin {
   repo_url: string;
   repo_path: string;
   type: string;
+  latest_version?: string | null;
+  version_checked_at?: string | null;
   created_at: string;
   _count: { environment_plugins: number };
   inventory_summary?: {

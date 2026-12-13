@@ -16,6 +16,7 @@ import { ROLES } from "@bedrock-forge/shared";
 import { CustomPluginsService } from "./custom-plugins.service";
 import { CreateCustomPluginDto } from "./dto/create-custom-plugin.dto";
 import { UpdateCustomPluginDto } from "./dto/update-custom-plugin.dto";
+import { PreviewReleaseDto } from "./dto/preview-release.dto";
 
 @Controller("custom-plugins")
 @UseGuards(AuthGuard("jwt"), RolesGuard)
@@ -26,6 +27,11 @@ export class CustomPluginsController {
   @Get()
   findAll() {
     return this.svc.findAll();
+  }
+
+  @Post("preview-release")
+  previewRelease(@Body() dto: PreviewReleaseDto) {
+    return this.svc.previewRelease(dto);
   }
 
   @Get(":id/inventory")

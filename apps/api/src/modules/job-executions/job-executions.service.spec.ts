@@ -353,6 +353,24 @@ describe("JobExecutionsService", () => {
           scope: "database",
         }),
       );
+
+      repo.findById.mockResolvedValueOnce({
+        id: 73n,
+        queue_name: "sync",
+        job_type: "sync:push",
+        status: "failed",
+        payload: {
+          sourceEnvironmentId: 1,
+          targetEnvironmentId: 2,
+          scope: "database",
+          skipSafetyBackup: true,
+        },
+      } as never);
+      await svcWithSync.retry(73, ["manager"]);
+      expect(syncService.enqueuePush).toHaveBeenLastCalledWith(
+        expect.objectContaining({ skipSafetyBackup: true }),
+        ["manager"],
+      );
     });
   });
 });

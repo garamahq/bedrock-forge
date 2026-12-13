@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from "react";
-import { Database, HardDrive, Loader2, Info } from "lucide-react";
+import { Database, HardDrive, Loader2, Info, AlertTriangle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import {
@@ -43,9 +43,12 @@ export function ManualBackupConfig() {
       </p>
 
       {!gdriveStatus?.configured && (
-        <div className="text-sm px-3 py-2 rounded-md bg-warning/10 text-warning">
-          ⚠️ Google Drive is not configured. Go to the Integrations tab to set
-          it up before running system backups.
+        <div className="flex items-start gap-2 text-sm px-3 py-2 rounded-md bg-warning/10 text-warning border border-warning/20">
+          <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" aria-hidden="true" />
+          <span>
+            Google Drive is not configured. Go to the Integrations tab to set
+            it up before running system backups.
+          </span>
         </div>
       )}
 

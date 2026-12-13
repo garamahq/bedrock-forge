@@ -90,7 +90,7 @@ export function BackupScheduleSection({
           <Button
             size="sm"
             variant="outline"
-            className="h-7 text-xs gap-1.5"
+            className="text-xs gap-1.5"
             disabled={scheduleLoading}
             onClick={() => openScheduleForm(scheduleData)}
           >
@@ -173,7 +173,7 @@ export function BackupScheduleSection({
               <Button
                 size="sm"
                 variant="ghost"
-                className="h-6 text-xs text-destructive hover:text-destructive ml-auto"
+                className="text-xs text-destructive hover:text-destructive ml-auto"
                 onClick={() => deleteScheduleMutation.mutate()}
                 disabled={deleteScheduleMutation.isPending}
               >

@@ -1,7 +1,7 @@
 import { useState, useMemo } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { isHttpStatusWorking } from "@bedrock-forge/shared";
+import { isMonitorWorking } from "@bedrock-forge/shared";
 import {
   ArrowLeft,
   Activity,
@@ -30,6 +30,8 @@ import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { ErrorState, Pagination } from "@/components/crud";
+import { ChartTooltip } from "@/components/charts/ChartTooltip";
+import { usePrefersReducedMotion } from "@/hooks/usePrefersReducedMotion";
 
 // ── Types ────────────────────────────────────────────────────────────────────
 
@@ -39,6 +41,8 @@ interface MonitorDetail {
   interval_seconds: number;
   uptime_pct: number | string;
   last_status: number | null;
+  last_is_up?: boolean | null;
+  last_error?: string | null;
   last_response_ms: number | null;
   last_checked_at: string | null;
   check_ssl: boolean;
@@ -102,15 +106,23 @@ function formatDuration(seconds: number | null): string {
   return `${h}h ${m}m`;
 }
 
-function StatusDot({ statusCode }: { statusCode: number | null }) {
-  if (statusCode === null)
+function StatusDot({
+  statusCode,
+  isUp,
+}: {
+  statusCode: number | null;
+  isUp?: boolean | null;
+}) {
+  if (statusCode === null && (isUp === null || isUp === undefined))
     return (
       <span className="inline-block w-2.5 h-2.5 rounded-full bg-muted shrink-0" />
     );
   return (
     <span
       className={`inline-block w-2.5 h-2.5 rounded-full shrink-0 ${
-        isHttpStatusWorking(statusCode) ? "bg-green-500" : "bg-red-500"
+        isMonitorWorking({ last_status: statusCode, last_is_up: isUp })
+          ? "bg-success"
+          : "bg-destructive"
       }`}
     />
   );
@@ -119,6 +131,7 @@ function StatusDot({ statusCode }: { statusCode: number | null }) {
 // ── Response Time Chart ───────────────────────────────────────────────────────
 
 function ResponseTimeChart({ results }: { results: MonitorResult[] }) {
+  const reducedMotion = usePrefersReducedMotion();
   const chartData = useMemo(() => {
     // Oldest first for chart
     return [...results].reverse().map((r) => ({
@@ -170,23 +183,17 @@ function ResponseTimeChart({ results }: { results: MonitorResult[] }) {
             dataKey="time"
             axisLine={false}
             tickLine={false}
-            tick={{ fontSize: 10, fill: "hsl(var(--muted-foreground))" }}
+            tick={{ fontSize: 12, fill: "hsl(var(--muted-foreground))" }}
             interval="preserveStartEnd"
             minTickGap={30}
           />
           <YAxis
             axisLine={false}
             tickLine={false}
-            tick={{ fontSize: 10, fill: "hsl(var(--muted-foreground))" }}
+            tick={{ fontSize: 12, fill: "hsl(var(--muted-foreground))" }}
           />
           <Tooltip
-            contentStyle={{
-              backgroundColor: "hsl(var(--background))",
-              border: "1px solid hsl(var(--border))",
-              borderRadius: "var(--radius)",
-              fontSize: "12px",
-            }}
-            itemStyle={{ color: "hsl(var(--primary))" }}
+            content={<ChartTooltip valueFormatter={(v) => `${v} ms`} />}
             cursor={{ stroke: "hsl(var(--primary))", strokeWidth: 1 }}
           />
           <Area
@@ -196,6 +203,7 @@ function ResponseTimeChart({ results }: { results: MonitorResult[] }) {
             strokeWidth={2}
             fillOpacity={1}
             fill="url(#colorResponse)"
+            isAnimationActive={!reducedMotion}
             animationDuration={1500}
           />
         </AreaChart>
@@ -223,9 +231,9 @@ function IncidentLog({ logs }: { logs: MonitorLog[] }) {
             {log.event_type === "down" ? (
               <WifiOff className="h-4 w-4 text-destructive" />
             ) : log.event_type === "up" ? (
-              <Wifi className="h-4 w-4 text-green-500" />
+              <Wifi className="h-4 w-4 text-success" />
             ) : (
-              <Activity className="h-4 w-4 text-yellow-500" />
+              <Activity className="h-4 w-4 text-warning" />
             )}
           </div>
           <div className="flex-1 min-w-0">
@@ -235,8 +243,8 @@ function IncidentLog({ logs }: { logs: MonitorLog[] }) {
                   log.event_type === "down"
                     ? "text-destructive"
                     : log.event_type === "up"
-                      ? "text-green-600 dark:text-green-400"
-                      : "text-yellow-600 dark:text-yellow-400"
+                      ? "text-success"
+                      : "text-warning"
                 }`}
               >
                 {log.event_type === "down"
@@ -444,13 +452,17 @@ export function MonitorDetailPage() {
             variant="ghost"
             size="icon"
             className="h-8 w-8 mt-0.5 shrink-0"
+            aria-label="Back to monitors"
             onClick={() => navigate("/monitors")}
           >
             <ArrowLeft className="h-4 w-4" />
           </Button>
           <div className="flex-1 min-w-0">
             <div className="flex items-center gap-2 flex-wrap">
-              <StatusDot statusCode={monitor.last_status} />
+              <StatusDot
+                statusCode={monitor.last_status}
+                isUp={monitor.last_is_up}
+              />
               <a
                 href={monitor.environment.url}
                 target="_blank"
@@ -501,23 +513,31 @@ export function MonitorDetailPage() {
           </CardHeader>
           <CardContent className="px-4 pb-3">
             <p
-              className={`text-xl font-semibold ${
-                isHttpStatusWorking(monitor.last_status)
-                  ? "text-green-600 dark:text-green-400"
-                  : monitor.last_status === null
-                    ? "text-muted-foreground"
+              className={`text-xl font-semibold tabular-nums ${
+                monitor.last_status === null && monitor.last_is_up == null
+                  ? "text-muted-foreground"
+                  : isMonitorWorking(monitor)
+                    ? "text-success"
                     : "text-destructive"
               }`}
             >
-              {monitor.last_status === null
+              {monitor.last_status === null && monitor.last_is_up == null
                 ? "Pending"
-                : isHttpStatusWorking(monitor.last_status)
+                : isMonitorWorking(monitor)
                   ? "UP"
                   : "DOWN"}
             </p>
             {monitor.last_status !== null && (
               <p className="text-xs text-muted-foreground font-mono">
                 HTTP {monitor.last_status}
+              </p>
+            )}
+            {!isMonitorWorking(monitor) && monitor.last_error && (
+              <p
+                className="text-xs text-destructive mt-1 break-words"
+                title={monitor.last_error}
+              >
+                {monitor.last_error}
               </p>
             )}
           </CardContent>
@@ -531,11 +551,11 @@ export function MonitorDetailPage() {
           </CardHeader>
           <CardContent className="px-4 pb-3">
             <p
-              className={`text-xl font-semibold font-mono ${
+              className={`text-xl font-semibold font-mono tabular-nums ${
                 uptimePct >= 99
-                  ? "text-green-600 dark:text-green-400"
+                  ? "text-success"
                   : uptimePct >= 95
-                    ? "text-yellow-600 dark:text-yellow-400"
+                    ? "text-warning"
                     : "text-destructive"
               }`}
             >
@@ -588,12 +608,12 @@ export function MonitorDetailPage() {
                 {monitor.ssl_days_remaining !== null ? (
                   <>
                     <p
-                      className={`text-xl font-semibold font-mono ${
+                      className={`text-xl font-semibold font-mono tabular-nums ${
                         monitor.ssl_days_remaining <= 7
                           ? "text-destructive"
                           : monitor.ssl_days_remaining <= 30
-                            ? "text-yellow-600 dark:text-yellow-400"
-                            : "text-green-600 dark:text-green-400"
+                            ? "text-warning"
+                            : "text-success"
                       }`}
                     >
                       {monitor.ssl_days_remaining}d
@@ -625,7 +645,7 @@ export function MonitorDetailPage() {
                     monitor.dns_resolves === null
                       ? "text-muted-foreground"
                       : monitor.dns_resolves
-                        ? "text-green-600 dark:text-green-400"
+                        ? "text-success"
                         : "text-destructive"
                   }`}
                 >
@@ -654,7 +674,7 @@ export function MonitorDetailPage() {
                     monitor.keyword_found === null
                       ? "text-muted-foreground"
                       : monitor.keyword_found
-                        ? "text-green-600 dark:text-green-400"
+                        ? "text-success"
                         : "text-destructive"
                   }`}
                 >
@@ -813,7 +833,7 @@ export function MonitorDetailPage() {
                           <span
                             className={
                               r.is_up
-                                ? "text-green-600 dark:text-green-400 font-medium"
+                                ? "text-success font-medium"
                                 : "text-destructive font-medium"
                             }
                           >
@@ -839,7 +859,7 @@ export function MonitorDetailPage() {
                           {r.dns_resolves == null ? (
                             <span className="text-muted-foreground">—</span>
                           ) : r.dns_resolves ? (
-                            <Globe className="h-3 w-3 text-green-500 mx-auto" />
+                            <Globe className="h-3 w-3 text-success mx-auto" />
                           ) : (
                             <Globe className="h-3 w-3 text-destructive mx-auto" />
                           )}
@@ -850,7 +870,7 @@ export function MonitorDetailPage() {
                           {r.keyword_found == null ? (
                             <span className="text-muted-foreground">—</span>
                           ) : r.keyword_found ? (
-                            <Type className="h-3 w-3 text-green-500 mx-auto" />
+                            <Type className="h-3 w-3 text-success mx-auto" />
                           ) : (
                             <Type className="h-3 w-3 text-destructive mx-auto" />
                           )}

@@ -145,21 +145,21 @@ export function AlertRulesTab({ servers }: { servers: ServerSummary[] }) {
               <div className="flex items-center gap-2 flex-wrap">
                 <span className="font-semibold text-sm text-foreground">{rule.name}</span>
                 {rule.enabled ? (
-                  <Badge variant="outline" className="bg-emerald-500/10 text-emerald-400 border-emerald-500/30 text-[10px]">
+                  <Badge variant="success" className="text-xs">
                     ACTIVE
                   </Badge>
                 ) : (
-                  <Badge variant="outline" className="bg-muted text-muted-foreground text-[10px]">
+                  <Badge variant="outline" className="bg-muted text-muted-foreground text-xs">
                     DISABLED
                   </Badge>
                 )}
                 {rule.min_severity && (
-                  <Badge variant="outline" className="text-[10px] uppercase font-bold text-foreground">
+                  <Badge variant="outline" className="text-xs uppercase font-bold text-foreground">
                     Min Severity: {rule.min_severity}
                   </Badge>
                 )}
                 {rule.create_incident && (
-                  <Badge variant="outline" className="bg-red-500/10 text-red-400 border-red-500/30 text-[10px]">
+                  <Badge variant="destructive" className="text-xs">
                     AUTO-INCIDENT
                   </Badge>
                 )}
@@ -170,7 +170,7 @@ export function AlertRulesTab({ servers }: { servers: ServerSummary[] }) {
                   <Clock className="h-3 w-3" /> Cooldown: {rule.cooldown_minutes}m
                 </span>
                 {rule.last_fired_at ? (
-                  <span className="flex items-center gap-1 text-amber-400">
+                  <span className="flex items-center gap-1 text-warning">
                     <Flame className="h-3 w-3" /> Last Fired: {new Date(rule.last_fired_at).toLocaleString()}
                   </span>
                 ) : (
@@ -183,19 +183,19 @@ export function AlertRulesTab({ servers }: { servers: ServerSummary[] }) {
               <Button
                 variant="outline"
                 size="sm"
-                className="h-7 text-xs"
                 onClick={() =>
                   toggleRuleMutation.mutate({ id: rule.id, enabled: !rule.enabled })
                 }
               >
-                <Power className={`h-3 w-3 mr-1 ${rule.enabled ? "text-emerald-500" : "text-muted-foreground"}`} />
+                <Power className={`h-3.5 w-3.5 mr-1.5 ${rule.enabled ? "text-success" : "text-muted-foreground"}`} />
                 {rule.enabled ? "Disable" : "Enable"}
               </Button>
 
               <Button
                 variant="ghost"
-                size="sm"
-                className="h-7 text-xs text-red-500 hover:text-red-600 hover:bg-red-500/10"
+                size="icon"
+                aria-label={`Delete alert rule ${rule.name}`}
+                className="h-8 w-8 text-destructive hover:text-destructive hover:bg-destructive/10"
                 onClick={() => deleteMutation.mutate(rule.id)}
               >
                 <Trash2 className="h-3.5 w-3.5" />

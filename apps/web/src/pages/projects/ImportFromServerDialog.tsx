@@ -24,6 +24,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
+import { Checkbox } from "@/components/ui/checkbox";
 import {
   Dialog,
   DialogContent,
@@ -364,23 +365,21 @@ function StepReviewProjects({
           </span>
         )}
         {newCount > 0 && (
-          <span className="text-green-400">· {newCount} new</span>
+          <span className="text-success font-medium">· {newCount} new</span>
         )}
       </div>
 
       {/* Table */}
-      <div className="rounded-md border overflow-hidden">
-        <div className="overflow-y-auto max-h-[52vh]">
+      <div className="rounded-xl border border-border/75 bg-card overflow-hidden shadow-2xs">
+        <div className="overflow-auto max-h-[52vh]">
           <table className="w-full text-sm">
-            <thead className="sticky top-0 z-10 bg-muted/80 backdrop-blur-sm">
-              <tr className="border-b">
+            <thead className="sticky top-0 z-10 bg-muted/85 backdrop-blur-sm">
+              <tr className="border-b border-border/60">
                 <th className="px-3 py-2.5 w-9 text-left">
                   {newCount > 0 && (
-                    <input
-                      type="checkbox"
+                    <Checkbox
                       checked={allSelectableSelected}
-                      onChange={handleToggleAll}
-                      className="h-4 w-4 rounded border-border cursor-pointer accent-primary"
+                      onCheckedChange={() => handleToggleAll()}
                       aria-label="Select all importable projects"
                     />
                   )}
@@ -433,13 +432,12 @@ function StepReviewProjects({
                           <Check className="h-2.5 w-2.5 text-muted-foreground" />
                         </span>
                       ) : (
-                        <input
-                          type="checkbox"
+                        <Checkbox
+                          aria-label={`Select ${project.name}`}
                           checked={row.selected}
-                          onChange={(e) =>
-                            updateRow(idx, { selected: e.target.checked })
+                          onCheckedChange={(checked) =>
+                            updateRow(idx, { selected: Boolean(checked) })
                           }
-                          className="h-4 w-4 rounded border-border cursor-pointer accent-primary"
                         />
                       )}
                     </td>
@@ -456,7 +454,7 @@ function StepReviewProjects({
                           onChange={(e) =>
                             updateRow(idx, { name: e.target.value })
                           }
-                          className="h-7 text-xs px-2"
+                          className="h-8 text-xs px-2.5"
                           disabled={!row.selected}
                         />
                       )}
@@ -511,7 +509,7 @@ function StepReviewProjects({
                           title={`DB: ${project.dbCredentials?.dbName} @ ${project.dbCredentials?.dbHost} (user: ${project.dbCredentials?.dbUser})`}
                           className="cursor-help inline-flex"
                         >
-                          <Check className="h-4 w-4 text-green-500 mx-auto" />
+                          <Check className="h-4 w-4 text-success mx-auto" />
                         </span>
                       ) : (
                         <span className="text-muted-foreground text-xs">—</span>
@@ -528,7 +526,7 @@ function StepReviewProjects({
                           onValueChange={(v) => updateRow(idx, { clientId: v })}
                           disabled={!row.selected}
                         >
-                          <SelectTrigger className="h-7 text-xs">
+                          <SelectTrigger className="h-8 text-xs">
                             <SelectValue placeholder="Select…" />
                           </SelectTrigger>
                           <SelectContent>
@@ -601,7 +599,7 @@ function StepResults({
     <div className="space-y-4 py-2">
       <div className="flex items-center gap-3 text-sm">
         {successes.length > 0 && (
-          <span className="text-green-400 font-medium">
+          <span className="text-success font-medium">
             {successes.length} imported successfully
           </span>
         )}
@@ -612,11 +610,11 @@ function StepResults({
         )}
       </div>
 
-      <div className="rounded-md border divide-y divide-border overflow-hidden">
+      <div className="rounded-xl border border-border/75 bg-card divide-y divide-border/50 overflow-hidden">
         {results.map((result) => (
           <div key={result.path} className="flex items-center gap-3 px-4 py-3">
             {result.success ? (
-              <Check className="h-4 w-4 text-green-500 shrink-0" />
+              <Check className="h-4 w-4 text-success shrink-0" />
             ) : (
               <X className="h-4 w-4 text-destructive shrink-0" />
             )}
@@ -635,7 +633,7 @@ function StepResults({
               <Button
                 variant="outline"
                 size="sm"
-                className="shrink-0 h-7 text-xs"
+                className="shrink-0 text-xs"
                 onClick={() => navigate(`/projects/${result.projectId}`)}
               >
                 View
@@ -707,7 +705,7 @@ export function ImportFromServerDialog({
   return (
     <Dialog open={open} onOpenChange={handleClose}>
       <DialogContent
-        className={`${isWide ? "max-w-4xl w-full" : "max-w-md"} transition-all`}
+        className={`${isWide ? "max-w-4xl w-full" : "max-w-md"} transition-[max-width] duration-200`}
       >
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">

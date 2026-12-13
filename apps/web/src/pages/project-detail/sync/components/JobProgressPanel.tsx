@@ -3,6 +3,7 @@ import { XCircle, ChevronUp, ChevronDown } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { ExecutionLogPanel } from "@/components/ui/execution-log-panel";
+import { InlineErrorAlert } from "@/lib/error-explanation";
 import { JobProgress, JobResult } from "../types";
 
 export function JobProgressPanel({
@@ -38,7 +39,7 @@ export function JobProgressPanel({
                 <Button
                   variant="outline"
                   size="sm"
-                  className="h-7 text-xs gap-1.5 text-destructive border-destructive/40 hover:bg-destructive/10"
+                  className="text-xs gap-1.5 text-destructive border-destructive/40 hover:bg-destructive/10"
                   disabled={isCancelling}
                   onClick={onCancel}
                 >
@@ -48,27 +49,30 @@ export function JobProgressPanel({
               )}
             </div>
           </div>
-          <div className="w-full bg-muted rounded-full h-2">
+          <div className="w-full bg-muted rounded-full h-2 overflow-hidden">
             <div
-              className="bg-primary h-2 rounded-full transition-all"
+              className="bg-primary h-2 rounded-full transition-[width] duration-300"
               style={{ width: `${progress.progress}%` }}
             />
           </div>
         </>
       )}
-      {jobDone && (
+      {jobDone && jobDone.status === "completed" && (
         <div className="flex items-center gap-2">
-          <Badge
-            variant={jobDone.status === "completed" ? "default" : "destructive"}
-          >
-            {jobDone.status === "completed" ? "Completed" : "Failed"}
-          </Badge>
+          <Badge variant="default">Completed</Badge>
           {jobDone.message && (
             <span className="text-sm text-muted-foreground">
               {jobDone.message}
             </span>
           )}
         </div>
+      )}
+
+      {jobDone && jobDone.status === "failed" && (
+        <InlineErrorAlert
+          error={jobDone.message ?? "Job failed"}
+          title="Operation failed"
+        />
       )}
 
       {jobExecutionId && (

@@ -158,7 +158,7 @@ function EntryRow({
             <div className="mt-2 space-y-2">
               {entry.command && (
                 <div>
-                  <p className="mb-1 text-[11px] font-medium text-muted-foreground">
+                  <p className="mb-1 text-xs font-medium text-muted-foreground">
                     Command
                   </p>
                   <code className="block rounded bg-muted p-2 text-xs font-mono whitespace-pre-wrap break-all">
@@ -168,7 +168,7 @@ function EntryRow({
               )}
               {entry.stdout && (
                 <div>
-                  <p className="mb-1 text-[11px] font-medium text-muted-foreground">
+                  <p className="mb-1 text-xs font-medium text-muted-foreground">
                     stdout
                   </p>
                   <pre className="max-h-40 overflow-auto rounded bg-muted p-2 text-xs whitespace-pre-wrap break-all">
@@ -179,7 +179,7 @@ function EntryRow({
               {entry.stderr && (
                 <div>
                   <p
-                    className={`mb-1 text-[11px] font-medium ${entry.level === "error" ? "text-destructive" : "text-warning"}`}
+                    className={`mb-1 text-xs font-medium ${entry.level === "error" ? "text-destructive" : "text-warning"}`}
                   >
                     stderr
                     {entry.exitCode === 0 ? " · command succeeded" : ""}
@@ -466,7 +466,7 @@ export function ExecutionLogPanel({
       )}
       {direction && (
         <div className="mt-2 border-t border-border/40 pt-2">
-          <p className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+          <p className="text-xs font-medium text-muted-foreground">
             Source → target
           </p>
           <p className="mt-0.5 text-sm">{direction}</p>
@@ -493,9 +493,9 @@ export function ExecutionLogPanel({
               variant="outline"
               onClick={handleRetry}
               disabled={isActionPending}
-              className="h-7 px-2.5 text-xs gap-1 border-emerald-800 text-emerald-400 hover:bg-emerald-950/20 hover:text-emerald-300"
+              className="gap-1.5 border-success/40 text-success hover:bg-success/10"
             >
-              <RefreshCw className="h-3 w-3" />
+              <RefreshCw className="h-3.5 w-3.5" />
               Retry Job
             </Button>
           )}
@@ -505,9 +505,9 @@ export function ExecutionLogPanel({
               variant="outline"
               onClick={handleRemoveFromQueue}
               disabled={isActionPending}
-              className="h-7 px-2.5 text-xs gap-1 border-rose-800 text-rose-400 hover:bg-rose-950/20 hover:text-rose-300"
+              className="gap-1.5 border-destructive/40 text-destructive hover:bg-destructive/10"
             >
-              <Trash2 className="h-3 w-3" />
+              <Trash2 className="h-3.5 w-3.5" />
               Remove from queue
             </Button>
           ) : data?.status === "active" ? (

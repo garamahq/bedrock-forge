@@ -1,5 +1,6 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "@/hooks/use-toast";
+import { showEnhancedErrorToast } from "@/lib/error-explanation";
 import { toolsApi } from "./api";
 import { CleanupScheduleData } from "./types";
 
@@ -44,11 +45,7 @@ export function useDebugMutation(envId: number | null, debugRevertMin: string) {
       toast({ title: `WP_DEBUG ${enabled ? "enable" : "disable"} queued` });
       qc.invalidateQueries({ queryKey: ["wp-debug-status", envId] });
     },
-    onError: () =>
-      toast({
-        title: "Failed to update WP_DEBUG mode",
-        variant: "destructive",
-      }),
+    onError: (err) => showEnhancedErrorToast(err, "Failed to update WP_DEBUG mode"),
   });
 }
 
@@ -69,11 +66,8 @@ export function useMaintenanceMutation(
       });
       qc.invalidateQueries({ queryKey: ["wp-maintenance-status", envId] });
     },
-    onError: () =>
-      toast({
-        title: "Failed to update Maintenance mode",
-        variant: "destructive",
-      }),
+    onError: (err) =>
+      showEnhancedErrorToast(err, "Failed to update Maintenance mode"),
   });
 }
 
@@ -86,8 +80,7 @@ export function useUpsertCleanupScheduleMutation(envId: number | null) {
       toast({ title: "Cleanup schedule saved" });
       qc.invalidateQueries({ queryKey: ["cleanup-schedule", envId] });
     },
-    onError: () =>
-      toast({ title: "Failed to save schedule", variant: "destructive" }),
+    onError: (err) => showEnhancedErrorToast(err, "Failed to save schedule"),
   });
 }
 
@@ -103,7 +96,6 @@ export function useDeleteCleanupScheduleMutation(
       qc.invalidateQueries({ queryKey: ["cleanup-schedule", envId] });
       if (onDeleted) onDeleted();
     },
-    onError: () =>
-      toast({ title: "Failed to remove schedule", variant: "destructive" }),
+    onError: (err) => showEnhancedErrorToast(err, "Failed to remove schedule"),
   });
 }

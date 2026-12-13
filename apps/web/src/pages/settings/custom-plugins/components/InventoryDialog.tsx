@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Loader2, AlertTriangle, Play, Trash2 } from "lucide-react";
+import { AlertDialog } from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -35,6 +36,11 @@ export function InventoryDialog({
   const bulkUninstallMutation = useBulkUninstallCustomPlugins();
 
   const [selectedEnvIds, setSelectedEnvIds] = useState<number[]>([]);
+  const [uninstallConfirm, setUninstallConfirm] = useState<
+    | { mode: "bulk"; envIds: number[] }
+    | { mode: "single"; envId: number; label: string }
+    | null
+  >(null);
 
   const handleToggleSelectAll = (checked: boolean) => {
     if (!inventory) return;
@@ -83,19 +89,26 @@ export function InventoryDialog({
     setSelectedEnvIds([]);
   };
 
-  const handleBulkUninstall = async () => {
+  const handleBulkUninstall = () => {
     if (uninstallableSelected.length === 0) return;
-    if (
-      confirm(
-        `Are you sure you want to uninstall ${plugin.name} from the ${uninstallableSelected.length} selected environments?`
-      )
-    ) {
+    setUninstallConfirm({ mode: "bulk", envIds: uninstallableSelected });
+  };
+
+  const handleConfirmUninstall = async () => {
+    if (!uninstallConfirm) return;
+    if (uninstallConfirm.mode === "bulk") {
       await bulkUninstallMutation.mutateAsync({
-        envIds: uninstallableSelected,
+        envIds: uninstallConfirm.envIds,
         pluginId: plugin.id,
       });
       setSelectedEnvIds([]);
+    } else {
+      await uninstallMutation.mutateAsync({
+        envId: uninstallConfirm.envId,
+        pluginId: plugin.id,
+      });
     }
+    setUninstallConfirm(null);
   };
 
   return (
@@ -274,18 +287,13 @@ export function InventoryDialog({
                                 size="sm"
                                 variant="ghost"
                                 className="h-8 text-xs text-destructive hover:bg-destructive/5 hover:text-destructive gap-1 px-2.5"
-                                onClick={async () => {
-                                  if (
-                                    confirm(
-                                      `Uninstall ${plugin.name} from ${row.environment.project.name} (${row.environment.type})?`
-                                    )
-                                  ) {
-                                    await uninstallMutation.mutateAsync({
-                                      envId: row.environment.id,
-                                      pluginId: plugin.id,
-                                    });
-                                  }
-                                }}
+                                onClick={() =>
+                                  setUninstallConfirm({
+                                    mode: "single",
+                                    envId: row.environment.id,
+                                    label: `${row.environment.project.name} (${row.environment.type})`,
+                                  })
+                                }
                               >
                                 <Trash2 className="h-3.5 w-3.5" />
                                 Uninstall
@@ -317,6 +325,29 @@ export function InventoryDialog({
           </div>
         ) : null}
       </DialogContent>
+      <AlertDialog
+        open={uninstallConfirm !== null}
+        onOpenChange={(open) =>
+          !bulkUninstallMutation.isPending &&
+          !uninstallMutation.isPending &&
+          !open &&
+          setUninstallConfirm(null)
+        }
+        title={`Uninstall ${plugin.name}`}
+        description={
+          uninstallConfirm?.mode === "bulk"
+            ? `Uninstall ${plugin.name} from the ${uninstallConfirm.envIds.length} selected environments?`
+            : uninstallConfirm?.mode === "single"
+              ? `Uninstall ${plugin.name} from ${uninstallConfirm.label}?`
+              : ""
+        }
+        confirmLabel="Uninstall"
+        confirmVariant="destructive"
+        isPending={
+          bulkUninstallMutation.isPending || uninstallMutation.isPending
+        }
+        onConfirm={() => void handleConfirmUninstall()}
+      />
     </Dialog>
   );
 }

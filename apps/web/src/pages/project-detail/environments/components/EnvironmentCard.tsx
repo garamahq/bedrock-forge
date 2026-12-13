@@ -4,7 +4,6 @@ import {
   Pencil,
   Trash2,
   Server,
-  Globe,
   ExternalLink,
   FolderOpen,
   HardDrive,
@@ -13,12 +12,17 @@ import {
   ScanLine,
   X,
   Plus,
+  Copy,
+  Check,
+  RefreshCw,
 } from "lucide-react";
 import { JOB_TYPES, WS_EVENTS } from "@bedrock-forge/shared";
+import { api } from "@/lib/api-client";
 import { useWebSocketEvent, useSubscribeEnvironment } from "@/lib/websocket";
 import { toast } from "@/hooks/use-toast";
+import { showEnhancedErrorToast } from "@/lib/error-explanation";
 import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
+import { StatusBadge } from "@/components/ui/status-badge";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import {
   Select,
@@ -28,7 +32,6 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Environment } from "../types";
-import { SERVER_STATUS_VARIANT } from "../utils";
 import {
   useAllTagsQuery,
   useAddTagMutation,
@@ -52,6 +55,37 @@ export function EnvironmentCard({
 }) {
   const qc = useQueryClient();
   const [showAddTag, setShowAddTag] = useState(false);
+  const [copiedPath, setCopiedPath] = useState(false);
+  const [detectingPhp, setDetectingPhp] = useState(false);
+
+  function copyRootPath() {
+    if (!env.root_path) return;
+    void navigator.clipboard.writeText(env.root_path);
+    setCopiedPath(true);
+    window.setTimeout(() => setCopiedPath(false), 1800);
+  }
+
+  async function detectPhpVersion() {
+    setDetectingPhp(true);
+    try {
+      const info = await api.get<{ php_version?: string }>(
+        `/projects/${projectId}/environments/${env.id}/php-info`,
+      );
+      if (info.php_version) {
+        toast({ title: `Detected PHP ${info.php_version}` });
+      }
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: ["environments", projectId] }),
+        qc.invalidateQueries({ queryKey: ["project", projectId] }),
+        qc.invalidateQueries({ queryKey: ["projects"] }),
+        qc.invalidateQueries({ queryKey: ["environments-all"] }),
+      ]);
+    } catch (err) {
+      showEnhancedErrorToast(err, "PHP version check failed");
+    } finally {
+      setDetectingPhp(false);
+    }
+  }
 
   // Subscribe to WS room so real-time progress events reach this card
   useSubscribeEnvironment(env.id);
@@ -89,11 +123,10 @@ export function EnvironmentCard({
     };
     if (d.environmentId === env.id && d.queueName === "projects") {
       qc.invalidateQueries({ queryKey: ["environments", projectId] });
-      toast({
-        title: "Environment job failed",
-        description: d.error,
-        variant: "destructive",
-      });
+      showEnhancedErrorToast(
+        new Error(d.error ?? "Environment job failed"),
+        "Environment job failed",
+      );
     }
   });
 
@@ -120,9 +153,9 @@ export function EnvironmentCard({
   }
 
   return (
-    <Card className="flex flex-col border-border/60 hover:border-border transition-all duration-200 shadow-xs hover:shadow-md bg-card/90 backdrop-blur-sm">
+    <Card className="flex flex-col border-border/75 hover:border-border transition-[border-color,box-shadow] duration-200 shadow-2xs hover:shadow-md bg-card">
       {isProvisioning && (
-        <div className="px-4 py-2 bg-blue-50 dark:bg-blue-950/40 border-b border-blue-200/50 dark:border-blue-800/50 flex items-center gap-2 text-sm text-blue-700 dark:text-blue-300 rounded-t-lg">
+        <div className="px-4 py-2 bg-info/10 border-b border-info/25 flex items-center gap-2 text-sm text-info rounded-t-lg">
           <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" />
           <span className="flex-1">
             {job.status === "queued"
@@ -132,7 +165,7 @@ export function EnvironmentCard({
         </div>
       )}
       {isProvisionFailed && (
-        <div className="px-4 py-2 bg-red-50 dark:bg-red-950/40 border-b border-red-200/50 dark:border-red-800/50 flex items-start gap-2 text-sm text-red-700 dark:text-red-300 rounded-t-lg">
+        <div className="px-4 py-2 bg-destructive/10 border-b border-destructive/25 flex items-start gap-2 text-sm text-destructive rounded-t-lg">
           <AlertTriangle className="h-3.5 w-3.5 shrink-0 mt-0.5" />
           <span className="flex-1 line-clamp-2">
             Environment job failed
@@ -143,86 +176,99 @@ export function EnvironmentCard({
           </a>
         </div>
       )}
-      <CardHeader className="pb-3">
+      <CardHeader className="p-4 pb-3 border-b border-border/45">
         <div className="flex items-start justify-between gap-2">
-          <div className="flex items-center gap-2 flex-wrap">
-            <Badge
-              variant={
-                env.type === "production"
-                  ? "destructive"
-                  : env.type === "staging"
-                    ? "warning"
-                    : "outline"
-              }
-              className="text-xs font-mono capitalize"
+          <div className="min-w-0 space-y-1.5">
+            <div className="flex items-center gap-1.5 flex-wrap">
+              <StatusBadge status={env.type} className="text-xs font-mono" />
+              {env.server.status !== "online" && (
+                <StatusBadge status={env.server.status} className="text-xs" />
+              )}
+              <button
+                type="button"
+                disabled={detectingPhp}
+                onClick={() => void detectPhpVersion()}
+                title={
+                  env.php_version
+                    ? "Refresh detected PHP version"
+                    : "Detect remote PHP version"
+                }
+                aria-label={`Detect PHP version for ${env.type}`}
+                className="inline-flex items-center gap-1 rounded-full border border-border/70 bg-muted/50 px-2 py-0.5 text-[11px] font-mono text-muted-foreground hover:text-foreground hover:border-border transition-colors cursor-pointer disabled:opacity-60"
+              >
+                <span>{env.php_version ? `PHP ${env.php_version}` : "PHP — Detect"}</span>
+                <RefreshCw
+                  className={`h-2.5 w-2.5 ${detectingPhp ? "animate-spin" : ""}`}
+                />
+              </button>
+            </div>
+            <a
+              href={env.url}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-sm font-semibold text-foreground hover:text-primary hover:underline truncate inline-flex items-center gap-1.5 max-w-full"
             >
-              {env.type}
-            </Badge>
-            <Badge
-              variant={SERVER_STATUS_VARIANT[env.server.status] ?? "secondary"}
-              className="text-xs inline-flex items-center gap-1"
-            >
-              <span
-                className={`h-1.5 w-1.5 rounded-full ${
-                  env.server.status === "online"
-                    ? "bg-emerald-500"
-                    : "bg-muted-foreground"
-                }`}
-              />
-              {env.server.status}
-            </Badge>
+              <span className="truncate">
+                {env.url.replace(/^https?:\/\//, "").replace(/\/+$/, "")}
+              </span>
+              <ExternalLink className="h-3 w-3 shrink-0 opacity-65" />
+            </a>
           </div>
           <div className="flex items-center gap-1 shrink-0">
             <Button
               variant="ghost"
               size="icon"
-              className="h-7 w-7 text-muted-foreground hover:text-foreground"
+              className="h-8 w-8 text-muted-foreground hover:text-foreground"
               onClick={() => onEdit(env)}
               title="Edit environment"
+              aria-label={`Edit ${env.type} environment`}
             >
               <Pencil className="h-3.5 w-3.5" />
             </Button>
             <Button
               variant="ghost"
               size="icon"
-              className="h-7 w-7 text-muted-foreground hover:text-destructive"
+              className="h-8 w-8 text-muted-foreground hover:text-destructive"
               onClick={() => onDelete(env)}
               title="Delete environment"
+              aria-label={`Delete ${env.type} environment`}
             >
               <Trash2 className="h-3.5 w-3.5" />
             </Button>
           </div>
         </div>
       </CardHeader>
-      <CardContent className="flex flex-col gap-2.5 flex-1">
-        <div className="flex items-start gap-2 text-sm">
-          <Server className="h-3.5 w-3.5 mt-0.5 shrink-0 text-muted-foreground" />
-          <div>
-            <p className="font-medium leading-none">{env.server.name}</p>
-            <p className="text-xs text-muted-foreground mt-0.5">
-              {env.server.ip_address}
-            </p>
-          </div>
+      <CardContent className="p-4 pt-3 flex flex-col gap-2.5 flex-1">
+        <div className="flex items-center justify-between gap-2 text-xs">
+          <span className="inline-flex items-center gap-1.5 font-medium text-foreground truncate">
+            <Server className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+            <span className="truncate">{env.server.name}</span>
+          </span>
+          <span className="text-muted-foreground font-mono shrink-0">
+            {env.server.ip_address}
+          </span>
         </div>
 
-        <div className="flex items-center gap-2 text-sm">
-          <Globe className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-          <a
-            href={env.url}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="text-primary hover:underline truncate flex items-center gap-1"
-          >
-            {env.url}
-            <ExternalLink className="h-3 w-3 shrink-0" />
-          </a>
-        </div>
-
-        <div className="flex items-center gap-2 text-sm">
+        <div className="flex items-center gap-2 text-sm min-w-0">
           <FolderOpen className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-          <code className="text-xs bg-muted px-1.5 py-0.5 rounded truncate max-w-full">
+          <code className="text-xs bg-muted px-1.5 py-0.5 rounded truncate flex-1 min-w-0">
             {env.root_path}
           </code>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            className="h-7 w-7 shrink-0 text-muted-foreground hover:text-foreground"
+            onClick={copyRootPath}
+            aria-label="Copy root path"
+            title="Copy root path"
+          >
+            {copiedPath ? (
+              <Check className="h-3 w-3 text-success" />
+            ) : (
+              <Copy className="h-3 w-3" />
+            )}
+          </Button>
         </div>
 
         {env.backup_path && (
@@ -271,7 +317,7 @@ export function EnvironmentCard({
                     setShowAddTag(false);
                   }}
                 >
-                  <SelectTrigger className="h-6 text-xs w-32">
+                  <SelectTrigger className="h-8 text-xs w-36">
                     <SelectValue placeholder="Add tag…" />
                   </SelectTrigger>
                   <SelectContent>

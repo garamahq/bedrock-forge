@@ -9,6 +9,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { ProjectMonogram } from "@/components/ProjectMonogram";
 import type { OverviewData, EnvironmentSummary } from "../types";
 import { ScoreRing, SummaryBadges } from "../components";
 import { EnvironmentScanHistory } from "../scan-history";
@@ -47,7 +48,7 @@ export function ProjectSecurityTab({ data }: { data: OverviewData }) {
           <Card key={projectKey}>
             <CardHeader className="pb-2">
               <CardTitle className="text-sm flex items-center gap-2">
-                <FolderKanban className="h-4 w-4 text-muted-foreground" />
+                <ProjectMonogram name={projectName} size="sm" />
                 {projectName}
               </CardTitle>
             </CardHeader>

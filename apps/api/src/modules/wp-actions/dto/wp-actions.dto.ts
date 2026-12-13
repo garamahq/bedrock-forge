@@ -7,6 +7,7 @@ import {
   Max,
   IsIn,
   IsString,
+  Matches,
 } from "class-validator";
 import { Transform } from "class-transformer";
 
@@ -63,4 +64,17 @@ export class WpMaintenanceModeDto {
   @IsOptional()
   @IsString()
   message?: string;
+}
+
+export class WpCoreUpdateDto {
+  @IsOptional()
+  @IsString()
+  @Matches(/^\d+\.\d+(?:\.\d+)?(?:-[a-zA-Z0-9.-]+)?$/, {
+    message: "target_version must be a valid WordPress version string",
+  })
+  target_version?: string;
+
+  @IsOptional()
+  @IsBoolean()
+  sync_lockfile?: boolean;
 }
