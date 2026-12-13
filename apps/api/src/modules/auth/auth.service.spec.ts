@@ -271,6 +271,55 @@ describe("AuthService", () => {
       expect(result.accessToken).toBe("signed-access-token");
       expect(repo.updateLastTotpStep).toHaveBeenCalledWith(BigInt(1), BigInt(1000));
     });
+
+    it("does not reset login failures before MFA succeeds and locks account after repeated invalid MFA codes (#154)", async () => {
+      const hash = await bcrypt.hash("secret", 12);
+      repo.findUserByEmail.mockResolvedValue({
+        ...mockUser,
+        password_hash: hash,
+        mfa_enabled: true,
+        totp_secret_encrypted: "encrypted-secret",
+        login_failures: 9,
+      });
+      jest.spyOn(encryptionService, "decrypt").mockReturnValue("SECRET32");
+      jest.spyOn(service as any, "verifyTOTP").mockReturnValue(null);
+
+      await expect(
+        service.login("test@forge.local", "secret", "000000"),
+      ).rejects.toThrow(UnauthorizedException);
+
+      expect(repo.resetLoginFailures).not.toHaveBeenCalled();
+      expect(repo.recordLoginFailure).toHaveBeenCalledWith(
+        BigInt(1),
+        10,
+        expect.any(Date),
+      );
+    });
+
+    it("resets login failures only after valid MFA verification completes (#154)", async () => {
+      const hash = await bcrypt.hash("secret", 12);
+      repo.findUserByEmail.mockResolvedValue({
+        ...mockUser,
+        password_hash: hash,
+        mfa_enabled: true,
+        totp_secret_encrypted: "encrypted-secret",
+        login_failures: 3,
+      });
+      repo.storeRefreshToken.mockResolvedValue(undefined);
+      repo.updateLastTotpStep.mockResolvedValue(undefined);
+      jest.spyOn(encryptionService, "decrypt").mockReturnValue("SECRET32");
+      jest.spyOn(service as any, "verifyTOTP").mockReturnValue(1001);
+
+      // Step 1 (no code yet) must not reset failures
+      await expect(service.login("test@forge.local", "secret")).resolves.toEqual({
+        mfaRequired: true,
+      });
+      expect(repo.resetLoginFailures).not.toHaveBeenCalled();
+
+      // Step 2 (valid code) resets failures
+      await service.login("test@forge.local", "secret", "123456");
+      expect(repo.resetLoginFailures).toHaveBeenCalledWith(BigInt(1));
+    });
   });
 
   describe("enableMfa", () => {

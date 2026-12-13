@@ -28,6 +28,9 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
     if (!user) {
       throw new UnauthorizedException("User not found or disabled");
     }
+    if (user.locked_until && user.locked_until > new Date()) {
+      throw new UnauthorizedException("Account is locked");
+    }
 
     const roleNames = user.user_roles.map((ur) => ur.role.name);
 

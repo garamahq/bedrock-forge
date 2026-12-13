@@ -62,19 +62,8 @@ export class AuthService {
 
     const valid = await bcrypt.compare(password, user.password_hash);
     if (!valid) {
-      // Increment failure counter; lock if threshold reached
-      const failures = user.login_failures + 1;
-      const lockedUntil =
-        failures >= this.MAX_LOGIN_FAILURES
-          ? new Date(Date.now() + this.LOCKOUT_DURATION_MS)
-          : null;
-      await this.repo.recordLoginFailure(user.id, failures, lockedUntil);
+      await this.recordFailedAttempt(user);
       throw new UnauthorizedException("Invalid credentials");
-    }
-
-    // ── Reset failure counter on successful password check ─────────────────
-    if (user.login_failures > 0 || user.locked_until) {
-      await this.repo.resetLoginFailures(user.id);
     }
 
     if (user.mfa_enabled) {
@@ -87,15 +76,22 @@ export class AuthService {
       const secret = this.encryption.decrypt(user.totp_secret_encrypted);
       const matchedStep = this.verifyTOTP(secret, code);
       if (matchedStep === null) {
+        await this.recordFailedAttempt(user);
         throw new UnauthorizedException("Invalid MFA code");
       }
       if (
         user.last_totp_step !== null &&
         BigInt(matchedStep) <= user.last_totp_step
       ) {
+        await this.recordFailedAttempt(user);
         throw new UnauthorizedException("MFA code has already been used");
       }
       await this.repo.updateLastTotpStep(user.id, BigInt(matchedStep));
+    }
+
+    // Reset failure counter only after all authentication factors succeed.
+    if (user.login_failures > 0 || user.locked_until) {
+      await this.repo.resetLoginFailures(user.id);
     }
 
     const roles = user.user_roles.map((userRole) => userRole.role.name);
@@ -108,6 +104,18 @@ export class AuthService {
       userAgent,
       ipAddress,
     );
+  }
+
+  private async recordFailedAttempt(user: {
+    id: bigint;
+    login_failures: number;
+  }): Promise<void> {
+    const failures = user.login_failures + 1;
+    const lockedUntil =
+      failures >= this.MAX_LOGIN_FAILURES
+        ? new Date(Date.now() + this.LOCKOUT_DURATION_MS)
+        : null;
+    await this.repo.recordLoginFailure(user.id, failures, lockedUntil);
   }
 
   async refresh(

@@ -1,4 +1,8 @@
-import { Injectable, NotFoundException } from "@nestjs/common";
+import {
+  Injectable,
+  NotFoundException,
+  UnauthorizedException,
+} from "@nestjs/common";
 import { PrismaService } from "../../prisma/prisma.service";
 
 @Injectable()
@@ -150,6 +154,9 @@ export class AuthRepository {
       });
       if (!user) {
         throw new NotFoundException("User not found");
+      }
+      if (user.locked_until && user.locked_until > now) {
+        throw new UnauthorizedException("Account is locked");
       }
 
       await tx.refreshToken.create({

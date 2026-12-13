@@ -1,4 +1,4 @@
-import { BadRequestException } from "@nestjs/common";
+import { BadRequestException, ForbiddenException } from "@nestjs/common";
 import { ModuleRef } from "@nestjs/core";
 import { Queue } from "bullmq";
 import { JobExecutionsRepository } from "./job-executions.repository";
@@ -163,7 +163,7 @@ describe("JobExecutionsService", () => {
         payload: { environmentId: 3, type: "full" },
       } as never);
 
-      await expect(service.retry(21)).rejects.toBeInstanceOf(BadRequestException);
+      await expect(service.retry(21, ["admin"])).rejects.toBeInstanceOf(BadRequestException);
     });
 
     it("routes manual and historical scheduled backup retries through BackupsService.enqueueCreate", async () => {
@@ -193,7 +193,7 @@ describe("JobExecutionsService", () => {
         environment_id: 7n,
         payload: { environmentId: 7, type: "db_only" },
       } as never);
-      await expect(svcWithDeps.retry(31)).resolves.toMatchObject({
+      await expect(svcWithDeps.retry(31, ["manager"])).resolves.toMatchObject({
         jobExecutionId: 99,
         backupId: 55,
       });
@@ -211,7 +211,7 @@ describe("JobExecutionsService", () => {
         environment_id: 8n,
         payload: { scheduleId: 2, environmentId: 8, type: "full" },
       } as never);
-      await svcWithDeps.retry(32);
+      await svcWithDeps.retry(32, ["manager"]);
       expect(backupsService.enqueueCreate).toHaveBeenLastCalledWith({
         environmentId: 8,
         type: "full",
@@ -242,7 +242,7 @@ describe("JobExecutionsService", () => {
         payload: {},
       } as never);
 
-      await expect(svcWithDeps.retry(41)).resolves.toMatchObject({
+      await expect(svcWithDeps.retry(41, ["admin"])).resolves.toMatchObject({
         systemBackupId: 12,
         jobExecutionId: 88,
       });
@@ -267,7 +267,7 @@ describe("JobExecutionsService", () => {
         payload: {},
       } as never);
 
-      await expect(svcWithDeps.retry(51)).rejects.toBeInstanceOf(BadRequestException);
+      await expect(svcWithDeps.retry(51, ["admin"])).rejects.toBeInstanceOf(BadRequestException);
       expect(backupsService.enqueueRestore).not.toHaveBeenCalled();
     });
 
@@ -293,7 +293,7 @@ describe("JobExecutionsService", () => {
         { get: getQueue } as unknown as ModuleRef,
       );
 
-      const res = await svcWithOrchestrator.retry(61);
+      const res = await svcWithOrchestrator.retry(61, ["manager"]);
       expect(res).toEqual({
         jobExecutionId: 61,
         jobId: "pre-uuid-99",
@@ -322,7 +322,7 @@ describe("JobExecutionsService", () => {
         status: "failed",
         payload: { sourceEnvironmentId: 1, targetEnvironmentId: 2 },
       } as never);
-      await expect(svcWithSync.retry(71)).resolves.toEqual({
+      await expect(svcWithSync.retry(71, ["manager"])).resolves.toEqual({
         jobExecutionId: 91,
       });
       expect(syncService.enqueueClone).toHaveBeenCalledWith(
@@ -330,6 +330,7 @@ describe("JobExecutionsService", () => {
           sourceEnvironmentId: 1,
           targetEnvironmentId: 2,
         }),
+        ["manager"],
       );
 
       repo.findById.mockResolvedValueOnce({
@@ -343,7 +344,7 @@ describe("JobExecutionsService", () => {
           scope: "database",
         },
       } as never);
-      await expect(svcWithSync.retry(72)).resolves.toEqual({
+      await expect(svcWithSync.retry(72, ["manager"])).resolves.toEqual({
         jobExecutionId: 92,
       });
       expect(syncService.enqueuePush).toHaveBeenCalledWith(
@@ -352,6 +353,7 @@ describe("JobExecutionsService", () => {
           targetEnvironmentId: 2,
           scope: "database",
         }),
+        ["manager"],
       );
 
       repo.findById.mockResolvedValueOnce({
@@ -371,6 +373,58 @@ describe("JobExecutionsService", () => {
         expect.objectContaining({ skipSafetyBackup: true }),
         ["manager"],
       );
+    });
+
+    it("blocks MAINTAINER from retrying ADMIN or MANAGER jobs and blocks MANAGER from ADMIN jobs (#154)", async () => {
+      const adminJobs = [
+        { queue_name: "backups", job_type: "backup:restore" },
+        { queue_name: "system-backups", job_type: "system-backup:create" },
+        { queue_name: "projects", job_type: "environment:decommission" },
+        { queue_name: "projects", job_type: "project:archive" },
+        { queue_name: "security", job_type: "security:server-harden" },
+      ];
+
+      for (const job of adminJobs) {
+        repo.findById.mockResolvedValueOnce({
+          id: 80n,
+          status: "failed",
+          payload: {},
+          ...job,
+        } as never);
+        await expect(service.retry(80, ["maintainer"])).rejects.toThrow(
+          ForbiddenException,
+        );
+
+        repo.findById.mockResolvedValueOnce({
+          id: 81n,
+          status: "failed",
+          payload: {},
+          ...job,
+        } as never);
+        await expect(service.retry(81, ["manager"])).rejects.toThrow(
+          ForbiddenException,
+        );
+      }
+
+      repo.findById.mockResolvedValueOnce({
+        id: 82n,
+        queue_name: "backups",
+        job_type: "backup:create",
+        status: "failed",
+        payload: { environmentId: 1, type: "full" },
+      } as never);
+      await expect(service.retry(82, ["maintainer"])).rejects.toThrow(
+        ForbiddenException,
+      );
+
+      repo.findById.mockResolvedValueOnce({
+        id: 83n,
+        queue_name: "backups",
+        job_type: "backup:create",
+        status: "failed",
+        payload: { environmentId: 1, type: "full" },
+      } as never);
+      await expect(service.retry(83)).rejects.toThrow(ForbiddenException);
     });
   });
 });

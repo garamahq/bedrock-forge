@@ -72,7 +72,7 @@ export class JobExecutionsController {
     @Param("id", ParseIntPipe) id: number,
     @CurrentUser() user: AuthenticatedUser,
   ) {
-    return this.svc.retry(id, user?.roles);
+    return this.svc.retry(id, user?.roles ?? []);
   }
 
   /** Reconcile stale records only when BullMQ confirms that work has stopped. */
