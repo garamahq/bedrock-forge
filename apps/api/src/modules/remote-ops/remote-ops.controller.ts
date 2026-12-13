@@ -78,16 +78,18 @@ export class RemoteOpsController {
   readFile(
     @Param("id", ParseIntPipe) id: number,
     @Query() query: ReadRemoteFileQueryDto,
+    @CurrentUser() user?: AuthenticatedUser,
   ) {
-    return this.svc.readFile(id, query.path ?? ".", query.max_bytes);
+    return this.svc.readFile(id, query.path ?? ".", query.max_bytes, user?.id);
   }
 
   @Get("environments/:id/files/download")
   downloadFile(
     @Param("id", ParseIntPipe) id: number,
     @Query() query: ReadRemoteFileQueryDto,
+    @CurrentUser() user?: AuthenticatedUser,
   ) {
-    return this.svc.downloadFile(id, query.path ?? "");
+    return this.svc.downloadFile(id, query.path ?? "", user?.id);
   }
 
   @Get("environments/:id/files/tail")

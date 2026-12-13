@@ -853,4 +853,64 @@ describe("CreateBedrockProcessor clone & git deploy safety (#90, #91, #92, #110,
     expect(deployCmds.find((c: string) => c.includes("cache flush"))).toContain("--skip-themes --skip-plugins");
     expect(deployCmds.find((c: string) => c.includes("rewrite flush"))).toContain("--skip-themes --skip-plugins");
   });
+
+  it("configures OLS docRoot to /web, writes unescaped $1 root .htaccess, and creates web/.htaccess (#156)", async () => {
+    const mockExec = {
+      execute: jest.fn().mockResolvedValue({ code: 0, stdout: "yes", stderr: "" }),
+    };
+
+    await (processor as any).configureBedrockWebRootAndHtaccess(
+      mockExec,
+      "site.example.test",
+      "/home/site.example.test/public_html",
+    );
+
+    const cmds = mockExec.execute.mock.calls.map(([c]: [string]) => c);
+    expect(
+      cmds.some((c: string) =>
+        c.includes("sed -i -E") && c.includes("/usr/local/lsws/conf/vhosts/site.example.test/vhost.conf"),
+      ),
+    ).toBe(true);
+    expect(
+      cmds.some((c: string) => c.includes("lswsctrl reload")),
+    ).toBe(true);
+
+    const rootHtaccessCmd = cmds.find(
+      (c: string) =>
+        c.includes("'/home/site.example.test/public_html/.htaccess'") &&
+        c.includes("RewriteRule"),
+    );
+    expect(rootHtaccessCmd).toBeDefined();
+    expect(rootHtaccessCmd).toContain("RewriteRule ^(.*)$ web/$1 [L]");
+    expect(rootHtaccessCmd).not.toContain("web/\\$1");
+
+    const webHtaccessCmd = cmds.find(
+      (c: string) =>
+        c.includes("'/home/site.example.test/public_html/web/.htaccess'") &&
+        c.includes("BEGIN WordPress"),
+    );
+    expect(webHtaccessCmd).toBeDefined();
+  });
+
+  it("uses resolveWpCorePath and fixCyberPanelOwnership during git-deploy without chown -R (#156)", async () => {
+    prisma.environment.findUniqueOrThrow.mockResolvedValueOnce(makeEnvRecord());
+    tgtExecutor.execute.mockImplementation(async (cmd: string) => {
+      if (cmd.includes("/web/wp") && cmd.includes("echo bedrock")) {
+        return { code: 0, stdout: "bedrock\n", stderr: "" };
+      }
+      if (cmd.includes("git rev-parse HEAD")) {
+        return { code: 0, stdout: "abcdef1234567890\n", stderr: "" };
+      }
+      return { code: 0, stdout: "yes", stderr: "" };
+    });
+
+    await processor.process(
+      makeGitDeployJob({ runComposer: false, updateDb: true, flushCache: false }),
+    );
+
+    const deployCmds = tgtExecutor.execute.mock.calls.map(([c]: [string]) => c);
+    const dbUpdateCmd = deployCmds.find((c: string) => c.includes("core update-db"));
+    expect(dbUpdateCmd).toContain("--path='/home/clone.example.test/public_html/web/wp'");
+    expect(deployCmds.some((c: string) => c.includes("chown -R "))).toBe(false);
+  });
 });

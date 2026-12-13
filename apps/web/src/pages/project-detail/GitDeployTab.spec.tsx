@@ -1,4 +1,4 @@
-import { screen, waitFor } from "@testing-library/react";
+import { act, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { renderWithProviders } from "@/test/render-with-providers";
@@ -12,9 +12,15 @@ const apiMocks = vi.hoisted(() => ({
   delete: vi.fn(),
 }));
 
+const wsHandlers = vi.hoisted(
+  () => new Map<string, (payload: unknown) => void>(),
+);
+
 vi.mock("@/lib/api-client", () => ({ api: apiMocks }));
 vi.mock("@/lib/websocket", () => ({
-  useWebSocketEvent: () => undefined,
+  useWebSocketEvent: (event: string, cb: (payload: unknown) => void) => {
+    wsHandlers.set(event, cb);
+  },
   useSubscribeEnvironment: () => undefined,
 }));
 vi.mock("@/hooks/use-toast", () => ({ toast: vi.fn() }));
@@ -138,6 +144,48 @@ describe("GitDeployTab", () => {
           git_deploy_source: "latest_release",
         }),
       );
+    });
+  });
+
+  it("clears In Progress state when WebSocket job:completed fires (#156)", async () => {
+    wsHandlers.clear();
+    apiMocks.post.mockResolvedValue({
+      environmentId: 12,
+      jobExecutionId: 902,
+      jobId: "gd-902",
+    });
+
+    renderWithProviders(
+      <GitDeployTab
+        projectId={4}
+        environments={[
+          {
+            id: 12,
+            type: "production",
+            root_path: "/var/www/prod",
+            git_remote_url: "https://github.com/acme/site.git",
+            git_branch: "main",
+            git_deploy_source: "branch",
+            has_deploy_webhook_token: true,
+            server: { id: 1, name: "Prod Server", ip_address: "10.0.0.1", status: "online" },
+          },
+        ]}
+      />,
+    );
+
+    await userEvent.click(screen.getByRole("button", { name: /Deploy Now/i }));
+    expect(await screen.findByText(/In Progress/i)).toBeInTheDocument();
+
+    act(() => {
+      wsHandlers.get("job:completed")?.({
+        jobExecutionId: 902,
+        environmentId: 12,
+        queueName: "projects",
+      });
+    });
+
+    await waitFor(() => {
+      expect(screen.queryByText(/In Progress/i)).not.toBeInTheDocument();
     });
   });
 });

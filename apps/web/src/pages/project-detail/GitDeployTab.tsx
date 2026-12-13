@@ -48,7 +48,12 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { WS_EVENTS } from "@bedrock-forge/shared";
 import { ExecutionLogPanel } from "@/components/ui/execution-log-panel";
+import {
+  useSubscribeEnvironment,
+  useWebSocketEvent,
+} from "@/lib/websocket";
 
 interface Server {
   id: number;
@@ -129,6 +134,38 @@ export function GitDeployTab({
 
   const selectedEnv =
     environments.find((e) => e.id === selectedEnvId) || environments[0];
+
+  useSubscribeEnvironment(selectedEnv?.id);
+
+  const handleDeploymentTerminalEvent = (raw: unknown) => {
+    const evt = raw as {
+      jobExecutionId?: number;
+      environmentId?: number;
+      queueName?: string;
+    };
+    const matchesActive =
+      activeJobExecutionId !== null &&
+      evt.jobExecutionId === activeJobExecutionId;
+    const matchesEnv =
+      selectedEnv?.id !== undefined &&
+      evt.environmentId === selectedEnv.id &&
+      evt.queueName === "projects";
+
+    if (!matchesActive && !matchesEnv) return;
+
+    setIsDeploying(false);
+    queryClient.invalidateQueries({ queryKey: ["projects", projectId] });
+    queryClient.invalidateQueries({ queryKey: ["project", projectId] });
+    queryClient.invalidateQueries({ queryKey: ["environments", projectId] });
+    if (activeJobExecutionId !== null) {
+      queryClient.invalidateQueries({
+        queryKey: ["job-execution", activeJobExecutionId],
+      });
+    }
+  };
+
+  useWebSocketEvent(WS_EVENTS.JOB_COMPLETED, handleDeploymentTerminalEvent);
+  useWebSocketEvent(WS_EVENTS.JOB_FAILED, handleDeploymentTerminalEvent);
 
   // Fetch Server Deploy Key for private repos
   const {

@@ -27,6 +27,8 @@ import {
   buildMysqlCliCommand,
   WpCliBuilder,
   detectSiteOwnerAndGroup,
+  resolveSitePhpBinary,
+  resolveWpCorePath,
 } from "../../utils/processor-utils";
 import {
   detectContentDirectory,
@@ -518,7 +520,8 @@ export class CreateBedrockProcessor extends WorkerHost {
         // Flush WordPress caches (isolated from third-party plugins/themes)
         // Run as the site owner so their PHP-FPM environment (with mysqli) is used.
         {
-          const wpCli = await WpCliBuilder.create(executor, tgtPath);
+          const wpCorePath = await resolveWpCorePath(executor, tgtPath);
+          const wpCli = await WpCliBuilder.create(executor, wpCorePath);
           await executor
             .execute(
               wpCli.buildCommand("cache flush --skip-themes --skip-plugins"),
@@ -557,8 +560,16 @@ export class CreateBedrockProcessor extends WorkerHost {
         // Create Bedrock project
         const rootPath =
           env.root_path ?? `/home/${domain ?? "site"}/public_html`;
+        const composerPhpBin = await resolveSitePhpBinary(
+          executor,
+          rootPath,
+          ["json", "curl", "zip"],
+        ).catch(() => null);
+        const composerCmd = composerPhpBin
+          ? `${shellQuote(composerPhpBin)} "$(command -v composer)"`
+          : "composer";
         await executor.execute(
-          `chattr -R -i -a ${shellQuote(rootPath)} 2>/dev/null || true; chmod -R u+w ${shellQuote(rootPath)} 2>/dev/null || true; rm -rf ${shellQuote(rootPath)} && composer create-project roots/bedrock ${shellQuote(rootPath)} --no-interaction`,
+          `chattr -R -i -a ${shellQuote(rootPath)} 2>/dev/null || true; chmod -R u+w ${shellQuote(rootPath)} 2>/dev/null || true; rm -rf ${shellQuote(rootPath)} && ${composerCmd} create-project roots/bedrock ${shellQuote(rootPath)} --no-interaction`,
         );
         await job.updateProgress({ value: 70, step: "Bedrock installed" });
 
@@ -582,32 +593,9 @@ export class CreateBedrockProcessor extends WorkerHost {
       }
 
       // Configure Bedrock OpenLiteSpeed vhost docRoot & htaccess redirect & .env permissions
-      if (domain) {
-        const vhostPath = `/usr/local/lsws/conf/vhosts/${domain}/vhost.conf`;
-        const vhostCheck = await executor.execute(
-          `test -f ${shellQuote(vhostPath)} && echo yes || echo no`,
-        );
-        if (vhostCheck.stdout.trim() === "yes") {
-          // Update docRoot to $VH_ROOT/public_html/web if currently pointing to public_html
-          await executor.execute(
-            `sed -i 's|docRoot[[:space:]]*$VH_ROOT/public_html$|docRoot                   $VH_ROOT/public_html/web|g' ${shellQuote(vhostPath)} || true`,
-          );
-          // Gracefully reload OpenLiteSpeed
-          await executor.execute(
-            `touch /tmp/lshttpd/bak_cmd 2>/dev/null || systemctl reload lsws 2>/dev/null || true`,
-          );
-        }
-      }
-
-      // Secure .env and create root rewrite fallback
       const siteRoot =
         env.root_path ?? `/home/${domain ?? "site"}/public_html`;
-      await executor.execute(
-        `chmod 600 ${shellQuote(siteRoot + "/.env")} 2>/dev/null || true`,
-      );
-      await executor.execute(
-        `if [ ! -f ${shellQuote(siteRoot + "/.htaccess")} ]; then cat << 'EOF' > ${shellQuote(siteRoot + "/.htaccess")}\n<IfModule mod_rewrite.c>\nRewriteEngine On\nRewriteRule ^(.*)$ web/\\$1 [L]\n</IfModule>\nEOF\nfi`,
-      );
+      await this.configureBedrockWebRootAndHtaccess(executor, domain, siteRoot);
 
       // Fix ownership: public_html itself → user:nogroup (750), contents → user:user
       await fixCyberPanelOwnership(executor, env.root_path);
@@ -1140,6 +1128,19 @@ export class CreateBedrockProcessor extends WorkerHost {
           throw new Error(`Backup restore timed out after 15 minutes`);
         }
 
+        // Re-apply Bedrock OLS docRoot (/web) & .htaccess guards after CyberPanel website recreation
+        if (env.root_path) {
+          const restoreExecutor = createRemoteExecutor(
+            await this.sshKey.getSshConfig(server),
+          );
+          await this.configureBedrockWebRootAndHtaccess(
+            restoreExecutor,
+            domain,
+            env.root_path,
+          );
+          await fixCyberPanelOwnership(restoreExecutor, env.root_path);
+        }
+
         currentStep++;
       }
 
@@ -1582,8 +1583,16 @@ export class CreateBedrockProcessor extends WorkerHost {
             level: "info",
             detail: "composer install --no-dev --optimize-autoloader --no-interaction",
           });
+          const composerPhpBin = await resolveSitePhpBinary(
+            executor,
+            rootPath,
+            ["json", "curl", "zip"],
+          ).catch(() => null);
+          const composerCmd = composerPhpBin
+            ? `${shellQuote(composerPhpBin)} "$(command -v composer)"`
+            : "composer";
           const compRes = await executor.execute(
-            `cd ${shellQuote(rootPath)} && composer install --no-dev --optimize-autoloader --no-interaction 2>&1`,
+            `cd ${shellQuote(rootPath)} && ${composerCmd} install --no-dev --optimize-autoloader --no-interaction 2>&1`,
           );
           await tracker.trackRequiredCommand(
             "Composer install",
@@ -1596,7 +1605,8 @@ export class CreateBedrockProcessor extends WorkerHost {
       }
 
       // 5. Run WP Core update-db & flush caches
-      const wpCli = await WpCliBuilder.create(executor, rootPath);
+      const wpCorePath = await resolveWpCorePath(executor, rootPath);
+      const wpCli = await WpCliBuilder.create(executor, wpCorePath);
       if (updateDb) {
         await tracker.track({
           step: "Running database migrations",
@@ -1632,16 +1642,8 @@ export class CreateBedrockProcessor extends WorkerHost {
           .catch(() => {});
       }
 
-      // 6. Fix file permissions & ownership
-      const { owner, webGroup } = await detectSiteOwnerAndGroup(
-        executor,
-        rootPath,
-      );
-      if (owner) {
-        await executor.execute(
-          `chown -R ${owner}:${webGroup} ${shellQuote(rootPath)} 2>/dev/null || true`,
-        );
-      }
+      // 6. Fix file permissions & ownership safely without mutating .git or vendor/
+      await fixCyberPanelOwnership(executor, rootPath);
 
       // 7. Update database record for Environment
       await this.prisma.environment.update({
@@ -1673,5 +1675,60 @@ export class CreateBedrockProcessor extends WorkerHost {
         await envLock.release();
       }
     }
+  }
+
+  private async configureBedrockWebRootAndHtaccess(
+    executor: ReturnType<typeof createRemoteExecutor>,
+    domain: string | null | undefined,
+    siteRoot: string,
+  ): Promise<void> {
+    if (domain) {
+      const vhostPath = `/usr/local/lsws/conf/vhosts/${domain}/vhost.conf`;
+      const vhostCheck = await executor.execute(
+        `test -f ${shellQuote(vhostPath)} && echo yes || echo no`,
+      );
+      if (vhostCheck.stdout.trim() === "yes") {
+        // Point OLS docRoot to $VH_ROOT/public_html/web so .env and composer.json are never public
+        await executor.execute(
+          `sed -i -E 's|^([[:space:]]*docRoot[[:space:]]+\\$VH_ROOT/public_html)/?[[:space:]]*$|\\1/web|g' ${shellQuote(vhostPath)} || true`,
+        );
+        await executor.execute(
+          `if [ -x /usr/local/lsws/bin/lswsctrl ]; then /usr/local/lsws/bin/lswsctrl reload >/dev/null 2>&1 || true; else touch /tmp/lshttpd/bak_cmd 2>/dev/null || systemctl reload lsws 2>/dev/null || true; fi`,
+        );
+      }
+    }
+
+    await executor.execute(
+      `chmod 640 ${shellQuote(siteRoot + "/.env")} 2>/dev/null || true`,
+    );
+
+    const rootHtaccess = `${siteRoot}/.htaccess`;
+    const rootHtaccessRules = [
+      "<IfModule mod_rewrite.c>",
+      "RewriteEngine On",
+      "RewriteRule ^(.*)$ web/$1 [L]",
+      "</IfModule>",
+    ].join("\n");
+    await executor.execute(
+      `if [ ! -f ${shellQuote(rootHtaccess)} ]; then printf '%s\\n' ${shellQuote(rootHtaccessRules)} > ${shellQuote(rootHtaccess)}; fi`,
+    );
+
+    const webDir = `${siteRoot}/web`;
+    const webHtaccess = `${webDir}/.htaccess`;
+    const webHtaccessRules = [
+      "# BEGIN WordPress",
+      "<IfModule mod_rewrite.c>",
+      "RewriteEngine On",
+      "RewriteBase /",
+      "RewriteRule ^index\\.php$ - [L]",
+      "RewriteCond %{REQUEST_FILENAME} !-f",
+      "RewriteCond %{REQUEST_FILENAME} !-d",
+      "RewriteRule . /index.php [L]",
+      "</IfModule>",
+      "# END WordPress",
+    ].join("\n");
+    await executor.execute(
+      `if [ -d ${shellQuote(webDir)} ] && [ ! -f ${shellQuote(webHtaccess)} ]; then printf '%s\\n' ${shellQuote(webHtaccessRules)} > ${shellQuote(webHtaccess)}; fi`,
+    );
   }
 }
