@@ -2,7 +2,12 @@ import { Injectable, Logger } from "@nestjs/common";
 import { PrismaService } from "../../../prisma/prisma.service";
 import { InjectQueue } from "@nestjs/bullmq";
 import { Queue } from "bullmq";
-import { QUEUES, SecurityFinding, SecuritySeverity } from "@bedrock-forge/shared";
+import {
+  JOB_TYPES,
+  QUEUES,
+  SecurityFinding,
+  SecuritySeverity,
+} from "@bedrock-forge/shared";
 
 const SEVERITY_WEIGHTS: Record<SecuritySeverity, number> = {
   critical: 5,
@@ -82,13 +87,31 @@ export class SecurityAlertRuleEngineService {
           data: { last_fired_at: now },
         });
 
-        // If rule configured to create incident, create one
-        if (rule.create_incident && serverId) {
+        // If rule configured to create incident, create one (even for env-only scans)
+        if (rule.create_incident && (serverId || environmentId)) {
+          let resolvedServerId: bigint | null = serverId ? BigInt(serverId) : null;
+          if (
+            !resolvedServerId &&
+            environmentId &&
+            typeof this.prisma.environment?.findUnique === "function"
+          ) {
+            const env = await this.prisma.environment.findUnique({
+              where: { id: BigInt(environmentId) },
+              select: { server_id: true },
+            });
+            if (env?.server_id) {
+              resolvedServerId = env.server_id;
+            }
+          }
+
+          const scopeLabel = serverId
+            ? `server #${serverId}`
+            : `environment #${environmentId}`;
           await this.prisma.securityIncident.create({
             data: {
-              server_id: BigInt(serverId),
+              server_id: resolvedServerId,
               title: `Alert Rule: ${rule.name}`,
-              summary: `Triggered by ${matchingFindings.length} finding(s) matching alert rule "${rule.name}".`,
+              summary: `Triggered by ${matchingFindings.length} finding(s) on ${scopeLabel} matching alert rule "${rule.name}".`,
               severity: rule.min_severity ?? "high",
               confidence: "high",
               status: "open",
@@ -96,20 +119,50 @@ export class SecurityAlertRuleEngineService {
           });
         }
 
-        // Dispatch notification
+        const summary = matchingFindings.reduce(
+          (acc, f) => {
+            acc[f.severity] = (acc[f.severity] ?? 0) + 1;
+            return acc;
+          },
+          { critical: 0, high: 0, medium: 0, low: 0, info: 0 } as Record<
+            SecuritySeverity,
+            number
+          >,
+        );
+        const eventType =
+          summary.critical > 0
+            ? "security.critical_found"
+            : summary.high > 0
+              ? "security.high_found"
+              : "security.scan_completed";
+        const targetChannelIds =
+          Array.isArray(rule.channel_ids) && rule.channel_ids.length > 0
+            ? rule.channel_ids.map((id) => Number(id))
+            : undefined;
+
+        // Dispatch notification via standard NOTIFICATION_SEND contract
         try {
-          await this.notifQueue.add("security-alert-rule-fired", {
-            ruleId: Number(rule.id),
-            ruleName: rule.name,
-            serverId,
-            environmentId,
-            matchCount: matchingFindings.length,
-            findings: matchingFindings.slice(0, 5).map((f) => ({
-              title: f.title,
-              severity: f.severity,
-              category: f.category,
-            })),
-          });
+          await this.notifQueue.add(
+            JOB_TYPES.NOTIFICATION_SEND,
+            {
+              eventType,
+              ...(targetChannelIds ? { targetChannelIds } : {}),
+              payload: {
+                ruleId: Number(rule.id),
+                ruleName: rule.name,
+                serverId,
+                environmentId,
+                matchCount: matchingFindings.length,
+                summary,
+                findings: matchingFindings.slice(0, 5).map((f) => ({
+                  title: f.title,
+                  severity: f.severity,
+                  category: f.category,
+                })),
+              },
+            },
+            { removeOnComplete: 100, removeOnFail: 100 },
+          );
         } catch (err) {
           this.logger.warn(
             `Failed to enqueue notification for rule ${rule.id}: ${err instanceof Error ? err.message : String(err)}`,

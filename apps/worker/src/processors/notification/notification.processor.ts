@@ -1,15 +1,17 @@
 import { Processor, WorkerHost } from "@nestjs/bullmq";
-import { Logger } from "@nestjs/common";
+import { Logger, Optional } from "@nestjs/common";
 import { Job } from "bullmq";
 import { createHmac } from "crypto";
 import { PrismaService } from "../../prisma/prisma.service";
 import { EncryptionService } from "../../encryption/encryption.service";
 import { QUEUES, JOB_TYPES, buildWebhookRequest } from "@bedrock-forge/shared";
 import { postSafeWebhook } from "@bedrock-forge/shared/ssrf";
+import { NotificationRoutingService } from "./notification-routing.service";
 
 interface NotificationJob {
   eventType: string;
   payload: Record<string, unknown>;
+  targetChannelIds?: number[];
   deliveredChannelIds?: string[];
   inAppCreated?: boolean;
 }
@@ -56,15 +58,34 @@ export class NotificationProcessor extends WorkerHost {
   constructor(
     private readonly prisma: PrismaService,
     private readonly encryption: EncryptionService,
+    @Optional() private readonly routing?: NotificationRoutingService,
   ) {
     super();
   }
 
   async process(job: Job<NotificationJob>) {
+    if (job.name === JOB_TYPES.NOTIFICATION_DIGEST) {
+      await this.processDigest();
+      return;
+    }
     if (job.name !== JOB_TYPES.NOTIFICATION_SEND) return;
 
-    const { eventType, payload } = job.data;
+    const { eventType, payload: rawPayload, targetChannelIds } = job.data;
     this.logger.debug(`Dispatching notification for event: ${eventType}`);
+
+    let payload = rawPayload;
+    if (this.routing) {
+      const decision = await this.routing.evaluate(eventType, rawPayload);
+      if (!decision.deliver) {
+        this.logger.debug(
+          `Suppressed external notification for ${eventType} (${decision.suppressedReason})`,
+        );
+        return;
+      }
+      if (decision.isRecovery) {
+        payload = { ...rawPayload, recovered: true };
+      }
+    }
 
     let inAppOk = Boolean(job.data.inAppCreated);
     if (!inAppOk) {
@@ -75,10 +96,16 @@ export class NotificationProcessor extends WorkerHost {
     }
 
     const channels = await this.prisma.notificationChannel.findMany({
-      where: {
-        active: true,
-        events: { has: eventType },
-      },
+      where:
+        Array.isArray(targetChannelIds) && targetChannelIds.length > 0
+          ? {
+              active: true,
+              id: { in: targetChannelIds.map((id) => BigInt(id)) },
+            }
+          : {
+              active: true,
+              events: { has: eventType },
+            },
     });
 
     if (channels.length === 0) {
@@ -171,6 +198,8 @@ export class NotificationProcessor extends WorkerHost {
 
       if (channel.type === "google_chat") {
         await this.sendGoogleChat(channel, text);
+      } else if (channel.type === "discord") {
+        await this.sendDiscord(channel, eventType, payload, text);
       } else if (channel.type === "webhook") {
         await this.sendWebhook(channel, eventType, payload);
       } else {
@@ -279,10 +308,82 @@ export class NotificationProcessor extends WorkerHost {
     }
   }
 
+  private async sendDiscord(
+    channel: { webhook_url_enc?: string | null },
+    eventType: string,
+    payload: Record<string, unknown>,
+    text: string,
+  ) {
+    if (!channel.webhook_url_enc) {
+      throw new Error("Missing Discord webhook URL");
+    }
+
+    const webhookUrl = this.encryption.decrypt(channel.webhook_url_enc);
+    const isRecovered = payload.recovered === true;
+    const color = isRecovered || eventType.endsWith(".up") || eventType.endsWith(".completed") || eventType === "security.finding_resolved"
+      ? 0x10b981
+      : eventType.includes("critical") || eventType.endsWith(".failed") || eventType === "monitor.down"
+        ? 0xef4444
+        : eventType.includes("high") || eventType === "monitor.degraded"
+          ? 0xf59e0b
+          : 0x3b82f6;
+
+    const res = await postSafeWebhook(webhookUrl, {
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        username: "Bedrock Forge",
+        embeds: [
+          {
+            title: isRecovered ? `[RESOLVED] ${eventType}` : eventType,
+            description: text.slice(0, 4000),
+            color,
+            timestamp: new Date().toISOString(),
+          },
+        ],
+      }),
+    });
+
+    if (!res.ok) {
+      const body = await res.text().catch(() => "");
+      throw new Error(`Discord returned ${res.status}: ${body}`);
+    }
+  }
+
   private providerLabel(type: string): string {
     if (type === "google_chat") return "Google Chat";
+    if (type === "discord") return "Discord";
     if (type === "webhook") return "Webhook";
     return "Slack";
+  }
+
+  private async processDigest(): Promise<void> {
+    if (!this.routing) return;
+    const entries = this.routing.drainDigest();
+    if (entries.length === 0) return;
+
+    const eventTypes = Array.from(
+      new Set([...entries.map((e) => e.eventType), "report.weekly"]),
+    );
+    const channels = await this.prisma.notificationChannel.findMany({
+      where: {
+        active: true,
+        events: { hasSome: eventTypes },
+      },
+    });
+    if (channels.length === 0) return;
+
+    const digestText = this.routing.formatDigestMessage(entries);
+    const digestPayload = {
+      digestCount: entries.length,
+      events: entries.map((e) => e.eventType),
+      summaryText: digestText,
+    };
+
+    await Promise.allSettled(
+      channels.map((channel) =>
+        this.sendToChannel(channel, "report.weekly", digestPayload),
+      ),
+    );
   }
 
 
@@ -448,7 +549,16 @@ export class NotificationProcessor extends WorkerHost {
     eventType: string,
     payload: Record<string, unknown>,
   ): string {
-    const lines: string[] = [`*[Bedrock Forge]* Event: \`${eventType}\``];
+    if (
+      eventType === "report.weekly" &&
+      typeof payload.summaryText === "string"
+    ) {
+      return payload.summaryText;
+    }
+    const resolvedPrefix = payload.recovered === true ? "[RESOLVED] " : "";
+    const lines: string[] = [
+      `*[Bedrock Forge]* ${resolvedPrefix}Event: \`${eventType}\``,
+    ];
 
     switch (eventType) {
       case "backup.completed":

@@ -159,8 +159,13 @@ export class SecurityScanRunnerService {
       await tracker.complete();
 
       const scheduleId = (job.data as { scheduleId?: number }).scheduleId;
-      if (scheduleId && scanIds?.length) {
-        await this.maybeNotify("server", serverId, scanIds);
+      if (scanIds?.length) {
+        await this.maybeNotify(
+          "server",
+          serverId,
+          scanIds,
+          Boolean(scheduleId),
+        );
       }
     } catch (err: unknown) {
       await tracker.fail(err, "Server scan");
@@ -279,8 +284,13 @@ export class SecurityScanRunnerService {
       await tracker.complete();
 
       const scheduleId = (job.data as { scheduleId?: number }).scheduleId;
-      if (scheduleId && scanIds?.length) {
-        await this.maybeNotify("environment", environmentId, scanIds);
+      if (scanIds?.length) {
+        await this.maybeNotify(
+          "environment",
+          environmentId,
+          scanIds,
+          Boolean(scheduleId),
+        );
       }
     } catch (err: unknown) {
       await tracker.fail(err, "Environment scan");
@@ -358,20 +368,24 @@ export class SecurityScanRunnerService {
     type: "server" | "environment",
     id: number,
     scanIds: number[],
+    isScheduled = true,
   ) {
     try {
-      const schedule = await this.prisma.securityScanSchedule.findUnique({
-        where:
-          type === "server"
-            ? { server_id: BigInt(id) }
-            : { environment_id: BigInt(id) },
-      });
-      if (!schedule || !schedule.notify_enabled) return;
+      const schedule = isScheduled
+        ? await this.prisma.securityScanSchedule.findUnique({
+            where:
+              type === "server"
+                ? { server_id: BigInt(id) }
+                : { environment_id: BigInt(id) },
+          })
+        : null;
+      if (isScheduled && (!schedule || !schedule.notify_enabled)) return;
 
       const scans = await this.prisma.securityScan.findMany({
         where: { id: { in: scanIds.map(BigInt) }, status: "completed" },
         select: { summary: true, score: true },
       });
+      if (!Array.isArray(scans) || scans.length === 0) return;
 
       const agg: SecurityScanSummary = {
         critical: 0,
@@ -401,8 +415,11 @@ export class SecurityScanRunnerService {
         "critical",
         "info", // Safe fallback
       ];
+      const effectiveThreshold = isScheduled
+        ? schedule!.notify_threshold
+        : "high";
       const thresholdIdx = severityOrder.indexOf(
-        schedule.notify_threshold as keyof SecurityScanSummary,
+        effectiveThreshold as keyof SecurityScanSummary,
       );
       const shouldNotify =
         thresholdIdx !== -1 &&

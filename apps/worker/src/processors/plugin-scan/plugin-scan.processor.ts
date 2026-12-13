@@ -141,6 +141,9 @@ export class PluginScanProcessor extends WorkerHost {
     @Optional()
     @InjectQueue(QUEUES.PLUGIN_SCANS)
     private readonly pluginScansQueue?: Queue,
+    @Optional()
+    @InjectQueue(QUEUES.NOTIFICATIONS)
+    private readonly notificationsQueue?: Queue,
   ) {
     super();
   }
@@ -316,6 +319,26 @@ export class PluginScanProcessor extends WorkerHost {
       });
 
       await tracker.complete();
+      if (this.notificationsQueue) {
+        await this.notificationsQueue
+          .add(
+            JOB_TYPES.NOTIFICATION_SEND,
+            {
+              eventType: "plugin-scan.completed",
+              payload: {
+                environmentId,
+                projectId: Number(env.project_id),
+                pluginCount: plugins.length,
+              },
+            },
+            { attempts: 3, removeOnComplete: 100, removeOnFail: 100 },
+          )
+          .catch((err) => {
+            this.logger.warn(
+              `Failed to enqueue plugin-scan.completed notification: ${err instanceof Error ? err.message : String(err)}`,
+            );
+          });
+      }
 
       this.logger.log(
         `[${job.id}] Plugin scan complete. ${plugins.length} plugins found.`,

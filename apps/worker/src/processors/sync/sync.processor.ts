@@ -66,8 +66,29 @@ export class SyncProcessor extends WorkerHost {
     private readonly syncFiles: SyncFilesService,
     @InjectQueue(QUEUES.SYNC) private readonly syncQueue: Queue,
     @Optional() private readonly syncUpdates?: SyncUpdatesService,
+    @Optional()
+    @InjectQueue(QUEUES.NOTIFICATIONS)
+    private readonly notificationsQueue?: Queue,
   ) {
     super();
+  }
+
+  private async emitNotification(
+    eventType: string,
+    payload: Record<string, unknown>,
+  ): Promise<void> {
+    if (!this.notificationsQueue) return;
+    await this.notificationsQueue
+      .add(
+        JOB_TYPES.NOTIFICATION_SEND,
+        { eventType, payload },
+        { attempts: 3, removeOnComplete: 100, removeOnFail: 100 },
+      )
+      .catch((err) => {
+        this.logger.warn(
+          `Failed to enqueue ${eventType} notification: ${err instanceof Error ? err.message : String(err)}`,
+        );
+      });
   }
 
   async process(job: Job) {
@@ -127,6 +148,12 @@ export class SyncProcessor extends WorkerHost {
       await tracker.complete(
         completionOutput ? { executionLog: completionOutput } : undefined,
       );
+      await this.emitNotification("sync.completed", {
+        environmentId: targetEnvironmentId,
+        sourceEnvId: (job.data as { sourceEnvironmentId?: number })
+          .sourceEnvironmentId,
+        targetEnvId: targetEnvironmentId,
+      });
     } catch (err: unknown) {
       if (err instanceof DelayedError) {
         throw err;
@@ -134,8 +161,15 @@ export class SyncProcessor extends WorkerHost {
       if (tracker) {
         await tracker.fail(err, "Sync process").catch(() => {});
       }
+      const msg = err instanceof Error ? err.message : String(err);
+      await this.emitNotification("sync.failed", {
+        environmentId: targetEnvironmentId,
+        sourceEnvId: (job.data as { sourceEnvironmentId?: number })
+          .sourceEnvironmentId,
+        targetEnvId: targetEnvironmentId,
+        error: msg,
+      });
       if (isUnrecoverableSyncError(err)) {
-        const msg = err instanceof Error ? err.message : String(err);
         throw new UnrecoverableError(msg);
       }
       throw err;

@@ -5,7 +5,12 @@ import { BackupProcessor } from "./backup.processor";
 import { RcloneService } from "../../services/rclone.service";
 
 @Module({
-  imports: [BullModule.registerQueue({ name: QUEUES.BACKUPS })],
+  imports: [
+    BullModule.registerQueue(
+      { name: QUEUES.BACKUPS },
+      { name: QUEUES.NOTIFICATIONS },
+    ),
+  ],
   providers: [BackupProcessor, RcloneService],
 })
 export class BackupProcessorModule {}

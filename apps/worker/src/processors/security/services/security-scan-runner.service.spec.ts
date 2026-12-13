@@ -282,5 +282,57 @@ describe("SecurityScanRunnerService", () => {
         data: expect.objectContaining({ status: "completed" }),
       });
     });
+
+    it("notifies on manual environment scans when critical or high findings are found", async () => {
+      const job = {
+        data: {
+          environmentId: 2,
+          scanTypes: ["BACKDOOR_SEARCH"],
+          jobExecutionId: 102,
+          scanIds: [301],
+        },
+        updateProgress: jest.fn(),
+      } as any;
+
+      prismaMock.environment.findUnique.mockResolvedValue({
+        id: 2,
+        root_path: "/var/www",
+        server: {
+          id: 1,
+          ip_address: "1.2.3.4",
+          ssh_port: 22,
+          ssh_user: "root",
+        },
+      });
+      sshKeyMock.resolvePrivateKey.mockResolvedValue("fake-key");
+      (envChecks.runBackdoorSearch as jest.Mock).mockResolvedValue([
+        { id: "b1", severity: "critical", message: "Webshell" },
+      ]);
+      (scoring.calculateScore as jest.Mock).mockReturnValue(20);
+      (scoring.buildSummary as jest.Mock).mockReturnValue({
+        info: 0,
+        low: 0,
+        medium: 0,
+        high: 0,
+        critical: 1,
+      });
+      prismaMock.securityScan.findMany = jest.fn().mockResolvedValue([
+        {
+          score: 20,
+          summary: { info: 0, low: 0, medium: 0, high: 0, critical: 1 },
+        },
+      ]);
+
+      await service.processEnvironmentScan(job);
+
+      expect(notificationsQueueMock.add).toHaveBeenCalledWith(
+        "notification:send",
+        expect.objectContaining({
+          eventType: "security.critical_found",
+          payload: expect.objectContaining({ environmentId: 2, score: 20 }),
+        }),
+        expect.any(Object),
+      );
+    });
   });
 });

@@ -94,7 +94,7 @@ const ALL_EVENTS = Object.values(EVENT_GROUPS).flat();
 interface NotificationChannel {
   id: number;
   name: string;
-  type: "slack" | "google_chat" | "webhook";
+  type: "slack" | "google_chat" | "webhook" | "discord";
   slack_channel_id: string | null;
   has_token: boolean;
   has_webhook: boolean;
@@ -118,7 +118,7 @@ interface NotificationLog {
 const channelSchema = z
   .object({
     name: z.string().min(1, "Required").max(100),
-    type: z.enum(["google_chat", "slack", "webhook"]),
+    type: z.enum(["google_chat", "slack", "webhook", "discord"]),
     slack_bot_token: z.string().optional().or(z.literal("")),
     slack_channel_id: z.string().max(100).optional().or(z.literal("")),
     google_chat_webhook_url: z.string().max(2000).optional().or(z.literal("")),
@@ -135,7 +135,7 @@ const channelSchema = z
         message: "Slack channel ID is required",
       });
     }
-    if (data.type === "webhook" && !data.webhook_url) {
+    if ((data.type === "webhook" || data.type === "discord") && !data.webhook_url) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
         path: ["webhook_url"],
@@ -233,9 +233,9 @@ function ChannelFormDialog({
         return;
       }
       if (
-        data.type === "webhook" &&
+        (data.type === "webhook" || data.type === "discord") &&
         !data.webhook_url &&
-        (!initial || !initial.has_webhook_url || initial.type !== "webhook")
+        (!initial || !initial.has_webhook_url || initial.type !== data.type)
       ) {
         setError("webhook_url", {
           message: "Webhook URL is required",
@@ -297,6 +297,7 @@ function ChannelFormDialog({
               <SelectContent>
                 <SelectItem value="google_chat">Google Chat</SelectItem>
                 <SelectItem value="slack">Slack</SelectItem>
+                <SelectItem value="discord">Discord</SelectItem>
                 <SelectItem value="webhook">Generic Webhook</SelectItem>
               </SelectContent>
             </Select>
@@ -372,18 +373,22 @@ function ChannelFormDialog({
             </>
           )}
 
-          {selectedType === "webhook" && (
+          {(selectedType === "webhook" || selectedType === "discord") && (
             <>
               <div className="space-y-1">
                 <Label htmlFor="nc-webhook-url">
-                  Webhook URL{" "}
+                  {selectedType === "discord" ? "Discord Webhook URL" : "Webhook URL"}{" "}
                   {initial?.has_webhook_url ? "(leave blank to keep existing)" : "*"}
                 </Label>
                 <Input
                   id="nc-webhook-url"
                   type="text"
                   {...register("webhook_url")}
-                  placeholder="https://your-api.com/webhooks"
+                  placeholder={
+                    selectedType === "discord"
+                      ? "https://discord.com/api/webhooks/..."
+                      : "https://your-api.com/webhooks"
+                  }
                   autoComplete="off"
                 />
                 {errors.webhook_url && (
@@ -586,7 +591,13 @@ export function NotificationsPage() {
       header: "Type",
       render: (c) => (
         <Badge variant="secondary" className="capitalize">
-          {c.type === "google_chat" ? "Google Chat" : c.type === "webhook" ? "Webhook" : "Slack"}
+          {c.type === "google_chat"
+            ? "Google Chat"
+            : c.type === "discord"
+            ? "Discord"
+            : c.type === "webhook"
+            ? "Webhook"
+            : "Slack"}
         </Badge>
       ),
     },
@@ -598,7 +609,7 @@ export function NotificationsPage() {
             ? c.has_webhook
               ? "Webhook configured"
               : "—"
-            : c.type === "webhook"
+            : c.type === "webhook" || c.type === "discord"
             ? c.has_webhook_url
               ? "URL configured"
               : "—"
@@ -615,7 +626,7 @@ export function NotificationsPage() {
           ) : (
             <XCircle className="h-4 w-4 text-muted-foreground" />
           )
-        ) : c.type === "webhook" ? (
+        ) : c.type === "webhook" || c.type === "discord" ? (
           c.has_webhook_url ? (
             <CheckCircle2 className="h-4 w-4 text-success" />
           ) : (
