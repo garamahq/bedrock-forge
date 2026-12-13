@@ -5,7 +5,7 @@ import {
   Logger,
   OnModuleInit,
 } from "@nestjs/common";
-import { isValidPemPrivateKey } from "@bedrock-forge/shared";
+import { isValidPemPrivateKey, shellQuote } from "@bedrock-forge/shared";
 import { ServersRepository } from "./servers.repository";
 import { EncryptionService } from "../../common/encryption/encryption.service";
 import { SettingsService } from "../settings/settings.service";
@@ -239,17 +239,27 @@ export class ServersService implements OnModuleInit {
     const server = await this.repo.findByIdWithKey(BigInt(id));
     if (!server) throw new NotFoundException(`Server ${id} not found`);
 
+    if (
+      !path ||
+      path.length > 500 ||
+      !/^(?!.*\.\.)\/[a-zA-Z0-9_./-]+$/.test(path)
+    ) {
+      throw new BadRequestException(
+        "Path must be a valid absolute path without traversal segments or special shell characters",
+      );
+    }
+
     const executor = createRemoteExecutor(
       await this.getServerSshConfig(id),
     );
 
-    const rootPath = path.endsWith("/") ? path.slice(0, -1) : path;
+    const rootPath = path.endsWith("/") && path.length > 1 ? path.slice(0, -1) : path;
 
     // Check existence of key files
     const checkFile = async (filePath: string): Promise<boolean> => {
       try {
         const r = await executor.execute(
-          `test -f "${filePath}" && echo found || echo missing`,
+          `test -f ${shellQuote(filePath)} && echo found || echo missing`,
         );
         return r.stdout.trim() === "found";
       } catch {
@@ -259,7 +269,7 @@ export class ServersService implements OnModuleInit {
 
     const readFile = async (filePath: string): Promise<string | null> => {
       try {
-        const r = await executor.execute(`cat "${filePath}"`);
+        const r = await executor.execute(`cat ${shellQuote(filePath)}`);
         return r.code === 0 ? r.stdout : null;
       } catch {
         return null;

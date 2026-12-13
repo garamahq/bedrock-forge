@@ -1,8 +1,10 @@
 import { Injectable, Logger, BadRequestException, NotFoundException } from "@nestjs/common";
+import * as path from "node:path";
 import { PrismaService } from "../../../prisma/prisma.service";
 import type { Server } from "@prisma/client";
 import { SshKeyService } from "../../../services/ssh-key.service";
 import { createRemoteExecutor } from "@bedrock-forge/remote-executor";
+import { shellQuote } from "@bedrock-forge/shared";
 import { FindingDeduplicationService } from "./finding-deduplication.service";
 
 export interface DryRunPlan {
@@ -89,39 +91,61 @@ export class SecurityRemediationSafetyService {
         postVerifications = ["Verify ufw status is active and port 22/ssh is ALLOWED"];
         break;
 
-      case "QUARANTINE_FILE":
+      case "QUARANTINE_FILE": {
         riskLevel = "medium";
-        const targetFile = params.resource || "/path/to/suspicious_file";
+        const targetFile = this.sanitizeTargetPath(
+          params.resource,
+          "/path/to/suspicious_file",
+        );
+        const targetBase = path.posix.basename(targetFile) || "quarantined_file";
+        const qTarget = shellQuote(targetFile);
+        const qQuarantineDir = shellQuote(quarantinePath);
+        const qQuarantineCopyDir = shellQuote(`${quarantinePath}/`);
+        const qQuarantineDest = shellQuote(
+          `${quarantinePath}/quarantined_${targetBase}`,
+        );
+        const qMetaPath = shellQuote(`${quarantinePath}/meta.txt`);
         filesToModify = [targetFile];
         preconditions = [
           `Ensure file ${targetFile} exists and is not an essential system library (/bin, /lib, /sbin)`,
         ];
         commands = [
-          `mkdir -p ${quarantinePath}`,
-          `chmod 700 ${quarantinePath}`,
-          `cp -p "${targetFile}" "${quarantinePath}/"`,
-          `mv "${targetFile}" "${quarantinePath}/quarantined_$(basename "${targetFile}")"`,
-          `echo "Original path: ${targetFile} | Quarantined at: $(date)" > "${quarantinePath}/meta.txt"`,
+          `mkdir -p ${qQuarantineDir}`,
+          `chmod 700 ${qQuarantineDir}`,
+          `cp -p ${qTarget} ${qQuarantineCopyDir}`,
+          `mv ${qTarget} ${qQuarantineDest}`,
+          `printf '%s | Quarantined at: %s\\n' ${shellQuote(`Original path: ${targetFile}`)} "$(date)" > ${qMetaPath}`,
         ];
         postVerifications = [
           `Verify file is removed from original path ${targetFile}`,
           `Verify copy exists safely in ${quarantinePath}`,
         ];
         break;
+      }
 
       case "HARDEN_WP_CONFIG":
-      case "DISABLE_WP_FILE_EDIT":
+      case "DISABLE_WP_FILE_EDIT": {
         riskLevel = "low";
-        const wpConfig = params.resource || "wp-config.php";
+        const wpConfig = this.sanitizeTargetPath(
+          params.resource,
+          "wp-config.php",
+        );
+        const qWpConfig = shellQuote(wpConfig);
+        const qBackupBak = shellQuote(`${backupPath}.bak`);
         filesToModify = [wpConfig];
         preconditions = [`Verify ${wpConfig} exists and is writable`];
         commands = [
           `mkdir -p /root/.bedrock-forge-backups`,
-          `cp -p "${wpConfig}" "${backupPath}.bak"`,
-          `grep -q "DISALLOW_FILE_EDIT" "${wpConfig}" || sed -i "1s/^/<?php define('DISALLOW_FILE_EDIT', true); ?>\\n/" "${wpConfig}"`,
+          `cp -p ${qWpConfig} ${qBackupBak}`,
+          `if ! grep -q 'DISALLOW_FILE_EDIT' ${qWpConfig}; then ` +
+            `tmp=$(mktemp) && ` +
+            `awk 'BEGIN{done=0} !done && /^<\\?php([[:space:]]*$|([[:space:]]+\\/\\/))/{print; print "define(\x27DISALLOW_FILE_EDIT\x27, true);"; done=1; next} {print} END{if(!done) exit 1}' ${qWpConfig} > "$tmp" && ` +
+            `{ chmod --reference=${qWpConfig} "$tmp" 2>/dev/null || true; chown --reference=${qWpConfig} "$tmp" 2>/dev/null || true; mv "$tmp" ${qWpConfig}; }; ` +
+            `fi`,
         ];
         postVerifications = [`Verify DISALLOW_FILE_EDIT is set in ${wpConfig}`];
         break;
+      }
 
       default:
         riskLevel = "medium";
@@ -228,5 +252,20 @@ export class SecurityRemediationSafetyService {
       backupCreated: plan.safetyBackupPath || plan.quarantinePath,
       executionLogs,
     };
+  }
+
+  private sanitizeTargetPath(raw: string | undefined, fallback: string): string {
+    if (raw === undefined || raw.trim() === "") {
+      return fallback;
+    }
+    const candidate = raw.trim();
+    if (/[\0\r\n]/.test(candidate)) {
+      throw new BadRequestException("Invalid remediation target path: control characters are not allowed");
+    }
+    const segments = candidate.split("/");
+    if (segments.includes("..")) {
+      throw new BadRequestException("Invalid remediation target path: directory traversal is not allowed");
+    }
+    return candidate;
   }
 }

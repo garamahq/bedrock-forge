@@ -8,10 +8,11 @@
  * - returns `failed` when something unexpected occurred
  */
 
-import type {
-  EnvironmentHardeningActionType,
-  HardeningActionResult,
-  ServerHardeningActionType,
+import {
+  shellQuote,
+  type EnvironmentHardeningActionType,
+  type HardeningActionResult,
+  type ServerHardeningActionType,
 } from "@bedrock-forge/shared";
 
 /** Duck-typed executor interface — matches RemoteExecutorService.execute() */
@@ -317,10 +318,10 @@ async function blockBruteForceIps(
   for (const ip of validIps) {
     const already = await run(
       exec,
-      `ufw status 2>/dev/null | grep -qF "${ip}" && echo yes || echo no`,
+      `ufw status 2>/dev/null | grep -qF ${shellQuote(ip)} && echo yes || echo no`,
     );
     if (already.stdout.trim() === "yes") continue;
-    const deny = await run(exec, `ufw deny from ${ip} to any 2>&1 || true`);
+    const deny = await run(exec, `ufw deny from ${shellQuote(ip)} to any 2>&1 || true`);
     if (deny.code === 0 || deny.stdout.includes("Rule added")) {
       blocked++;
     } else {
@@ -541,7 +542,7 @@ async function cleanHtaccessRedirectsServer(
   for (const file of files) {
     const sed = await run(
       exec,
-      `sed -i -E '/RewriteRule[[:space:]]+[^[:space:]]+[[:space:]]+https?:\\/\\/[^%]/d' "${file}" 2>&1`,
+      `sed -i -E '/RewriteRule[[:space:]]+[^[:space:]]+[[:space:]]+https?:\\/\\/[^%]/d' ${shellQuote(file)} 2>&1`,
     );
     if (sed.code === 0) cleaned++;
     else failedFiles.push(file);
@@ -571,7 +572,7 @@ async function resolveWebRoot(
 ): Promise<string> {
   const bedrockCheck = await run(
     exec,
-    `[ -f "${rootPath}/web/wp-config.php" ] && echo "bedrock" || echo "standard"`,
+    `[ -f ${shellQuote(`${rootPath}/web/wp-config.php`)} ] && echo "bedrock" || echo "standard"`,
   );
   return bedrockCheck.stdout.trim() === "bedrock"
     ? `${rootPath}/web`
@@ -598,12 +599,13 @@ async function blockPhpUploads(
   let alreadyPresentCount = 0;
 
   for (const dir of targetUploadDirs) {
-    const isDir = await run(exec, `[ -d "${dir}" ] && echo yes || echo no`);
+    const isDir = await run(exec, `[ -d ${shellQuote(dir)} ] && echo yes || echo no`);
     if (isDir.stdout.trim() === "yes") {
       const htaccess = `${dir}/.htaccess`;
+      const qHtaccess = shellQuote(htaccess);
       const check = await run(
         exec,
-        `grep -q "FilesMatch" "${htaccess}" 2>/dev/null`,
+        `grep -q "FilesMatch" ${qHtaccess} 2>/dev/null`,
       );
       if (check.code === 0) {
         alreadyPresentCount++;
@@ -611,7 +613,7 @@ async function blockPhpUploads(
       }
       const write = await run(
         exec,
-        `printf '%s\\n' '${block.replace(/'/g, "'\\''")}' >> "${htaccess}"`,
+        `printf '%s\\n' ${shellQuote(block)} >> ${qHtaccess}`,
       );
       if (write.code === 0) {
         writtenCount++;
@@ -625,13 +627,13 @@ async function blockPhpUploads(
 
   if (writtenCount === 0 && alreadyPresentCount === 0) {
     // Create standard dir and apply
-    const defaultDir = (await run(exec, `[ -d "${webRoot}/app" ] && echo bedrock || echo standard`)).stdout.trim() === "bedrock"
+    const defaultDir = (await run(exec, `[ -d ${shellQuote(`${webRoot}/app`)} ] && echo bedrock || echo standard`)).stdout.trim() === "bedrock"
       ? `${webRoot}/app/uploads`
       : `${webRoot}/wp-content/uploads`;
-    await run(exec, `mkdir -p "${defaultDir}"`);
+    await run(exec, `mkdir -p ${shellQuote(defaultDir)}`);
     const write = await run(
       exec,
-      `printf '%s\\n' '${block.replace(/'/g, "'\\''")}' >> "${defaultDir}/.htaccess"`,
+      `printf '%s\\n' ${shellQuote(block)} >> ${shellQuote(`${defaultDir}/.htaccess`)}`,
     );
     if (write.code !== 0) return fail(action, write.stderr || "Failed to write .htaccess");
     return ok(action, `PHP execution blocked in ${defaultDir}/.htaccess`);
@@ -646,16 +648,25 @@ async function blockXmlrpc(
 ): Promise<HardeningActionResult> {
   const action = "BLOCK_XMLRPC";
   const htaccess = `${webRoot}/.htaccess`;
+  const qHtaccess = shellQuote(htaccess);
 
   const check = await run(
     exec,
-    `grep -q "xmlrpc.php" "${htaccess}" 2>/dev/null`,
+    `grep -q "xmlrpc.php" ${qHtaccess} 2>/dev/null`,
   );
   if (check.code === 0) return skip(action, "xmlrpc.php block already present");
 
+  const block = [
+    "",
+    "# Block xmlrpc.php",
+    "<Files xmlrpc.php>",
+    "  Order Deny,Allow",
+    "  Deny from all",
+    "</Files>",
+  ].join("\n");
   const write = await run(
     exec,
-    `printf '\\n# Block xmlrpc.php\\n<Files xmlrpc.php>\\n  Order Deny,Allow\\n  Deny from all\\n</Files>\\n' >> "${htaccess}"`,
+    `printf '%s\\n' ${shellQuote(block)} >> ${qHtaccess}`,
   );
   if (write.code !== 0)
     return fail(action, write.stderr || "Failed to write .htaccess");
@@ -669,16 +680,25 @@ async function blockVersionDisclosure(
 ): Promise<HardeningActionResult> {
   const action = "BLOCK_VERSION_DISCLOSURE";
   const htaccess = `${webRoot}/.htaccess`;
+  const qHtaccess = shellQuote(htaccess);
   const check = await run(
     exec,
-    `grep -q "readme.html" "${htaccess}" 2>/dev/null`,
+    `grep -q "readme.html" ${qHtaccess} 2>/dev/null`,
   );
   if (check.code === 0)
     return skip(action, "Version disclosure block already present");
 
+  const block = [
+    "",
+    "# Block version disclosure",
+    '<FilesMatch "(readme\\.html|license\\.txt|readme\\.txt)$">',
+    "  Order Deny,Allow",
+    "  Deny from all",
+    "</FilesMatch>",
+  ].join("\n");
   const write = await run(
     exec,
-    `echo -e "\\n# Block version disclosure\\n<FilesMatch \\"(readme\\\\.html|license\\\\.txt|readme\\\\.txt)\\$\\">\\n  Order Deny,Allow\\n  Deny from all\\n</FilesMatch>" >> "${htaccess}"`,
+    `printf '%s\\n' ${shellQuote(block)} >> ${qHtaccess}`,
   );
   if (write.code !== 0)
     return fail(action, write.stderr || "Failed to write .htaccess");
@@ -692,9 +712,10 @@ async function addSecurityHeaders(
 ): Promise<HardeningActionResult> {
   const action = "ADD_SECURITY_HEADERS";
   const htaccess = `${webRoot}/.htaccess`;
+  const qHtaccess = shellQuote(htaccess);
   const check = await run(
     exec,
-    `grep -q "X-Frame-Options" "${htaccess}" 2>/dev/null`,
+    `grep -q "X-Frame-Options" ${qHtaccess} 2>/dev/null`,
   );
   if (check.code === 0) return skip(action, "Security headers already present");
 
@@ -707,9 +728,12 @@ async function addSecurityHeaders(
     '  Header always set X-XSS-Protection "1; mode=block"',
     '  Header always set Referrer-Policy "strict-origin-when-cross-origin"',
     "</IfModule>",
-  ].join("\\n");
+  ].join("\n");
 
-  const write = await run(exec, `echo -e "${headersBlock}" >> "${htaccess}"`);
+  const write = await run(
+    exec,
+    `printf '%s\\n' ${shellQuote(headersBlock)} >> ${qHtaccess}`,
+  );
   if (write.code !== 0)
     return fail(action, write.stderr || "Failed to write .htaccess");
 
@@ -722,16 +746,18 @@ async function disableDirectoryListing(
 ): Promise<HardeningActionResult> {
   const action = "DISABLE_DIRECTORY_LISTING";
   const htaccess = `${webRoot}/.htaccess`;
+  const qHtaccess = shellQuote(htaccess);
   const check = await run(
     exec,
-    `grep -q "Options -Indexes" "${htaccess}" 2>/dev/null`,
+    `grep -q "Options -Indexes" ${qHtaccess} 2>/dev/null`,
   );
   if (check.code === 0)
     return skip(action, "Directory listing already disabled");
 
+  const block = "\n# Disable directory listing\nOptions -Indexes";
   const write = await run(
     exec,
-    `echo -e "\\n# Disable directory listing\\nOptions -Indexes" >> "${htaccess}"`,
+    `printf '%s\\n' ${shellQuote(block)} >> ${qHtaccess}`,
   );
   if (write.code !== 0)
     return fail(action, write.stderr || "Failed to write .htaccess");
@@ -745,8 +771,9 @@ async function deletePhpUploadFilesEnv(
 ): Promise<HardeningActionResult> {
   const action = "DELETE_PHP_UPLOAD_FILES";
   const uploadsDir = `${webRoot}/wp-content/uploads`;
+  const qUploadsDir = shellQuote(uploadsDir);
   const { stdout: found } = await exec.execute(
-    `find "${uploadsDir}" -name "*.php" -type f 2>/dev/null | head -100 || true`,
+    `find ${qUploadsDir} -name "*.php" -type f 2>/dev/null | head -100 || true`,
     { timeout: 30000 },
   );
   const files = found
@@ -758,7 +785,7 @@ async function deletePhpUploadFilesEnv(
     return skip(action, `No PHP files found in ${uploadsDir}`);
 
   const del = await exec.execute(
-    `find "${uploadsDir}" -name "*.php" -type f -delete 2>&1 || true`,
+    `find ${qUploadsDir} -name "*.php" -type f -delete 2>&1 || true`,
     { timeout: 30000 },
   );
   if (del.code !== 0 && del.stderr)
@@ -773,16 +800,17 @@ async function cleanHtaccessRedirectsEnv(
 ): Promise<HardeningActionResult> {
   const action = "CLEAN_HTACCESS_REDIRECTS";
   const htaccess = `${webRoot}/.htaccess`;
+  const qHtaccess = shellQuote(htaccess);
   const check = await run(
     exec,
-    `grep -qE "RewriteRule[[:space:]]+\\S+[[:space:]]+https?://[^%]" "${htaccess}" 2>/dev/null`,
+    `grep -qE "RewriteRule[[:space:]]+\\S+[[:space:]]+https?://[^%]" ${qHtaccess} 2>/dev/null`,
   );
   if (check.code !== 0)
     return skip(action, "No suspicious .htaccess redirects found");
 
   const sed = await run(
     exec,
-    `sed -i -E '/RewriteRule[[:space:]]+[^[:space:]]+[[:space:]]+https?:\\/\\/[^%]/d' "${htaccess}" 2>&1`,
+    `sed -i -E '/RewriteRule[[:space:]]+[^[:space:]]+[[:space:]]+https?:\\/\\/[^%]/d' ${qHtaccess} 2>&1`,
   );
   if (sed.code !== 0)
     return fail(action, sed.stderr || "Failed to clean .htaccess");
@@ -799,17 +827,18 @@ async function blockDebugLog(
   // directory as the protected file for reliable enforcement on OLS/CyberPanel.
   const wpContentDir = `${webRoot}/wp-content`;
   const htaccess = `${wpContentDir}/.htaccess`;
+  const qHtaccess = shellQuote(htaccess);
 
   const check = await run(
     exec,
-    `grep -q "_bf_debuglog_block_" "${htaccess}" 2>/dev/null`,
+    `grep -q "_bf_debuglog_block_" ${qHtaccess} 2>/dev/null`,
   );
   if (check.code === 0) return skip(action, "Debug log block already present");
 
   // Delete any existing debug.log immediately — belt-and-suspenders.
   await run(
     exec,
-    `rm -f "${wpContentDir}/debug.log" "${wpContentDir}/debug.log.1" 2>/dev/null || true`,
+    `rm -f ${shellQuote(`${wpContentDir}/debug.log`)} ${shellQuote(`${wpContentDir}/debug.log.1`)} 2>/dev/null || true`,
   );
 
   const block = [
@@ -828,7 +857,7 @@ async function blockDebugLog(
 
   const write = await run(
     exec,
-    `printf '%s\\n' '${block.replace(/'/g, "'\\''")}' >> "${htaccess}"`,
+    `printf '%s\\n' ${shellQuote(block)} >> ${qHtaccess}`,
   );
   if (write.code !== 0)
     return fail(action, write.stderr || "Failed to write .htaccess");
@@ -844,21 +873,23 @@ async function blockSensitiveFiles(
 ): Promise<HardeningActionResult> {
   const action = "BLOCK_SENSITIVE_FILES";
   const htaccess = `${webRoot}/.htaccess`;
+  const qHtaccess = shellQuote(htaccess);
   const wpContentDir = `${webRoot}/wp-content`;
   const appDir = `${webRoot}/app`;
 
   // Clean up any legacy buggy _bf_app_path_guard_ blocks if present
   for (const dir of [wpContentDir, appDir]) {
     const targetHtaccess = `${dir}/.htaccess`;
+    const qTargetHtaccess = shellQuote(targetHtaccess);
     await run(
       exec,
-      `[ -f "${targetHtaccess}" ] && sed -i '/# _bf_app_path_guard_/,/<\/IfModule>/d' "${targetHtaccess}" 2>/dev/null || true`,
+      `[ -f ${qTargetHtaccess} ] && sed -i '/# _bf_app_path_guard_/,/<\\/IfModule>/d' ${qTargetHtaccess} 2>/dev/null || true`,
     );
   }
 
   const rootCheck = await run(
     exec,
-    `grep -q "_bf_sensitive_block_" "${htaccess}" 2>/dev/null`,
+    `grep -q "_bf_sensitive_block_" ${qHtaccess} 2>/dev/null`,
   );
   if (rootCheck.code === 0)
     return skip(action, "Sensitive file access blocks already present in .htaccess");
@@ -885,7 +916,7 @@ async function blockSensitiveFiles(
 
   const writeRoot = await run(
     exec,
-    `printf '%s\\n' '${block.replace(/'/g, "'\\''")}' >> "${htaccess}"`,
+    `printf '%s\\n' ${shellQuote(block)} >> ${qHtaccess}`,
   );
   if (writeRoot.code !== 0)
     return fail(action, writeRoot.stderr || "Failed to write .htaccess");
@@ -907,31 +938,32 @@ async function disableFileEditor(
   const stdConf = `${webRoot}/wp-config.php`;
   const hasBedrockConf =
     (
-      await run(exec, `[ -f "${bedrockConf}" ] && echo yes || echo no`)
+      await run(exec, `[ -f ${shellQuote(bedrockConf)} ] && echo yes || echo no`)
     ).stdout.trim() === "yes";
   const configFile = hasBedrockConf ? bedrockConf : stdConf;
+  const qConfigFile = shellQuote(configFile);
 
   const check = await run(
     exec,
-    `grep -q "WP_DISALLOW_FILE_EDIT" "${configFile}" 2>/dev/null`,
+    `grep -q "DISALLOW_FILE_EDIT" ${qConfigFile} 2>/dev/null`,
   );
   if (check.code === 0) return skip(action, "File editor already disabled");
 
-  const define = "define('WP_DISALLOW_FILE_EDIT', true);";
-  const escaped = define.replace(/'/g, "'\\''");
+  const defineLine = "define('DISALLOW_FILE_EDIT', true);";
   // If the file ends with ?>, insert before it; otherwise append
   const write = await run(
     exec,
-    `last=$(tail -1 "${configFile}"); ` +
+    `last=$(tail -1 ${qConfigFile}); ` +
       `if [ "$last" = "?>" ]; then ` +
-      `tmp=$(mktemp); head -n -1 "${configFile}" > "$tmp" && ` +
-      `printf '%s\\n' '${escaped}' >> "$tmp" && ` +
-      `echo '?>' >> "$tmp" && mv "$tmp" "${configFile}"; ` +
-      `else printf '\\n%s\\n' '${escaped}' >> "${configFile}"; fi`,
+      `tmp=$(mktemp) && head -n -1 ${qConfigFile} > "$tmp" && ` +
+      `printf '%s\\n' ${shellQuote(defineLine)} >> "$tmp" && ` +
+      `echo '?>' >> "$tmp" && ` +
+      `{ chmod --reference=${qConfigFile} "$tmp" 2>/dev/null || true; chown --reference=${qConfigFile} "$tmp" 2>/dev/null || true; mv "$tmp" ${qConfigFile}; }; ` +
+      `else printf '\\n%s\\n' ${shellQuote(defineLine)} >> ${qConfigFile}; fi`,
   );
   if (write.code !== 0)
     return fail(action, write.stderr || `Failed to write to ${configFile}`);
-  return ok(action, `WP_DISALLOW_FILE_EDIT added to ${configFile}`);
+  return ok(action, `DISALLOW_FILE_EDIT added to ${configFile}`);
 }
 
 async function blockUserEnumeration(
@@ -940,7 +972,8 @@ async function blockUserEnumeration(
 ): Promise<HardeningActionResult> {
   const action = "BLOCK_USER_ENUMERATION";
   const htaccess = `${webRoot}/.htaccess`;
-  const check = await run(exec, `grep -q "author=" "${htaccess}" 2>/dev/null`);
+  const qHtaccess = shellQuote(htaccess);
+  const check = await run(exec, `grep -q "author=" ${qHtaccess} 2>/dev/null`);
   if (check.code === 0)
     return skip(action, "User enumeration block already present");
   const block = [
@@ -953,7 +986,7 @@ async function blockUserEnumeration(
   ].join("\n");
   const write = await run(
     exec,
-    `printf '%s\\n' '${block.replace(/'/g, "'\\''")}' >> "${htaccess}"`,
+    `printf '%s\\n' ${shellQuote(block)} >> ${qHtaccess}`,
   );
   if (write.code !== 0)
     return fail(action, write.stderr || "Failed to write .htaccess");
@@ -1034,7 +1067,7 @@ async function quarantineMalwareServer(
   const failedFiles: string[] = [];
 
   for (const file of actionableFiles) {
-    const qFile = `'${file.replace(/'/g, "'\\''")}'`;
+    const qFile = shellQuote(file);
     // Check if file exists
     const check = await run(exec, `test -f ${qFile}`);
     if (check.code !== 0) {
@@ -1045,7 +1078,7 @@ async function quarantineMalwareServer(
     const base = file.split('/').pop() || 'malware';
     const timestamp = Math.floor(Date.now() / 1000);
     const quarantinePath = `/var/lib/bedrock-forge/quarantine/${base}.${timestamp}.bak`;
-    const qQuarantinePath = `'${quarantinePath.replace(/'/g, "'\\''")}'`;
+    const qQuarantinePath = shellQuote(quarantinePath);
 
     const mv = await run(exec, `mv ${qFile} ${qQuarantinePath} 2>&1`);
     if (mv.code !== 0) {
@@ -1091,7 +1124,7 @@ async function quarantineMalwareEnv(
   const failedFiles: string[] = [];
 
   for (const file of envMalwareFiles) {
-    const qFile = `'${file.replace(/'/g, "'\\''")}'`;
+    const qFile = shellQuote(file);
     // Check if file exists
     const check = await run(exec, `test -f ${qFile}`);
     if (check.code !== 0) {
@@ -1102,7 +1135,7 @@ async function quarantineMalwareEnv(
     const base = file.split('/').pop() || 'malware';
     const timestamp = Math.floor(Date.now() / 1000);
     const quarantinePath = `/var/lib/bedrock-forge/quarantine/${base}.${timestamp}.bak`;
-    const qQuarantinePath = `'${quarantinePath.replace(/'/g, "'\\''")}'`;
+    const qQuarantinePath = shellQuote(quarantinePath);
 
     const mv = await run(exec, `mv ${qFile} ${qQuarantinePath} 2>&1`);
     if (mv.code !== 0) {

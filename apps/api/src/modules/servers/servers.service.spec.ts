@@ -1,7 +1,19 @@
+import { BadRequestException } from "@nestjs/common";
+import { validateSync } from "class-validator";
+import { createRemoteExecutor } from "@bedrock-forge/remote-executor";
+import { DetectBedrockDto } from "./dto/detect-bedrock.dto";
 import { ServersService } from "./servers.service";
 import { ServersRepository } from "./servers.repository";
 import { EncryptionService } from "../../common/encryption/encryption.service";
 import { SettingsService } from "../settings/settings.service";
+
+jest.mock("@bedrock-forge/remote-executor", () => {
+  const actual = jest.requireActual("@bedrock-forge/remote-executor");
+  return {
+    ...actual,
+    createRemoteExecutor: jest.fn(),
+  };
+});
 
 describe("ServersService", () => {
   it("uses the global SSH key when a server has no per-server key", async () => {
@@ -111,5 +123,71 @@ describe("ServersService", () => {
       "servers_legacy_non_pem_reconciled_v1",
       "true",
     );
+  });
+
+  describe("detectBedrock command injection protection (#152)", () => {
+    it("rejects metacharacters and traversal segments in DetectBedrockDto", () => {
+      const adversarial = [
+        "/home/site/$(touch /tmp/pwned)",
+        "/home/site/`id`",
+        '/home/site/";id;"',
+        "/home/site/foo;rm -rf /",
+        "/home/site/foo|cat /etc/passwd",
+        "/home/site/../etc/passwd",
+        "relative/path",
+      ];
+
+      for (const candidate of adversarial) {
+        const dto = Object.assign(new DetectBedrockDto(), { path: candidate });
+        expect(validateSync(dto).length).toBeGreaterThan(0);
+      }
+
+      const valid = Object.assign(new DetectBedrockDto(), {
+        path: "/home/example.com/public_html",
+      });
+      expect(validateSync(valid)).toHaveLength(0);
+    });
+
+    it("rejects unsafe paths at service level and single-quotes valid paths", async () => {
+      const repository = {
+        findByIdWithKey: jest.fn().mockResolvedValue({
+          id: BigInt(1),
+          name: "Server",
+          ip_address: "192.0.2.1",
+          ssh_port: 22,
+          ssh_user: "root",
+          ssh_private_key_encrypted: null,
+          host_key_fingerprint: null,
+        }),
+      };
+      const settings = {
+        getDecrypted: jest
+          .fn()
+          .mockResolvedValue(
+            "-----BEGIN OPENSSH PRIVATE KEY-----test-----END OPENSSH PRIVATE KEY-----",
+          ),
+      };
+      const service = new ServersService(
+        repository as unknown as ServersRepository,
+        { decrypt: jest.fn() } as unknown as EncryptionService,
+        settings as unknown as SettingsService,
+      );
+
+      await expect(
+        service.detectBedrock(1, '/home/site/$(id)"'),
+      ).rejects.toThrow(BadRequestException);
+
+      const execute = jest.fn().mockResolvedValue({
+        code: 0,
+        stdout: "missing",
+        stderr: "",
+      });
+      (createRemoteExecutor as jest.Mock).mockReturnValue({ execute });
+
+      await service.detectBedrock(1, "/home/site.test/public_html");
+      expect(execute).toHaveBeenCalledWith(
+        "test -f '/home/site.test/public_html/composer.json' && echo found || echo missing",
+      );
+    });
   });
 });
