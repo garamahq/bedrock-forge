@@ -25,6 +25,7 @@ import {
   createRemoteMyCnf,
   cleanupRemoteMyCnf,
   buildMysqlCliCommand,
+  MYSQLDUMP_COMPAT_FLAGS,
   WpCliBuilder,
   detectSiteOwnerAndGroup,
   resolveSitePhpBinary,
@@ -310,7 +311,7 @@ export class CreateBedrockProcessor extends WorkerHost {
             buildMysqlCliCommand(
               "mysqldump",
               srcMycnf,
-              `--single-transaction --quick ${shellQuote(srcCreds.dbName)} > ${shellQuote(dumpTmp)}`,
+              `--single-transaction --quick ${MYSQLDUMP_COMPAT_FLAGS} ${shellQuote(srcCreds.dbName)} > ${shellQuote(dumpTmp)}`,
             ),
           );
           if (dumpResult.code !== 0) {

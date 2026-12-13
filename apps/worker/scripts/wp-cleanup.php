@@ -16,6 +16,17 @@
  * Output: JSON { success, dry_run, counts: { revisions, transients, spam_comments, orphaned_postmeta } }
  */
 
+if (!function_exists('str_starts_with')) {
+    function str_starts_with(string $haystack, string $needle): bool {
+        return $needle === '' || strncmp($haystack, $needle, strlen($needle)) === 0;
+    }
+}
+if (!function_exists('str_contains')) {
+    function str_contains(string $haystack, string $needle): bool {
+        return $needle === '' || strpos($haystack, $needle) !== false;
+    }
+}
+
 $args         = getopt('', ['docroot:', 'dry-run', 'keep-revisions:']);
 $docroot      = rtrim($args['docroot'] ?? '', '/');
 $dryRun       = array_key_exists('dry-run', $args);
@@ -38,37 +49,31 @@ try {
     $counts = [];
 
     // ── 1. Post revisions — keep the N most recent per post ─────────────────
-    // Count revisions excluding the N most recent per parent
-    $revCount = (int)$pdo->query(
-        "SELECT COUNT(*) FROM `{$prefix}posts` r
-         WHERE r.post_type = 'revision'
-           AND r.ID NOT IN (
-               SELECT id FROM (
-                   SELECT ID as id
-                   FROM `{$prefix}posts`
-                   WHERE post_type = 'revision'
-                     AND post_parent = r.post_parent
-                   ORDER BY post_date DESC
-                   LIMIT $keepRevisions
-               ) sub
-           )"
-    )->fetchColumn();
+    // Two-step per-parent query compatible with MariaDB 10.x and MySQL 8.0
+    $parentIds = $pdo->query(
+        "SELECT DISTINCT post_parent FROM `{$prefix}posts` WHERE post_type = 'revision'"
+    )->fetchAll(PDO::FETCH_COLUMN);
+    $revisionIdsToDelete = [];
+    $revLookupStmt = $pdo->prepare(
+        "SELECT ID FROM `{$prefix}posts`
+         WHERE post_type = 'revision' AND post_parent = ?
+         ORDER BY post_date DESC, ID DESC
+         LIMIT 1000000 OFFSET " . (int)$keepRevisions
+    );
+    foreach ($parentIds as $parentId) {
+        $revLookupStmt->execute([(int)$parentId]);
+        while ($revId = $revLookupStmt->fetchColumn()) {
+            $revisionIdsToDelete[] = (int)$revId;
+        }
+    }
+    $revCount = count($revisionIdsToDelete);
     $counts['revisions'] = $revCount;
     if (!$dryRun && $revCount > 0) {
-        $pdo->exec(
-            "DELETE r FROM `{$prefix}posts` r
-             WHERE r.post_type = 'revision'
-               AND r.ID NOT IN (
-                   SELECT id FROM (
-                       SELECT ID as id
-                       FROM `{$prefix}posts` inner_r
-                       WHERE inner_r.post_type = 'revision'
-                         AND inner_r.post_parent = r.post_parent
-                       ORDER BY post_date DESC
-                       LIMIT $keepRevisions
-                   ) sub
-               )"
-        );
+        foreach (array_chunk($revisionIdsToDelete, 500) as $chunk) {
+            $placeholders = implode(',', array_fill(0, count($chunk), '?'));
+            $delStmt = $pdo->prepare("DELETE FROM `{$prefix}posts` WHERE ID IN ($placeholders)");
+            $delStmt->execute($chunk);
+        }
     }
 
     // ── 2. Expired transients ────────────────────────────────────────────────

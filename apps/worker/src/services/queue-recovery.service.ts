@@ -1,4 +1,9 @@
-import { Injectable, Logger, OnApplicationBootstrap } from "@nestjs/common";
+import {
+  Injectable,
+  Logger,
+  OnApplicationBootstrap,
+  OnModuleDestroy,
+} from "@nestjs/common";
 import { ModuleRef } from "@nestjs/core";
 import { getQueueToken } from "@nestjs/bullmq";
 import { Queue } from "bullmq";
@@ -12,8 +17,12 @@ interface InspectedQueueState {
 }
 
 @Injectable()
-export class QueueRecoveryService implements OnApplicationBootstrap {
+export class QueueRecoveryService
+  implements OnApplicationBootstrap, OnModuleDestroy
+{
   private readonly logger = new Logger(QueueRecoveryService.name);
+  private reconcileTimer: NodeJS.Timeout | null = null;
+  private isRecovering = false;
 
   constructor(
     private readonly moduleRef: ModuleRef,
@@ -22,9 +31,32 @@ export class QueueRecoveryService implements OnApplicationBootstrap {
 
   async onApplicationBootstrap(): Promise<void> {
     await this.recoverAllQueues();
+    this.reconcileTimer = setInterval(() => {
+      void this.recoverAllQueues();
+    }, 5 * 60 * 1000);
+    if (typeof this.reconcileTimer.unref === "function") {
+      this.reconcileTimer.unref();
+    }
+  }
+
+  onModuleDestroy(): void {
+    if (this.reconcileTimer) {
+      clearInterval(this.reconcileTimer);
+      this.reconcileTimer = null;
+    }
   }
 
   async recoverAllQueues(): Promise<void> {
+    if (this.isRecovering) return;
+    this.isRecovering = true;
+    try {
+      await this._runRecoveryPass();
+    } finally {
+      this.isRecovering = false;
+    }
+  }
+
+  private async _runRecoveryPass(): Promise<void> {
     this.logger.log("Running worker startup queue recovery check...");
 
     const inspectedQueues = new Map<string, InspectedQueueState>();
@@ -104,6 +136,7 @@ export class QueueRecoveryService implements OnApplicationBootstrap {
           continue;
         }
 
+        let targetStatus: "failed" | "dead_letter" = "failed";
         try {
           const bullJob = await queueState.queue.getJob(bullId);
           if (bullJob) {
@@ -131,6 +164,15 @@ export class QueueRecoveryService implements OnApplicationBootstrap {
                 },
               });
               continue;
+            } else if (state === "failed") {
+              const attemptsMade = bullJob.attemptsMade ?? 0;
+              const maxAttempts =
+                typeof bullJob.opts?.attempts === "number"
+                  ? bullJob.opts.attempts
+                  : 1;
+              if (attemptsMade >= maxAttempts) {
+                targetStatus = "dead_letter";
+              }
             }
           }
         } catch (redisErr) {
@@ -147,7 +189,7 @@ export class QueueRecoveryService implements OnApplicationBootstrap {
           const res = await tx.jobExecution.updateMany({
             where: { id: exec.id, status: "active" },
             data: {
-              status: "failed",
+              status: targetStatus,
               last_error: reason,
               completed_at: now,
             },

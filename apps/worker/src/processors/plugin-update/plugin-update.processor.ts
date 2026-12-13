@@ -30,7 +30,7 @@ import {
 
 const HEALTH_RETRY_DELAY_MS = 5_000;
 
-@Processor(QUEUES.PLUGIN_UPDATES, { concurrency: 1 })
+@Processor(QUEUES.PLUGIN_UPDATES, { concurrency: 1, lockDuration: 15 * 60_000 })
 export class PluginUpdateProcessor extends WorkerHost {
   private readonly logger = new Logger(PluginUpdateProcessor.name);
 

@@ -1,7 +1,7 @@
 import { Processor, WorkerHost, InjectQueue } from "@nestjs/bullmq";
 import { Logger, Optional } from "@nestjs/common";
 import { DelayedError, Job, Queue, UnrecoverableError } from "bullmq";
-import { mkdir, rm, readFile, stat, statfs } from "fs/promises";
+import { mkdir, open, rm, readFile, stat, statfs } from "fs/promises";
 import { randomBytes } from "crypto";
 import { StepTracker } from "../../services/step-tracker";
 import { join, dirname } from "path";
@@ -663,8 +663,15 @@ export class BackupProcessor extends WorkerHost {
           `Archive size mismatch after SFTP pull: pulled ${pulledBytes} bytes, expected ${output.size} bytes`,
         );
       }
-      const headerBuf = await readFile(localFile);
-      if (headerBuf.length < 2 || headerBuf[0] !== 0x1f || headerBuf[1] !== 0x8b) {
+      const headerBuf = Buffer.alloc(2);
+      const fh = await open(localFile, "r");
+      let bytesRead = 0;
+      try {
+        ({ bytesRead } = await fh.read(headerBuf, 0, 2, 0));
+      } finally {
+        await fh.close().catch(() => undefined);
+      }
+      if (bytesRead < 2 || headerBuf[0] !== 0x1f || headerBuf[1] !== 0x8b) {
         throw new Error(
           "Pulled backup archive failed gzip magic header validation",
         );

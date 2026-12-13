@@ -8,10 +8,12 @@ import {
   ConnectedSocket,
 } from "@nestjs/websockets";
 import { Server, Socket } from "socket.io";
-import { Logger, OnModuleInit, OnModuleDestroy } from "@nestjs/common";
+import { Logger, OnModuleInit, OnModuleDestroy, Optional } from "@nestjs/common";
+import { ModuleRef } from "@nestjs/core";
+import { getQueueToken } from "@nestjs/bullmq";
 import { JwtService } from "@nestjs/jwt";
 import { ConfigService } from "@nestjs/config";
-import { QueueEvents } from "bullmq";
+import { Queue, QueueEvents } from "bullmq";
 import { LRUCache } from "lru-cache";
 import { JobExecutionsService } from "../modules/job-executions/job-executions.service";
 import { EnvironmentsService } from "../modules/environments/environments.service";
@@ -65,6 +67,7 @@ export class JobsGateway
     private readonly config: ConfigService,
     private readonly jobExecutions: JobExecutionsService,
     private readonly envService: EnvironmentsService,
+    @Optional() private readonly moduleRef?: ModuleRef,
   ) {}
 
   // ── Lifecycle ─────────────────────────────────────────────────────────────
@@ -154,11 +157,32 @@ export class JobsGateway
 
         const envId = await this.resolveEnvId(jobId);
 
+        let attempt = 1;
+        let nextStatus: "failed" | "dead_letter" = "failed";
+        try {
+          const queue = this.moduleRef?.get<Queue>(getQueueToken(queueName), {
+            strict: false,
+          });
+          const bullJob = queue ? await queue.getJob(jobId) : null;
+          if (bullJob) {
+            attempt = Math.max(1, bullJob.attemptsMade || 1);
+            const maxAttempts =
+              typeof bullJob.opts?.attempts === "number"
+                ? bullJob.opts.attempts
+                : 1;
+            if (attempt >= maxAttempts) {
+              nextStatus = "dead_letter";
+            }
+          }
+        } catch {
+          // Fall back to default failed status if BullMQ job lookup fails
+        }
+
         await this.jobExecutions
           .updateStatusByBullJobId(
             jobId,
             queueName,
-            "failed",
+            nextStatus,
             failedReason || "Job execution failed",
           )
           .catch((err) => {
@@ -171,7 +195,7 @@ export class JobsGateway
           jobId,
           queueName,
           error: failedReason,
-          attempt: 1,
+          attempt,
           environmentId: envId,
         });
         this.envIdCache.delete(jobId);

@@ -2,7 +2,7 @@ import { Injectable, Logger } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { Job } from "bullmq";
 import { createReadStream } from "fs";
-import { mkdtemp, rm, writeFile } from "fs/promises";
+import { mkdtemp, rm } from "fs/promises";
 import { join, resolve } from "path";
 import { tmpdir } from "os";
 import {
@@ -809,7 +809,7 @@ export class SyncUpdatesService {
       remoteTar,
       createReadStream(localTar),
     );
-    await writeFile(localTar, "").catch(() => {});
+    await rm(localTar, { force: true }).catch(() => {});
 
     const extractRes = await targetExecutor.execute(
       `rm -rf ${shellQuote(targetDir)} && mkdir -p ${shellQuote(targetDir)} && tar -xzf ${shellQuote(remoteTar)} -C ${shellQuote(targetDir)} --no-same-owner --no-same-permissions && rm -f ${shellQuote(remoteTar)}`,

@@ -81,7 +81,7 @@ function recordOrEmpty(value: unknown): Record<string, unknown> {
 }
 
 // concurrency=3: HTTP pings are I/O-bound and fast — 3 concurrent is safe.
-@Processor(QUEUES.MONITORS, { concurrency: 3 })
+@Processor(QUEUES.MONITORS, { concurrency: 3, lockDuration: 5 * 60_000 })
 export class MonitorProcessor extends WorkerHost {
   private readonly logger = new Logger(MonitorProcessor.name);
 

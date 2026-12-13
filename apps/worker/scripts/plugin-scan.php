@@ -119,7 +119,7 @@ if ($db) {
         $stmt->execute();
         $row = $stmt->fetch(PDO::FETCH_ASSOC);
         if ($row && !empty($row['option_value'])) {
-            $unserialized = @unserialize($row['option_value']);
+            $unserialized = @unserialize($row['option_value'], ['allowed_classes' => false]);
             if (is_array($unserialized)) {
                 foreach ($unserialized as $pluginFile) {
                     $activeList[$pluginFile] = true;
@@ -135,7 +135,7 @@ if ($db) {
             $stmt->execute();
             $row = $stmt->fetch(PDO::FETCH_ASSOC);
             if ($row && !empty($row['meta_value'])) {
-                $unserialized = @unserialize($row['meta_value']);
+                $unserialized = @unserialize($row['meta_value'], ['allowed_classes' => false]);
                 if (is_array($unserialized)) {
                     foreach (array_keys($unserialized) as $pluginFile) {
                         $activeList[$pluginFile] = true;

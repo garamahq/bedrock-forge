@@ -19,6 +19,7 @@ import {
   createRemoteMyCnf,
   cleanupRemoteMyCnf,
   buildMysqlCliCommand,
+  MYSQLDUMP_COMPAT_FLAGS,
   verifyRemoteMysqlAuth,
   pushRemoteScript,
   WpCliBuilder,
@@ -891,7 +892,7 @@ export class SyncDbService {
         buildMysqlCliCommand(
           "mysqldump",
           sbMycnf,
-          `--single-transaction --quick ${shellQuote(targetCreds.dbName)} > ${shellQuote(remoteTemp)}`,
+          `--single-transaction --quick ${MYSQLDUMP_COMPAT_FLAGS} ${shellQuote(targetCreds.dbName)} > ${shellQuote(remoteTemp)}`,
         ),
       );
     } finally {

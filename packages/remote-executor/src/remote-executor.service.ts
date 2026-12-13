@@ -20,6 +20,7 @@ import {
  * only genuinely stalled connections are.
  */
 const SFTP_STALL_TIMEOUT_MS = 5 * 60 * 1_000; // 5 minutes with no data = stall
+const DEFAULT_MAX_OUTPUT_BYTES = 16 * 1024 * 1024; // 16 MB per stream cap
 
 function toError(err: unknown): Error {
   return err instanceof Error ? err : new Error(String(err));
@@ -87,6 +88,11 @@ export interface ExecuteOptions {
    * still flowing. Prevents unbounded run time for very chatty commands.
    */
   maxTimeoutMs?: number;
+  /**
+   * Maximum bytes buffered per stream (`stdout` and `stderr`). Default: 16 MB.
+   * Output exceeding this cap is truncated with a notice to prevent OOM.
+   */
+  maxOutputBytes?: number;
   cwd?: string;
 }
 
@@ -150,7 +156,14 @@ export class RemoteExecutorService {
   ): Promise<ExecuteResult> {
     const { idleTimeoutMs, maxTimeoutMs, timeout = 30_000 } = opts;
     return this.withConnection((client) =>
-      this.runCommand(client, command, timeout, idleTimeoutMs, maxTimeoutMs),
+      this.runCommand(
+        client,
+        command,
+        timeout,
+        idleTimeoutMs,
+        maxTimeoutMs,
+        opts.maxOutputBytes,
+      ),
     );
   }
 
@@ -264,10 +277,17 @@ export class RemoteExecutorService {
     timeout: number,
     idleTimeoutMs?: number,
     maxTimeoutMs?: number,
+    maxOutputBytes: number = DEFAULT_MAX_OUTPUT_BYTES,
   ): Promise<ExecuteResult> {
     return new Promise((resolve, reject) => {
       let stdout = "";
       let stderr = "";
+      let stdoutTruncated = false;
+      let stderrTruncated = false;
+      const cap =
+        Number.isFinite(maxOutputBytes) && maxOutputBytes > 0
+          ? maxOutputBytes
+          : DEFAULT_MAX_OUTPUT_BYTES;
       let settled = false;
       // Keep a reference so the timeout handler can close the channel.
       let channelRef: Parameters<Parameters<Client["exec"]>[1]>[1] | null =
@@ -384,12 +404,32 @@ export class RemoteExecutorService {
         channelRef = stream;
 
         stream.on("data", (data: Buffer) => {
-          stdout += data.toString();
+          if (!stdoutTruncated) {
+            const chunk = data.toString();
+            if (Buffer.byteLength(stdout) + Buffer.byteLength(chunk) <= cap) {
+              stdout += chunk;
+            } else {
+              const remaining = Math.max(0, cap - Buffer.byteLength(stdout));
+              stdout += chunk.slice(0, remaining);
+              stdout += `\n...[truncated stdout beyond ${cap} bytes]`;
+              stdoutTruncated = true;
+            }
+          }
           resetIdle();
         });
 
         stream.stderr.on("data", (data: Buffer) => {
-          stderr += data.toString();
+          if (!stderrTruncated) {
+            const chunk = data.toString();
+            if (Buffer.byteLength(stderr) + Buffer.byteLength(chunk) <= cap) {
+              stderr += chunk;
+            } else {
+              const remaining = Math.max(0, cap - Buffer.byteLength(stderr));
+              stderr += chunk.slice(0, remaining);
+              stderr += `\n...[truncated stderr beyond ${cap} bytes]`;
+              stderrTruncated = true;
+            }
+          }
           resetIdle();
         });
 

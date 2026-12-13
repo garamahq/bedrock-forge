@@ -23,6 +23,7 @@ import {
   createRemoteMyCnf,
   cleanupRemoteMyCnf,
   buildMysqlCliCommand,
+  MYSQLDUMP_COMPAT_FLAGS,
 } from "../../utils/processor-utils";
 import {
   LayoutDetectorService,
@@ -92,31 +93,48 @@ export class SyncProcessor extends WorkerHost {
   }
 
   async process(job: Job) {
-    const { jobExecutionId, targetEnvironmentId } = job.data as {
-      jobExecutionId: number;
-      targetEnvironmentId?: number;
-    };
+    const { jobExecutionId, sourceEnvironmentId, targetEnvironmentId } =
+      job.data as {
+        jobExecutionId: number;
+        sourceEnvironmentId?: number;
+        targetEnvironmentId?: number;
+      };
 
-    let envLock: EnvLockHandle | null = null;
+    const envLocks: EnvLockHandle[] = [];
     let tracker: StepTracker | null = null;
 
     try {
-      if (typeof targetEnvironmentId === "number") {
+      const lockTargets = Array.from(
+        new Set(
+          [sourceEnvironmentId, targetEnvironmentId].filter(
+            (id): id is number => typeof id === "number" && Number.isFinite(id),
+          ),
+        ),
+      ).sort((a, b) => a - b);
+
+      if (lockTargets.length > 0) {
         const client = (await this.syncQueue.client) as unknown as {
           set?: unknown;
         };
         if (typeof client?.set === "function") {
-          envLock = await acquireEnvLock(
-            this.syncQueue,
-            targetEnvironmentId,
-            String(job.id ?? jobExecutionId),
-          );
-          if (!envLock) {
-            this.logger.warn(
-              `[${job.id}] Deferring ${job.name} — env lock already held (env=${targetEnvironmentId})`,
+          for (const envId of lockTargets) {
+            const acquired = await acquireEnvLock(
+              this.syncQueue,
+              envId,
+              String(job.id ?? jobExecutionId),
             );
-            await job.moveToDelayed(Date.now() + 30 * 1_000, job.token);
-            throw new DelayedError();
+            if (!acquired) {
+              for (const held of envLocks) {
+                await held.release().catch(() => {});
+              }
+              envLocks.length = 0;
+              this.logger.warn(
+                `[${job.id}] Deferring ${job.name} — env lock already held (env=${envId})`,
+              );
+              await job.moveToDelayed(Date.now() + 30 * 1_000, job.token);
+              throw new DelayedError();
+            }
+            envLocks.push(acquired);
           }
         }
       }
@@ -174,8 +192,8 @@ export class SyncProcessor extends WorkerHost {
       }
       throw err;
     } finally {
-      if (envLock) {
-        await envLock.release();
+      for (const held of envLocks) {
+        await held.release().catch(() => {});
       }
     }
   }
@@ -386,7 +404,7 @@ export class SyncProcessor extends WorkerHost {
         buildMysqlCliCommand(
           "mysqldump",
           srcMycnf,
-          `--single-transaction --quick${cloneIgnoreFlags} ${shellQuote(sourceCreds.dbName)} > ${shellQuote(dumpRemote)}`,
+          `--single-transaction --quick ${MYSQLDUMP_COMPAT_FLAGS}${cloneIgnoreFlags} ${shellQuote(sourceCreds.dbName)} > ${shellQuote(dumpRemote)}`,
         ),
         { timeout: 10 * 60_000 },
       );
@@ -1476,7 +1494,7 @@ export class SyncProcessor extends WorkerHost {
         buildMysqlCliCommand(
           "mysqldump",
           srcMycnf,
-          `--single-transaction --quick${pushIgnoreFlags} ${shellQuote(sourceCreds.dbName)} > ${shellQuote(dumpRemote)}`,
+          `--single-transaction --quick ${MYSQLDUMP_COMPAT_FLAGS}${pushIgnoreFlags} ${shellQuote(sourceCreds.dbName)} > ${shellQuote(dumpRemote)}`,
         ),
         { timeout: 10 * 60_000 },
       );
