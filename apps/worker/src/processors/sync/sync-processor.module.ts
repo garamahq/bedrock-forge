@@ -10,7 +10,12 @@ import { SyncFilesService } from "./services/sync-files.service";
 import { SyncUpdatesService } from "./services/sync-updates.service";
 
 @Module({
-  imports: [BullModule.registerQueue({ name: QUEUES.SYNC })],
+  imports: [
+    BullModule.registerQueue(
+      { name: QUEUES.SYNC },
+      { name: QUEUES.NOTIFICATIONS },
+    ),
+  ],
   providers: [
     SyncProcessor,
     RcloneService,

@@ -64,6 +64,7 @@ export const JOB_TYPES = {
 
   // Notifications
   NOTIFICATION_SEND: "notification:send",
+  NOTIFICATION_DIGEST: "notification:digest",
 
   // Reports
   REPORT_GENERATE: "report:generate",
@@ -146,6 +147,7 @@ export const MINIMUM_ROLE_BY_JOB_TYPE: Record<JobType, Role> = {
 
   // Notifications & Reports
   [JOB_TYPES.NOTIFICATION_SEND]: ROLES.ADMIN,
+  [JOB_TYPES.NOTIFICATION_DIGEST]: ROLES.ADMIN,
   [JOB_TYPES.REPORT_GENERATE]: ROLES.ADMIN,
 
   // WP Actions

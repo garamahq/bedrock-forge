@@ -18,7 +18,7 @@ export class CreateChannelDto {
 
   @IsOptional()
   @IsString()
-  @IsIn(["slack", "google_chat", "webhook"])
+  @IsIn(["slack", "google_chat", "webhook", "discord"])
   type?: string;
 
   @IsOptional()

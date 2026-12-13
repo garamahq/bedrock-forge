@@ -191,6 +191,20 @@ export class NotificationsService {
           webhookUrl,
           `Bedrock Forge - test notification from channel ${ch.name}`,
         );
+      } else if (ch.type === "discord") {
+        const webhookUrlEnc = (ch as Record<string, unknown>).webhook_url_enc as string | null;
+        if (!webhookUrlEnc) {
+          return {
+            ok: false,
+            error: "Missing Discord webhook URL",
+            message: "Missing Discord webhook URL",
+          };
+        }
+        const webhookUrl = this.encryption.decrypt(webhookUrlEnc);
+        await this.postDiscordMessage(
+          webhookUrl,
+          `Bedrock Forge - test notification from channel **${ch.name}**`,
+        );
       } else if (ch.type === "webhook") {
         const webhookUrlEnc = (ch as Record<string, unknown>).webhook_url_enc as string | null;
         if (!webhookUrlEnc) {
@@ -312,9 +326,13 @@ export class NotificationsService {
       return;
     }
 
-    if (type === "webhook") {
+    if (type === "webhook" || type === "discord") {
       if (!dto.webhook_url)
-        throw new BadRequestException("Webhook URL is required for webhook type channels");
+        throw new BadRequestException(
+          type === "discord"
+            ? "Discord webhook URL is required"
+            : "Webhook URL is required for webhook type channels",
+        );
       return;
     }
 
@@ -345,8 +363,12 @@ export class NotificationsService {
         "Slack bot token and channel ID are required",
       );
     }
-    if (ch.type === "webhook" && !ch.webhook_url_enc) {
-      throw new BadRequestException("Webhook URL is required");
+    if ((ch.type === "webhook" || ch.type === "discord") && !ch.webhook_url_enc) {
+      throw new BadRequestException(
+        ch.type === "discord"
+          ? "Discord webhook URL is required"
+          : "Webhook URL is required",
+      );
     }
   }
 
@@ -376,6 +398,28 @@ export class NotificationsService {
     if (!res.ok) {
       const body = await res.text().catch(() => "");
       throw new Error(`Google Chat returned ${res.status}: ${body}`);
+    }
+  }
+
+  private async postDiscordMessage(webhookUrl: string, description: string) {
+    const res = await postSafeWebhook(webhookUrl, {
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        username: "Bedrock Forge",
+        embeds: [
+          {
+            title: "Bedrock Forge Test",
+            description,
+            color: 0x3b82f6,
+            timestamp: new Date().toISOString(),
+          },
+        ],
+      }),
+    });
+
+    if (!res.ok) {
+      const body = await res.text().catch(() => "");
+      throw new Error(`Discord returned ${res.status}: ${body}`);
     }
   }
 

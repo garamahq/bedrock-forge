@@ -1,5 +1,5 @@
 import { Processor, WorkerHost, InjectQueue } from "@nestjs/bullmq";
-import { Logger } from "@nestjs/common";
+import { Logger, Optional } from "@nestjs/common";
 import { DelayedError, Job, Queue, UnrecoverableError } from "bullmq";
 import { mkdir, rm, readFile, stat, statfs } from "fs/promises";
 import { randomBytes } from "crypto";
@@ -198,6 +198,9 @@ export class BackupProcessor extends WorkerHost {
     private readonly sshKey: SshKeyService,
     private readonly encryption: EncryptionService,
     @InjectQueue(QUEUES.BACKUPS) private readonly backupsQueue: Queue,
+    @Optional()
+    @InjectQueue(QUEUES.NOTIFICATIONS)
+    private readonly notificationsQueue?: Queue,
   ) {
     super();
   }
@@ -293,6 +296,24 @@ export class BackupProcessor extends WorkerHost {
     if (await tracker.isCancelled(this.backupsQueue)) {
       throw new UnrecoverableError("Cancelled by user");
     }
+  }
+
+  private async emitNotification(
+    eventType: string,
+    payload: Record<string, unknown>,
+  ): Promise<void> {
+    if (!this.notificationsQueue) return;
+    await this.notificationsQueue
+      .add(
+        JOB_TYPES.NOTIFICATION_SEND,
+        { eventType, payload },
+        { attempts: 3, removeOnComplete: 100, removeOnFail: 100 },
+      )
+      .catch((err) => {
+        this.logger.warn(
+          `Failed to enqueue ${eventType} notification: ${err instanceof Error ? err.message : String(err)}`,
+        );
+      });
   }
 
   private async deferJob(job: Job, delayMs: number, reason: string): Promise<never> {
@@ -393,6 +414,7 @@ export class BackupProcessor extends WorkerHost {
       server: NonNullable<unknown>;
       project: { name: string };
     };
+    let projectId: number | undefined;
     let executor!: ReturnType<typeof createRemoteExecutor>;
     let backupFilename = "";
     const scriptsPath = this.config.get<string>("scriptsPath")!;
@@ -413,6 +435,7 @@ export class BackupProcessor extends WorkerHost {
         include: { server: true, project: true },
       });
       env = foundEnv;
+      projectId = Number(foundEnv.project_id);
 
       if (!env.google_drive_folder_id) {
         throw new Error(
@@ -752,6 +775,13 @@ export class BackupProcessor extends WorkerHost {
       }
 
       await tracker.complete();
+      await this.emitNotification("backup.completed", {
+        environmentId,
+        projectId,
+        backupId,
+        backupType: type,
+        sizeBytes: output?.size,
+      });
 
       await job.updateProgress({ value: 100, step: "Backup complete" });
     } catch (err) {
@@ -779,6 +809,13 @@ export class BackupProcessor extends WorkerHost {
         () => undefined,
       );
       await tracker.fail(err, "Backup create");
+      await this.emitNotification("backup.failed", {
+        environmentId,
+        projectId,
+        backupId,
+        backupType: type,
+        error: err instanceof Error ? err.message : String(err),
+      });
       throw err;
     }
   }
@@ -1518,6 +1555,12 @@ export class BackupProcessor extends WorkerHost {
           `Environment ${environmentId} has no google_drive_folder_id configured`,
         );
         await tracker.fail(missingErr, "Scheduled backup pre-flight");
+        await this.emitNotification("backup.failed", {
+          environmentId,
+          projectId: Number(env.project_id),
+          backupType: type,
+          error: missingErr.message,
+        });
         this.logger.error(
           `[${job.id}] Scheduled backup aborted: no google_drive_folder_id on env ${environmentId}`,
         );

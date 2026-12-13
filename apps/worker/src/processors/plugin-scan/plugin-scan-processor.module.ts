@@ -8,6 +8,7 @@ import { PluginScanProcessor } from "./plugin-scan.processor";
     BullModule.registerQueue(
       { name: QUEUES.PLUGIN_SCANS },
       { name: QUEUES.BACKUPS },
+      { name: QUEUES.NOTIFICATIONS },
     ),
   ],
   providers: [PluginScanProcessor],
