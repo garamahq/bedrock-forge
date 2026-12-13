@@ -209,4 +209,54 @@ describe("environment-checks Bedrock & WP-CLI resolution", () => {
       backdoorFindings.some((f) => f.category === "SUSPICIOUS_FILES"),
     ).toBe(false);
   });
+
+  it("single-quotes site URLs in curl probes and uses DISALLOW_FILE_EDIT (#152)", async () => {
+    const executedCmds: string[] = [];
+    const mockExec = {
+      execute: jest.fn().mockImplementation((cmd: string) => {
+        executedCmds.push(cmd);
+        if (cmd.includes("test -f '/site/wp-config.php'")) {
+          return Promise.resolve({
+            code: 0,
+            stdout: "found\n",
+            stderr: "",
+          });
+        }
+        if (cmd.includes("which wp")) {
+          return Promise.resolve({
+            code: 0,
+            stdout: "/usr/local/bin/wp\n",
+            stderr: "",
+          });
+        }
+        if (cmd.includes("option get siteurl")) {
+          return Promise.resolve({
+            code: 0,
+            stdout: 'https://example.test/$(id)"\n',
+            stderr: "",
+          });
+        }
+        if (cmd.includes("cat '/site/wp-config.php'")) {
+          return Promise.resolve({
+            code: 0,
+            stdout: "<?php\ndefine('WP_DEBUG', false);\n",
+            stderr: "",
+          });
+        }
+        return Promise.resolve({ code: 0, stdout: "", stderr: "" });
+      }),
+    };
+
+    const findings = await runWpAudit(mockExec, "/site");
+    expect(
+      executedCmds.some((c) =>
+        c.includes("curl -s -o /dev/null -w \"%{http_code}\" --max-time 10 'https://example.test/$(id)\"/xmlrpc.php'"),
+      ),
+    ).toBe(true);
+    const fileEditorFinding = findings.find((f) =>
+      f.title.includes("file editor is enabled"),
+    );
+    expect(fileEditorFinding?.remediation).toContain("DISALLOW_FILE_EDIT");
+    expect(fileEditorFinding?.remediation).not.toContain("WP_DISALLOW_FILE_EDIT");
+  });
 });

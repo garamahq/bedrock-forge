@@ -5,6 +5,7 @@ import { createHmac } from "crypto";
 import { PrismaService } from "../../prisma/prisma.service";
 import { EncryptionService } from "../../encryption/encryption.service";
 import { QUEUES, JOB_TYPES, buildWebhookRequest } from "@bedrock-forge/shared";
+import { postSafeWebhook } from "@bedrock-forge/shared/ssrf";
 
 interface NotificationJob {
   eventType: string;
@@ -249,7 +250,7 @@ export class NotificationProcessor extends WorkerHost {
         : undefined,
     });
 
-    const res = await fetch(webhookUrl, { method: "POST", headers, body });
+    const res = await postSafeWebhook(webhookUrl, { headers, body });
     if (!res.ok) {
       const respBody = await res.text().catch(() => "");
       throw new Error(`Webhook returned ${res.status}: ${respBody}`);
@@ -267,8 +268,7 @@ export class NotificationProcessor extends WorkerHost {
     const webhookUrl = this.encryption.decrypt(
       channel.google_chat_webhook_url_enc,
     );
-    const res = await fetch(webhookUrl, {
-      method: "POST",
+    const res = await postSafeWebhook(webhookUrl, {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ text }),
     });

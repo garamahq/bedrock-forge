@@ -1,3 +1,4 @@
+import { BadRequestException } from "@nestjs/common";
 import { SecurityRemediationSafetyService } from "./security-remediation-safety.service";
 import { PrismaService } from "../../../prisma/prisma.service";
 import { SshKeyService } from "../../../services/ssh-key.service";
@@ -57,5 +58,55 @@ describe("SecurityRemediationSafetyService", () => {
     expect(plan.quarantinePath).toContain("/root/.bedrock-forge-quarantine/");
     expect(plan.commandsToExecute.some((cmd) => cmd.includes("rm -rf"))).toBe(false);
     expect(plan.commandsToExecute.some((cmd) => cmd.includes("mv "))).toBe(true);
+  });
+
+  it("single-quotes adversarial QUARANTINE_FILE resources and rejects traversal (#152)", async () => {
+    const adversarial = '/home/user/public_html/$(touch /tmp/pwned) "a".php';
+    const plan = await service.previewRemediation({
+      targetType: "environment",
+      targetId: 5,
+      actionType: "QUARANTINE_FILE",
+      resource: adversarial,
+    });
+
+    const resourceCmds = plan.commandsToExecute.filter(
+      (cmd) =>
+        cmd.startsWith("cp ") ||
+        cmd.startsWith("mv ") ||
+        cmd.startsWith("printf "),
+    );
+    expect(resourceCmds).toHaveLength(3);
+    for (const cmd of resourceCmds) {
+      expect(cmd).not.toContain(`"${adversarial}"`);
+      if (cmd.startsWith("printf ")) {
+        expect(cmd).toContain(`'Original path: ${adversarial}'`);
+      } else {
+        expect(cmd).toContain(`'${adversarial}'`);
+      }
+    }
+
+    await expect(
+      service.previewRemediation({
+        targetType: "environment",
+        targetId: 5,
+        actionType: "QUARANTINE_FILE",
+        resource: "/home/user/../../etc/passwd",
+      }),
+    ).rejects.toThrow(BadRequestException);
+  });
+
+  it("inserts DISALLOW_FILE_EDIT after opening <?php tag without prepending ?> (#152)", async () => {
+    const plan = await service.previewRemediation({
+      targetType: "environment",
+      targetId: 5,
+      actionType: "HARDEN_WP_CONFIG",
+      resource: "/home/site/public_html/wp-config.php",
+    });
+
+    const editCmd = plan.commandsToExecute.find((c) => c.includes("DISALLOW_FILE_EDIT"));
+    expect(editCmd).toBeDefined();
+    expect(editCmd).not.toContain("<?php define('DISALLOW_FILE_EDIT', true); ?>");
+    expect(editCmd).toContain("'/home/site/public_html/wp-config.php'");
+    expect(editCmd).toContain("awk ");
   });
 });

@@ -1,5 +1,5 @@
 import { dirname } from "path";
-import type { SecurityFinding } from "@bedrock-forge/shared";
+import { shellQuote, type SecurityFinding } from "@bedrock-forge/shared";
 import { makeFinding } from "./scoring";
 
 type Executor = {
@@ -188,7 +188,8 @@ export async function runWpAudit(
   );
   const combinedWpConfig = wpConfigContent + "\n" + bedrockAppConfig;
   if (
-    !/define\s*\(\s*['"]WP_DISALLOW_FILE_EDIT['"]\s*,\s*true/i.test(
+    !/(?:WP_)?DISALLOW_FILE_EDIT/i.test(combinedWpConfig) ||
+    !/define\s*\(\s*['"](?:WP_)?DISALLOW_FILE_EDIT['"]\s*,\s*true/i.test(
       combinedWpConfig,
     )
   ) {
@@ -199,7 +200,7 @@ export async function runWpAudit(
         "WordPress file editor is enabled",
         "The built-in theme/plugin file editor in wp-admin allows arbitrary PHP to be written to the server. A compromised admin account gives instant RCE.",
         {
-          remediation: `Add to ${wpConfigPath ?? "wp-config.php"}: define('WP_DISALLOW_FILE_EDIT', true);`,
+          remediation: `Add to ${wpConfigPath ?? "wp-config.php"}: define('DISALLOW_FILE_EDIT', true);`,
           resource: wpConfigPath ?? undefined,
         },
       ),
@@ -375,11 +376,11 @@ export async function runWpAudit(
     }
   }
 
-  if (siteUrl && siteUrl.startsWith("http")) {
+  if (siteUrl && /^https?:\/\//i.test(siteUrl)) {
     const cleanUrl = siteUrl.replace(/\/$/, "");
     const probeStatus = async (path: string): Promise<string> => {
       const { stdout } = await exec.execute(
-        `curl -s -o /dev/null -w "%{http_code}" --max-time 10 "${cleanUrl}${path}" 2>/dev/null || echo 000`,
+        `curl -s -o /dev/null -w "%{http_code}" --max-time 10 ${shellQuote(`${cleanUrl}${path}`)} 2>/dev/null || echo 000`,
         { timeout: 15000 },
       );
       return stdout.trim();
@@ -423,7 +424,7 @@ export async function runWpAudit(
 
     // wp-json user enumeration — leaks all usernames
     const { stdout: usersJson } = await exec.execute(
-      `curl -s --max-time 10 "${cleanUrl}/wp-json/wp/v2/users" 2>/dev/null || echo '[]'`,
+      `curl -s --max-time 10 ${shellQuote(`${cleanUrl}/wp-json/wp/v2/users`)} 2>/dev/null || echo '[]'`,
       { timeout: 15000 },
     );
     try {
@@ -573,13 +574,14 @@ export async function runWpAudit(
     }
 
     // User enumeration via ?author= redirect — leaks WordPress usernames
+    const authorProbeUrl = shellQuote(`${cleanUrl}/?author=1`);
     const { stdout: authorStatus } = await exec.execute(
-      `curl -s -o /dev/null -w "%{http_code}" --max-time 10 --max-redirs 0 "${cleanUrl}/?author=1" 2>/dev/null || echo 000`,
+      `curl -s -o /dev/null -w "%{http_code}" --max-time 10 --max-redirs 0 ${authorProbeUrl} 2>/dev/null || echo 000`,
       { timeout: 15000 },
     );
     if (["301", "302"].includes(authorStatus.trim())) {
       const { stdout: authorLocation } = await exec.execute(
-        `curl -sI --max-time 10 "${cleanUrl}/?author=1" 2>/dev/null | grep -i "^location:" | head -1 || true`,
+        `curl -sI --max-time 10 ${authorProbeUrl} 2>/dev/null | grep -i "^location:" | head -1 || true`,
         { timeout: 15000 },
       );
       if (authorLocation.toLowerCase().includes("/author/")) {

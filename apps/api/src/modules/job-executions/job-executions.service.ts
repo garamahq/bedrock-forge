@@ -2,6 +2,7 @@ import {
   Injectable,
   NotFoundException,
   BadRequestException,
+  ForbiddenException,
   Logger,
   Optional,
 } from "@nestjs/common";
@@ -9,7 +10,17 @@ import { JobExecutionStatus } from "@prisma/client";
 import { ModuleRef } from "@nestjs/core";
 import { getQueueToken } from "@nestjs/bullmq";
 import { Queue } from "bullmq";
-import { JOB_TYPES, QUEUES, QueueName } from "@bedrock-forge/shared";
+import {
+  JOB_TYPES,
+  MINIMUM_ROLE_BY_JOB_TYPE,
+  MINIMUM_ROLE_BY_QUEUE,
+  QUEUES,
+  ROLE_HIERARCHY,
+  ROLES,
+  type JobType,
+  type QueueName,
+  type Role,
+} from "@bedrock-forge/shared";
 import { validateSync } from "class-validator";
 import { LighthouseService } from "../lighthouse/lighthouse.service";
 import { TriggerLighthouseAuditDto } from "../lighthouse/dto/lighthouse-audit.dto";
@@ -93,11 +104,41 @@ export class JobExecutionsService {
     return this.repo.updateProgressByBullJobId(bullJobId, queueName, progress);
   }
 
-  async retry(id: number, actorRoles?: readonly string[]) {
+  private assertCanRetryExecution(
+    jobType: string | null | undefined,
+    queueName: string,
+    actorRoles: readonly string[],
+  ): void {
+    let requiredRole: Role;
+    if (
+      jobType &&
+      Object.prototype.hasOwnProperty.call(MINIMUM_ROLE_BY_JOB_TYPE, jobType)
+    ) {
+      requiredRole = MINIMUM_ROLE_BY_JOB_TYPE[jobType as JobType];
+    } else if (!jobType) {
+      requiredRole = MINIMUM_ROLE_BY_QUEUE[queueName as QueueName] ?? ROLES.ADMIN;
+    } else {
+      requiredRole = ROLES.ADMIN;
+    }
+
+    const maxActorLevel = Math.max(
+      0,
+      ...actorRoles.map((role) => ROLE_HIERARCHY[role as Role] ?? 0),
+    );
+    if (maxActorLevel < ROLE_HIERARCHY[requiredRole]) {
+      throw new ForbiddenException(
+        `Insufficient permissions: retrying '${jobType ?? queueName}' requires '${requiredRole}' role`,
+      );
+    }
+  }
+
+  async retry(id: number, actorRoles: readonly string[] = []) {
     const jobExec = await this.repo.findById(id);
     if (!jobExec) {
       throw new NotFoundException(`Job execution ${id} not found`);
     }
+
+    this.assertCanRetryExecution(jobExec.job_type, jobExec.queue_name, actorRoles);
 
     if (!RETRYABLE_EXECUTION_STATUSES.has(jobExec.status)) {
       throw new BadRequestException(

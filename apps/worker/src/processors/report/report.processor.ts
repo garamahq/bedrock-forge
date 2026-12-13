@@ -9,6 +9,7 @@ import { PrismaService } from "../../prisma/prisma.service";
 import { EncryptionService } from "../../encryption/encryption.service";
 import { RcloneService } from "../../services/rclone.service";
 import { QUEUES, JOB_TYPES, buildWebhookRequest } from "@bedrock-forge/shared";
+import { postSafeWebhook } from "@bedrock-forge/shared/ssrf";
 
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const PdfPrinter = require("pdfmake/js/Printer.js").default as new (
@@ -1449,8 +1450,7 @@ export class ReportProcessor extends WorkerHost {
         : undefined,
     });
 
-    const res = await fetch(webhookUrl, {
-      method: "POST",
+    const res = await postSafeWebhook(webhookUrl, {
       headers,
       body,
     });
@@ -1467,8 +1467,7 @@ export class ReportProcessor extends WorkerHost {
     if (!webhookUrlEnc) throw new Error("Missing Google Chat webhook URL");
 
     const webhookUrl = this.encryption.decrypt(webhookUrlEnc);
-    const res = await fetch(webhookUrl, {
-      method: "POST",
+    const res = await postSafeWebhook(webhookUrl, {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ text }),
     });

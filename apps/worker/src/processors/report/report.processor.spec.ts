@@ -1,4 +1,5 @@
 import { createHmac } from "crypto";
+import { promises as dnsPromises } from "dns";
 import { Test } from "@nestjs/testing";
 import { PrismaService } from "../../prisma/prisma.service";
 import { EncryptionService } from "../../encryption/encryption.service";
@@ -76,6 +77,9 @@ describe("ReportProcessor (#72, #73, #74)", () => {
 
     processor = mod.get(ReportProcessor);
     jest.restoreAllMocks();
+    jest
+      .spyOn(dnsPromises, "lookup")
+      .mockResolvedValue([{ address: "93.184.216.34", family: 4 }] as never);
   });
 
   describe("computeDateRange (#72)", () => {

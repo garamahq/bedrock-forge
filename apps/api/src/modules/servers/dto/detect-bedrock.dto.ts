@@ -1,8 +1,12 @@
-import { IsString, MaxLength } from "class-validator";
+import { IsString, Matches, MaxLength } from "class-validator";
 
 export class DetectBedrockDto {
   @IsString()
   @MaxLength(500)
+  @Matches(/^(?!.*\.\.)\/[a-zA-Z0-9_./-]+$/, {
+    message:
+      "Path must be an absolute path without traversal segments or special shell characters",
+  })
   path!: string;
 }
 

@@ -1,4 +1,4 @@
-import { NotFoundException } from "@nestjs/common";
+import { NotFoundException, UnauthorizedException } from "@nestjs/common";
 import { AuthRepository } from "./auth.repository";
 import { PrismaService } from "../../prisma/prisma.service";
 
@@ -119,6 +119,40 @@ describe("AuthRepository.rotateRefreshToken (#101)", () => {
         expiresAt: new Date(Date.now() + 60_000),
       }),
     ).rejects.toThrow(NotFoundException);
+    expect(createMock).not.toHaveBeenCalled();
+  });
+
+  it("throws UnauthorizedException inside transaction without issuing replacement if account is locked (#154)", async () => {
+    const createMock = jest.fn();
+    const prisma = {
+      $transaction: jest.fn(async (cb: (tx: unknown) => Promise<unknown>) => {
+        const tx = {
+          refreshToken: {
+            findFirst: jest.fn().mockResolvedValue({ id: BigInt(11), user_id: BigInt(5) }),
+            updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+            create: createMock,
+          },
+          user: {
+            findUnique: jest.fn().mockResolvedValue({
+              id: BigInt(5),
+              email: "locked@example.test",
+              locked_until: new Date(Date.now() + 10 * 60_000),
+              user_roles: [{ role: { name: "admin" } }],
+            }),
+          },
+        };
+        return cb(tx);
+      }),
+    } as unknown as PrismaService;
+
+    const repo = new AuthRepository(prisma);
+    await expect(
+      repo.rotateRefreshToken({
+        oldTokenHash: "hash-old",
+        newTokenHash: "hash-new",
+        expiresAt: new Date(Date.now() + 60_000),
+      }),
+    ).rejects.toThrow(UnauthorizedException);
     expect(createMock).not.toHaveBeenCalled();
   });
 });

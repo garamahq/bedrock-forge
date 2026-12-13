@@ -138,6 +138,26 @@ describe("SettingsService", () => {
       await expect(service.testWebhook("slack", "http://localhost/webhook")).rejects.toThrow(
         "Invalid or unsafe webhook URL",
       );
+      await expect(
+        service.testWebhook("slack", "http://[::ffff:169.254.169.254]/latest/meta-data"),
+      ).rejects.toThrow("Invalid or unsafe webhook URL");
+      await expect(
+        service.testWebhook("slack", "http://[::ffff:127.0.0.1]/webhook"),
+      ).rejects.toThrow("Invalid or unsafe webhook URL");
+    });
+
+    it("blocks hostnames resolving to IPv4-mapped loopback or private IPs (#153)", async () => {
+      const { BadRequestException } = await import("@nestjs/common");
+      const lookupSpy = jest
+        .spyOn(dnsPromises, "lookup")
+        .mockResolvedValue([{ address: "::ffff:127.0.0.1", family: 6 }] as never);
+      try {
+        await expect(
+          service.testWebhook("slack", "https://rebind.example.test/webhook"),
+        ).rejects.toThrow(BadRequestException);
+      } finally {
+        lookupSpy.mockRestore();
+      }
     });
 
     it("throws BadRequestException for non-HTTP/HTTPS protocols", async () => {
