@@ -8,6 +8,7 @@ import { createHash } from "crypto";
 import { basename, dirname } from "path";
 import { Prisma } from "@prisma/client";
 import { createRemoteExecutor } from "@bedrock-forge/remote-executor";
+import { detectSiteOwnerAndGroup } from "@bedrock-forge/shared";
 import { RemoteOpsRepository } from "./remote-ops.repository";
 import { ServersService } from "../servers/servers.service";
 import {
@@ -119,16 +120,12 @@ export class RemoteOpsService {
     leftEnvId: number,
     rightEnvId: number,
   ) {
-    const [project, left, right] = await Promise.all([
+    const [project, leftEnv, rightEnv] = await Promise.all([
       this.repo.findProjectById(projectId),
-      this.readEnvFile(leftEnvId),
-      this.readEnvFile(rightEnvId),
-    ]);
-    if (!project) throw new NotFoundException(`Project ${projectId} not found`);
-    const [leftEnv, rightEnv] = await Promise.all([
       this.repo.findEnvironmentById(leftEnvId),
       this.repo.findEnvironmentById(rightEnvId),
     ]);
+    if (!project) throw new NotFoundException(`Project ${projectId} not found`);
     if (
       !leftEnv ||
       !rightEnv ||
@@ -137,31 +134,71 @@ export class RemoteOpsService {
     ) {
       throw new BadRequestException("Both environments must belong to project");
     }
-    const leftMap = new Map(left.variables.map((v) => [v.key, v]));
-    const rightMap = new Map(right.variables.map((v) => [v.key, v]));
+
+    const [leftRaw, rightRaw] = await Promise.all([
+      this.readSafeTextFile(leftEnvId, ".env", MAX_EDIT_BYTES),
+      this.readSafeTextFile(rightEnvId, ".env", MAX_EDIT_BYTES),
+    ]);
+
+    const leftPairs = parseEnv(leftRaw.content);
+    const rightPairs = parseEnv(rightRaw.content);
+    const leftMap = new Map(leftPairs.map((v) => [v.key, v]));
+    const rightMap = new Map(rightPairs.map((v) => [v.key, v]));
     const keys = Array.from(
       new Set([...leftMap.keys(), ...rightMap.keys()]),
     ).sort();
+
+    const sharedSecretKeys: string[] = [];
+    const crossEnvComparison = leftEnv.type !== rightEnv.type;
+
+    const rows = keys.map((key) => {
+      const l = leftMap.get(key);
+      const r = rightMap.get(key);
+      const isSecret = l?.is_secret ?? r?.is_secret ?? SECRET_KEY_RE.test(key);
+      const leftDigest = l ? checksum(l.value) : null;
+      const rightDigest = r ? checksum(r.value) : null;
+      const status = !l
+        ? "missing_left"
+        : !r
+          ? "missing_right"
+          : leftDigest === rightDigest
+            ? "same"
+            : "different";
+
+      if (
+        crossEnvComparison &&
+        isSecret &&
+        status === "same" &&
+        l &&
+        l.value.length > 0 &&
+        /^(DB_PASSWORD|AUTH_KEY|SECURE_AUTH_KEY|LOGGED_IN_KEY|NONCE_KEY|AUTH_SALT|SECURE_AUTH_SALT|LOGGED_IN_SALT|NONCE_SALT)$/i.test(
+          key,
+        )
+      ) {
+        sharedSecretKeys.push(key);
+      }
+
+      return {
+        key,
+        left: l ? this.maskEnvPair(l).masked_value : null,
+        right: r ? this.maskEnvPair(r).masked_value : null,
+        is_secret: isSecret,
+        status,
+      };
+    });
+
+    const warnings =
+      sharedSecretKeys.length > 0
+        ? [
+            `${leftEnv.type} and ${rightEnv.type} share identical sensitive values for: ${sharedSecretKeys.join(", ")}`,
+          ]
+        : [];
+
     return {
       left: { environment_id: leftEnvId, type: leftEnv.type },
       right: { environment_id: rightEnvId, type: rightEnv.type },
-      rows: keys.map((key) => {
-        const l = leftMap.get(key);
-        const r = rightMap.get(key);
-        return {
-          key,
-          left: l?.masked_value ?? null,
-          right: r?.masked_value ?? null,
-          is_secret: l?.is_secret ?? r?.is_secret ?? SECRET_KEY_RE.test(key),
-          status: !l
-            ? "missing_left"
-            : !r
-              ? "missing_right"
-              : l.value === r.value
-                ? "same"
-                : "different",
-        };
-      }),
+      rows,
+      warnings,
     };
   }
 
@@ -196,12 +233,31 @@ export class RemoteOpsService {
     };
   }
 
-  async readFile(envId: number, path: string, maxBytes = MAX_EDIT_BYTES) {
-    return this.readSafeTextFile(
+  async readFile(
+    envId: number,
+    path: string,
+    maxBytes = MAX_EDIT_BYTES,
+    userId?: number,
+  ) {
+    const result = await this.readSafeTextFile(
       envId,
       path,
       Math.min(maxBytes, MAX_EDIT_BYTES),
     );
+    if (isSensitiveEnvFilename(basename(result.path))) {
+      await this.repo.createAuditLog({
+        user_id: userId ? BigInt(userId) : undefined,
+        action: "env_file.browser_read_masked",
+        resource_type: "environment",
+        resource_id: BigInt(envId),
+        metadata: { path: result.path },
+      });
+      return {
+        ...result,
+        content: maskEnvContent(result.content),
+      };
+    }
+    return result;
   }
 
   async writeFile(envId: number, dto: WriteRemoteFileDto) {
@@ -223,8 +279,20 @@ export class RemoteOpsService {
     return { success: true, path: safePath, type: dto.type };
   }
 
-  async downloadFile(envId: number, path: string) {
+  async downloadFile(envId: number, path: string, userId?: number) {
     const { executor, safePath } = await this.resolveSafePath(envId, path);
+    if (isSensitiveEnvFilename(basename(safePath))) {
+      await this.repo.createAuditLog({
+        user_id: userId ? BigInt(userId) : undefined,
+        action: "env_file.download_blocked",
+        resource_type: "environment",
+        resource_id: BigInt(envId),
+        metadata: { path: safePath },
+      });
+      throw new ForbiddenException(
+        "Direct download of .env files is disabled; use the masked Env Editor",
+      );
+    }
     const stat = await executor.execute(
       `test -f ${q(safePath)} && stat -c '%s' ${q(safePath)} || echo missing`,
       { timeout: 10_000 },
@@ -418,11 +486,66 @@ export class RemoteOpsService {
         backupResult.stderr || "Unable to create remote backup",
       );
     }
+    const metaRes = await executor
+      .execute(`stat -c '%u:%g:%a' ${q(safePath)} 2>/dev/null || true`, {
+        timeout: 10_000,
+      })
+      .catch(() => ({ code: 1, stdout: "", stderr: "" }));
+    const metaMatch = metaRes.stdout
+      .trim()
+      .match(/^(\d+):(\d+):([0-7]{3,4})$/);
+
+    const isEnvFile = isSensitiveEnvFilename(basename(safePath));
+    const defaultMode = isEnvFile ? 0o640 : 0o644;
+    let targetMode = defaultMode;
+    let targetOwner: string | null = null;
+
+    if (metaMatch) {
+      const uid = Number.parseInt(metaMatch[1], 10);
+      const gid = Number.parseInt(metaMatch[2], 10);
+      const parsedMode = Number.parseInt(metaMatch[3], 8);
+      if (uid !== 0) {
+        targetOwner = `${uid}:${gid}`;
+        targetMode = parsedMode === 0o600 ? defaultMode : parsedMode;
+      }
+    }
+
+    if (!targetOwner) {
+      const detected = await detectSiteOwnerAndGroup(
+        executor,
+        env.root_path,
+      ).catch(() => ({ owner: null as string | null, webGroup: "root" }));
+      if (detected.owner && detected.owner !== "root") {
+        targetOwner =
+          detected.webGroup && detected.webGroup !== "root"
+            ? `${detected.owner}:${detected.webGroup}`
+            : detected.owner;
+      }
+    }
+
     await executor.pushFile({
       remotePath: safePath,
       content: dto.content,
-      mode: 0o600,
+      mode: targetMode,
     });
+
+    if (targetOwner) {
+      await executor
+        .execute(
+          `chown ${q(targetOwner)} ${q(safePath)} && chmod ${targetMode.toString(8).padStart(4, "0")} ${q(safePath)}`,
+          { timeout: 10_000 },
+        )
+        .catch(() => undefined);
+    }
+
+    if (basename(safePath) === ".htaccess") {
+      await executor
+        .execute(
+          "[ -x /usr/local/lsws/bin/lswsctrl ] && /usr/local/lsws/bin/lswsctrl reload >/dev/null 2>&1 || true",
+          { timeout: 15_000 },
+        )
+        .catch(() => undefined);
+    }
     return {
       success: true,
       path: safePath,
@@ -563,7 +686,15 @@ function parseEnv(content: string): EnvPair[] {
     const eq = line.indexOf("=");
     const key = line.slice(0, eq).trim();
     const raw = line.slice(eq + 1).trim();
-    const value = raw.replace(/^['"]|['"]$/g, "");
+    let value = raw;
+    if (raw.startsWith("'") && raw.endsWith("'") && raw.length >= 2) {
+      value = raw.slice(1, -1);
+    } else if (raw.startsWith('"') && raw.endsWith('"') && raw.length >= 2) {
+      value = raw
+        .slice(1, -1)
+        .replace(/\\([$\\"'])/g, "$1")
+        .replace(/\\n/g, "\n");
+    }
     return [
       {
         key,
@@ -609,10 +740,19 @@ function mergeMaskedEnvContent(edited: string, current: string): string {
 }
 
 function quoteEnvValue(value: string): string {
-  if (/[\s"'#]/.test(value)) {
-    return JSON.stringify(value);
+  if (/[\s"'#$=]/.test(value)) {
+    // Single-quoted strings in vlucas/phpdotenv are literal and never interpolate $VAR.
+    if (!value.includes("'")) {
+      return `'${value}'`;
+    }
+    // Fallback to double quotes with $ escaped when the value itself contains single quotes.
+    return `"${value.replace(/\\/g, "\\\\").replace(/"/g, '\\"').replace(/\$/g, "\\$")}"`;
   }
   return value;
+}
+
+function isSensitiveEnvFilename(filename: string): boolean {
+  return filename === ".env" || filename.startsWith(".env.");
 }
 
 function maskSecret(value: string): string {
