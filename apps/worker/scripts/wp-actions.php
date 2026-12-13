@@ -1,4 +1,15 @@
 <?php
+if (!function_exists('str_starts_with')) {
+    function str_starts_with(string $haystack, string $needle): bool {
+        return $needle === '' || strncmp($haystack, $needle, strlen($needle)) === 0;
+    }
+}
+if (!function_exists('str_contains')) {
+    function str_contains(string $haystack, string $needle): bool {
+        return $needle === '' || strpos($haystack, $needle) !== false;
+    }
+}
+
 /**
  * wp-actions.php — WordPress quick fix/action runner
  *
@@ -329,7 +340,7 @@ function connectPdo(array $db): PDO {
     ]);
 }
 
-function out(bool $success, string $action, string $message, string $details = ''): never {
+function out(bool $success, string $action, string $message, string $details = ''): void {
     echo json_encode(['success' => $success, 'action' => $action, 'message' => $message, 'details' => $details]);
     exit($success ? 0 : 1);
 }

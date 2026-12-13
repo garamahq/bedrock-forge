@@ -1178,9 +1178,20 @@ if ($type === 'full' || $type === 'db_only' || $isIncremental) {
         assertDiskFreeSpace($runStageDir, $requiredDbSpace, 'mysqldump staging');
     }
 
+    $dumpHelp = (string)@shell_exec('mysqldump --help 2>&1');
+    $extraDumpFlags = [];
+    if (strpos($dumpHelp, '--no-tablespaces') !== false) {
+        $extraDumpFlags[] = '--no-tablespaces';
+    }
+    if (strpos($dumpHelp, '--set-gtid-purged') !== false) {
+        $extraDumpFlags[] = '--set-gtid-purged=OFF';
+    }
+    $extraDumpFlagStr = $extraDumpFlags ? ' ' . implode(' ', $extraDumpFlags) : '';
+
     $cmd = sprintf(
-        'HOME=/nonexistent mysqldump --defaults-extra-file=%s --single-transaction --quick %s > %s 2>%s',
+        'HOME=/nonexistent mysqldump --defaults-extra-file=%s --single-transaction --quick%s %s > %s 2>%s',
         escapeshellarg($mycnfFile),
+        $extraDumpFlagStr,
         escapeshellarg($creds['DB_NAME']),
         escapeshellarg($dbDumpFile),
         escapeshellarg($stderrFile)

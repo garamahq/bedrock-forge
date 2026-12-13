@@ -38,6 +38,19 @@ jest.mock("fs/promises", () => {
       if (String(p) === "/tmp") return { bavail: 1_000_000, bsize: 4096 };
       return actual.statfs(p, ...(args as []));
     }),
+    open: jest.fn(async (p: string, ...args: unknown[]) => {
+      if (String(p).endsWith(".tar.gz")) {
+        return {
+          read: jest.fn(async (buf: Buffer) => {
+            buf[0] = 0x1f;
+            buf[1] = 0x8b;
+            return { bytesRead: 2, buffer: buf };
+          }),
+          close: jest.fn().mockResolvedValue(undefined),
+        };
+      }
+      return actual.open(p, ...(args as []));
+    }),
     readFile: jest.fn(async (p: string, ...args: unknown[]) => {
       if (String(p).includes("backup.php") || String(p).includes("search-replace.php")) {
         return Buffer.from("<?php echo 'stub';");

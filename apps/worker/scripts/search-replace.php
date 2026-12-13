@@ -432,6 +432,7 @@ foreach ($colRows as $line) {
 $totalAffected = 0;
 $tablesScanned = 0;
 $totalSkippedSerialized = 0;
+$warnings      = [];
 $errors        = [];
 
 $searchVariants = array_values(array_unique(array_filter([
@@ -469,10 +470,17 @@ foreach ($tableColumns as $table => $columns) {
     }
 
     if (empty($pkCols)) {
-        // Keyless table: check every query result and count real ROW_COUNT() only on success (#60)
+        // Keyless table: skip serialized rows to avoid corrupting PHP serialized byte lengths
         foreach ($columns as $col) {
+            $serGuard = "(`$col` NOT LIKE 'a:%' AND `$col` NOT LIKE 'O:%' AND `$col` NOT LIKE 's:%' AND `$col` NOT LIKE 'C:%')";
+            $serCheckSql = "SELECT COUNT(*) FROM `$table` WHERE LOCATE(UNHEX('" . bin2hex($searchVariants[0]) . "'), `$col`) > 0 AND NOT $serGuard";
+            $serCheckRes = db_query($mycnf, $dbName, $serCheckSql);
+            if ($serCheckRes !== false && !empty($serCheckRes) && (int) trim((string) end($serCheckRes)) > 0) {
+                $warnings[] = "Skipped serialized values in keyless table $table.$col to avoid corruption";
+            }
+
             if ($dryRun) {
-                $cntSql = "SELECT COUNT(*) FROM `$table` WHERE LOCATE(UNHEX('" . bin2hex($searchVariants[0]) . "'), `$col`) > 0";
+                $cntSql = "SELECT COUNT(*) FROM `$table` WHERE LOCATE(UNHEX('" . bin2hex($searchVariants[0]) . "'), `$col`) > 0 AND $serGuard";
                 $cntRes = db_query($mycnf, $dbName, $cntSql);
                 if ($cntRes === false) {
                     $errors[] = "DRY-RUN count on $table.$col failed";
@@ -486,7 +494,7 @@ foreach ($tableColumns as $table => $columns) {
                 $sHex = bin2hex($sVar);
                 $rHex = bin2hex($rVar);
                 $sql = "UPDATE `$table` SET `$col` = REPLACE(`$col`, UNHEX('$sHex'), UNHEX('$rHex'))"
-                     . " WHERE LOCATE(UNHEX('$sHex'), `$col`) > 0; SELECT ROW_COUNT();";
+                     . " WHERE LOCATE(UNHEX('$sHex'), `$col`) > 0 AND $serGuard; SELECT ROW_COUNT();";
                 $updRes = db_query($mycnf, $dbName, $sql);
                 if ($updRes === false) {
                     $errors[] = "UPDATE on keyless table $table.$col failed";
@@ -508,70 +516,103 @@ foreach ($tableColumns as $table => $columns) {
             $locateClauses[] = "LOCATE(UNHEX('$sHex'), `$c`) > 0";
         }
     }
+    $locateExpr = implode(' OR ', $locateClauses);
 
-    $query = "SELECT " . implode(', ', $allSelects) . " FROM `$table`"
-           . " WHERE " . implode(' OR ', $locateClauses);
-    $rows = db_query($mycnf, $dbName, $query);
-    if ($rows === false) {
-        $errors[] = "SELECT on $table failed";
-        continue;
-    }
+    $pkCount   = count($pkCols);
+    $colCount  = count($columns);
+    $batchSize = 1000;
+    $useKeyset = $pkCount === 1;
+    $lastPk    = null;
+    $offset    = 0;
 
-    $pkCount  = count($pkCols);
-    $colCount = count($columns);
-    $updateStatements = [];
-    $tableAffected = 0;
-
-    foreach ($rows as $line) {
-        if (trim($line) === '') continue;
-        $parts = explode("\t", $line);
-        while (count($parts) < $pkCount + $colCount) {
-            $parts[] = 'NULL';
-        }
-
-        $pkValues  = array_slice($parts, 0, $pkCount);
-        $colValues = array_slice($parts, $pkCount, $colCount);
-
-        $setClauses = [];
-        foreach ($columns as $i => $col) {
-            $hexVal = $colValues[$i] ?? 'NULL';
-            if ($hexVal === 'NULL' || $hexVal === '') continue;
-            $rawVal = hex2bin($hexVal);
-            if ($rawVal === false) continue;
-            [$newVal, $changed, $skippedRow] = sr_replace_value($rawVal, $search, $replace);
-            if ($skippedRow > 0) {
-                $totalSkippedSerialized += $skippedRow;
-                $errors[] = "Skipped unsupported serialized object in $table.$col to avoid class coercion";
-            }
-            if ($changed) {
-                $setClauses[] = "`$col` = UNHEX('" . bin2hex($newVal) . "')";
-            }
-        }
-        if (empty($setClauses)) continue;
-
-        $tableAffected++;
-        if ($dryRun) continue;
-
-        $whereClauses = [];
-        foreach ($pkCols as $j => $pk) {
-            $whereClauses[] = "`$pk` = " . sql_literal($pkValues[$j] ?? '0');
-        }
-        $updateStatements[] = "UPDATE `$table` SET " . implode(', ', $setClauses)
-                            . " WHERE " . implode(' AND ', $whereClauses) . " LIMIT 1;";
-    }
-
-    if ($dryRun) {
-        $totalAffected += $tableAffected;
-    } elseif (!empty($updateStatements)) {
-        $tmpSql = tempnam(sys_get_temp_dir(), 'forge_sr_upd_');
-        file_put_contents($tmpSql, implode("\n", $updateStatements) . "\n");
-        $batchOk = db_exec_file($mycnf, $dbName, $tmpSql);
-        @unlink($tmpSql);
-        if (!$batchOk) {
-            $errors[] = "UPDATE batch on $table failed";
+    while (true) {
+        if ($useKeyset) {
+            $pkCol = $pkCols[0];
+            $keysetCond = $lastPk !== null
+                ? "(`$pkCol` > " . sql_literal($lastPk) . ") AND ($locateExpr)"
+                : "($locateExpr)";
+            $query = "SELECT " . implode(', ', $allSelects) . " FROM `$table`"
+                   . " WHERE $keysetCond ORDER BY `$pkCol` ASC LIMIT $batchSize";
         } else {
-            // Only count rows after SQL execution succeeds (#60)
-            $totalAffected += $tableAffected;
+            $orderBy = implode(', ', array_map(fn($c) => "`$c` ASC", $pkCols));
+            $query = "SELECT " . implode(', ', $allSelects) . " FROM `$table`"
+                   . " WHERE ($locateExpr) ORDER BY $orderBy LIMIT $batchSize OFFSET $offset";
+        }
+
+        $rows = db_query($mycnf, $dbName, $query);
+        if ($rows === false) {
+            $errors[] = "SELECT on $table failed";
+            break;
+        }
+        if (empty($rows)) {
+            break;
+        }
+
+        $updateStatements = [];
+        $batchAffected = 0;
+        $fetchedCount = 0;
+
+        foreach ($rows as $line) {
+            if (trim($line) === '') continue;
+            $fetchedCount++;
+            $parts = explode("\t", $line);
+            while (count($parts) < $pkCount + $colCount) {
+                $parts[] = 'NULL';
+            }
+
+            $pkValues  = array_slice($parts, 0, $pkCount);
+            $colValues = array_slice($parts, $pkCount, $colCount);
+            if ($useKeyset) {
+                $lastPk = $pkValues[0] ?? $lastPk;
+            }
+
+            $setClauses = [];
+            foreach ($columns as $i => $col) {
+                $hexVal = $colValues[$i] ?? 'NULL';
+                if ($hexVal === 'NULL' || $hexVal === '') continue;
+                $rawVal = hex2bin($hexVal);
+                if ($rawVal === false) continue;
+                [$newVal, $changed, $skippedRow] = sr_replace_value($rawVal, $search, $replace);
+                if ($skippedRow > 0) {
+                    $totalSkippedSerialized += $skippedRow;
+                    $warnings[] = "Skipped unsupported serialized object in $table.$col to avoid class coercion";
+                }
+                if ($changed) {
+                    $setClauses[] = "`$col` = UNHEX('" . bin2hex($newVal) . "')";
+                }
+            }
+            if (empty($setClauses)) continue;
+
+            $batchAffected++;
+            if ($dryRun) continue;
+
+            $whereClauses = [];
+            foreach ($pkCols as $j => $pk) {
+                $whereClauses[] = "`$pk` = " . sql_literal($pkValues[$j] ?? '0');
+            }
+            $updateStatements[] = "UPDATE `$table` SET " . implode(', ', $setClauses)
+                                . " WHERE " . implode(' AND ', $whereClauses) . " LIMIT 1;";
+        }
+
+        if ($dryRun) {
+            $totalAffected += $batchAffected;
+        } elseif (!empty($updateStatements)) {
+            $tmpSql = tempnam(sys_get_temp_dir(), 'forge_sr_upd_');
+            file_put_contents($tmpSql, implode("\n", $updateStatements) . "\n");
+            $batchOk = db_exec_file($mycnf, $dbName, $tmpSql);
+            @unlink($tmpSql);
+            if (!$batchOk) {
+                $errors[] = "UPDATE batch on $table failed";
+            } else {
+                $totalAffected += $batchAffected;
+            }
+        }
+
+        if ($fetchedCount < $batchSize) {
+            break;
+        }
+        if (!$useKeyset) {
+            $offset += $batchSize;
         }
     }
 }
@@ -582,6 +623,7 @@ echo json_encode([
     'tables_scanned'     => $tablesScanned,
     'rows_affected'      => $totalAffected,
     'skipped_serialized' => $totalSkippedSerialized,
+    'warnings'           => $warnings ?? [],
     'errors'             => $errors,
 ], JSON_UNESCAPED_SLASHES);
 exit(!empty($errors) ? 1 : 0);

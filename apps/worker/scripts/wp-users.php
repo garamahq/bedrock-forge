@@ -14,6 +14,12 @@
 
 declare(strict_types=1);
 
+if (!function_exists('str_contains')) {
+    function str_contains(string $haystack, string $needle): bool {
+        return $needle === '' || strpos($haystack, $needle) !== false;
+    }
+}
+
 // ── Helper: extract a single key's value from a .env line ────────────────────
 function parseEnvValue(string $line, string $key): ?string {
     $trimmed = ltrim($line);
@@ -244,7 +250,7 @@ function fetchUsersViaPdo(PDO $pdo, string $dbName, string $tablePrefix): array 
         $display = (string)($row['display_name'] ?? '');
         $reg = (string)($row['user_registered'] ?? '');
 
-        $caps = @unserialize((string)($row['capabilities'] ?? ''));
+        $caps = @unserialize((string)($row['capabilities'] ?? ''), ['allowed_classes' => false]);
         $roles = (is_array($caps)) ? array_keys(array_filter($caps)) : [];
 
         $users[] = [
@@ -298,7 +304,7 @@ function fetchUsersViaMysqlCli(string $dbHost, string $dbUser, string $dbPass, s
         $b64Caps = (string)($cols[5] ?? '');
         $capsRaw = $b64Caps !== '' ? (string)@base64_decode($b64Caps) : '';
 
-        $caps = @unserialize($capsRaw);
+        $caps = @unserialize($capsRaw, ['allowed_classes' => false]);
         $roles = (is_array($caps)) ? array_keys(array_filter($caps)) : [];
 
         $users[] = [

@@ -86,15 +86,36 @@ async function bootstrap() {
     });
   }
 
+  let shuttingDown = false;
   const handleShutdown = async (signal: string) => {
-    logger.log(`Received ${signal}, shutting down…`);
-    sshPoolManager.destroy();
+    if (shuttingDown) return;
+    shuttingDown = true;
+    logger.log(`Received ${signal}, draining active jobs before closing SSH pool…`);
+
+    const drainTimeoutMs = Number(process.env.FORGE_DRAIN_TIMEOUT ?? 30_000);
+    const timeoutCap =
+      Number.isFinite(drainTimeoutMs) && drainTimeoutMs > 0
+        ? drainTimeoutMs
+        : 30_000;
+
+    await Promise.race([
+      app.close(),
+      new Promise<void>((resolve) =>
+        setTimeout(() => {
+          logger.warn(
+            `Worker drain timed out after ${timeoutCap}ms; forcing SSH pool teardown`,
+          );
+          resolve();
+        }, timeoutCap),
+      ),
+    ]);
+
     if (healthServer) {
       await new Promise<void>((resolve) =>
         healthServer?.close(() => resolve()),
       );
     }
-    await app.close();
+    sshPoolManager.destroy();
     process.exit(0);
   };
 

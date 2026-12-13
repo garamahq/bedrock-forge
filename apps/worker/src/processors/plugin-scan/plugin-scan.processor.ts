@@ -127,7 +127,7 @@ function constraintAllowsVersion(
 }
 
 // concurrency=2: plugin scans are SSH+PHP — moderate I/O, two at a time is safe.
-@Processor(QUEUES.PLUGIN_SCANS, { concurrency: 2 })
+@Processor(QUEUES.PLUGIN_SCANS, { concurrency: 2, lockDuration: 15 * 60_000 })
 export class PluginScanProcessor extends WorkerHost {
   private readonly logger = new Logger(PluginScanProcessor.name);
 

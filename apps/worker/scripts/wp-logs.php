@@ -82,7 +82,7 @@ function tailFile(string $file, int $n): array {
     return $output;
 }
 
-function out(bool $success, string $file, array $lines, string $error = ''): never {
+function out(bool $success, string $file, array $lines, string $error = ''): void {
     $r = ['success' => $success, 'file' => $file, 'lines' => $lines];
     if ($error) $r['error'] = $error;
     echo json_encode($r);

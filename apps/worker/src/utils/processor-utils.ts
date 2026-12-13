@@ -300,6 +300,9 @@ export async function cleanupRemoteMyCnf(
  * (e.g. /root/.my.cnf on CyberPanel hosts) so invalid credentials cannot be
  * masked by ambient root option files while still honoring /etc/my.cnf defaults.
  */
+export const MYSQLDUMP_COMPAT_FLAGS =
+  "$(mysqldump --help 2>&1 | grep -q -- '--no-tablespaces' && echo '--no-tablespaces') $(mysqldump --help 2>&1 | grep -q -- '--set-gtid-purged' && echo '--set-gtid-purged=OFF')";
+
 export function buildMysqlCliCommand(
   binary: "mysql" | "mysqldump",
   mycnfPath: string,
