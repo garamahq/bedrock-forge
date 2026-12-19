@@ -29,7 +29,7 @@ export function SyncTab({
   const cancelHistoryMutation = useCancelSyncMutation(projectId);
 
   return (
-    <div className="space-y-6 max-w-5xl">
+    <div className="space-y-6">
       <div className="rounded-xl border border-border/75 bg-card p-4 sm:p-5 flex flex-wrap items-center justify-between gap-4 shadow-2xs">
         <div className="space-y-1 min-w-0 flex-1">
           <h3 className="text-base font-semibold tracking-tight">
@@ -37,8 +37,8 @@ export function SyncTab({
           </h3>
           <p className="text-xs sm:text-sm text-muted-foreground">
             {syncMode === "updates"
-              ? "Compare WordPress Core, Plugins, and Themes and promote tested Composer updates safely without touching live data."
-              : "Copy the database, site files, or both between environments with preflight checks and safety backups."}
+              ? "Compare WordPress core, plugins, and themes across environments."
+              : "Sync database and files between environments with preflight checks."}
           </p>
         </div>
 

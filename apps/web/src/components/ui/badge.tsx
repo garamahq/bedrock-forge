@@ -12,13 +12,13 @@ const badgeVariants = cva(
         secondary:
           "border-border/60 bg-secondary/75 text-secondary-foreground hover:bg-secondary",
         destructive:
-          "border-border/60 bg-destructive/[0.08] text-destructive hover:bg-destructive/[0.12]",
-        outline: "border-border/70 text-foreground bg-card/50",
+          "border-destructive/25 bg-destructive/10 text-destructive hover:bg-destructive/15",
+        outline: "border-border text-foreground bg-card",
         success:
-          "border-border/60 bg-success/[0.08] text-success hover:bg-success/[0.12]",
+          "border-success/25 bg-success/10 text-success hover:bg-success/15",
         warning:
-          "border-border/60 bg-warning/[0.08] text-warning hover:bg-warning/[0.12]",
-        info: "border-border/60 bg-info/[0.08] text-info hover:bg-info/[0.12]",
+          "border-warning/25 bg-warning/10 text-warning hover:bg-warning/15",
+        info: "border-info/25 bg-info/10 text-info hover:bg-info/15",
       },
     },
     defaultVariants: {

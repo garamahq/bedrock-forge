@@ -32,7 +32,10 @@ import { ScanQueryDto, SecurityLogsQueryDto } from "./dto/scan-query.dto";
 import { UpsertSecurityScheduleDto } from "./dto/security-schedule.dto";
 import { UpdateSecuritySettingsDto } from "./dto/update-security-settings.dto";
 import { FindingsQueryDto } from "./dto/findings-query.dto";
-import { FindingTransitionDto } from "./dto/finding-transition.dto";
+import {
+  BulkFindingTransitionDto,
+  FindingTransitionDto,
+} from "./dto/finding-transition.dto";
 import { AckFindingDto, RemoveAckDto } from "./dto/ack-finding.dto";
 import { GenerateSecurityReportDto } from "./dto/generate-security-report.dto";
 import { HardenServerDto, HardenEnvironmentDto } from "./dto/harden-target.dto";
@@ -44,7 +47,6 @@ import {
 } from "./dto/incident-status.dto";
 import { CreateAlertRuleDto, UpdateAlertRuleDto } from "./dto/alert-rule.dto";
 import { PreviewRemediationDto, ApplyRemediationDto } from "./dto/safe-remediation.dto";
-import { WatcherHeartbeatDto } from "./dto/watcher-heartbeat.dto";
 import { PaginationQueryDto } from "../../common/dto/pagination-query.dto";
 
 @Controller("security")
@@ -262,6 +264,20 @@ export class SecurityController {
       },
       query.page ?? 1,
       query.limit ?? 50,
+    );
+  }
+
+  /** POST /security/findings/bulk-transition — transition multiple findings atomically */
+  @Post("findings/bulk-transition")
+  bulkTransitionFindings(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() dto: BulkFindingTransitionDto,
+  ) {
+    return this.svc.bulkTransitionFindings(
+      dto.ids,
+      dto.status,
+      dto.note,
+      Number(user.id),
     );
   }
 
@@ -545,13 +561,6 @@ export class SecurityController {
   @Get("watcher/status")
   getWatcherStatus() {
     return this.svc.getWatcherOverview();
-  }
-
-  /** POST /security/watcher/heartbeat — ingest agent telemetry */
-  @Post("watcher/heartbeat")
-  @HttpCode(HttpStatus.OK)
-  recordHeartbeat(@Body() dto: WatcherHeartbeatDto) {
-    return this.svc.recordWatcherHeartbeat(dto);
   }
 
   /** GET /security/watcher/install-script — generate installer script */

@@ -248,7 +248,7 @@ export function CustomPluginFormDialog({
                 </div>
               </div>
             )}
-            <p className="text-[11px] text-muted-foreground">
+            <p className="text-xs text-muted-foreground">
               Supports <code className="font-mono">owner/repo</code>, HTTPS, or
               SSH. For private repos, add your GitHub PAT in{" "}
               <Link
@@ -275,7 +275,7 @@ export function CustomPluginFormDialog({
               disabled={isPending}
               className="font-mono text-xs bg-muted/20"
             />
-            <p className="text-[11px] text-muted-foreground">
+            <p className="text-xs text-muted-foreground">
               Subdirectory path if the plugin sits inside a monorepo folder.
             </p>
           </div>

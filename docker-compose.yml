@@ -54,7 +54,7 @@ services:
     image: redis:7-alpine
     restart: unless-stopped
     command:
-      redis-server --save 60 1 --loglevel warning --requirepass
+      redis-server --save 60 1 --appendonly yes --appendfsync everysec --loglevel warning --requirepass
       ${REDIS_PASSWORD:?required} --maxmemory 256mb --maxmemory-policy
       noeviction
     volumes:
@@ -78,33 +78,33 @@ services:
         max-size: '50m'
         max-file: '3'
 
-  forge:
+  forge-api:
     # Image is built locally and loaded to the server — no build on server.
     # The IMAGE_TAG env var is set by deploy.sh (default: latest).
     image: bedrock-forge/forge:${IMAGE_TAG:-latest}
     restart: unless-stopped
-    # stop_grace_period must exceed FORGE_DRAIN_TIMEOUT (default 60 s) so
-    # Docker does not SIGKILL PID 1 before the drain window completes.
-    stop_grace_period: 90s
+    stop_grace_period: 30s
     env_file: .env
     volumes:
       - forge-backups:/tmp/forge-backups
       - forge-system-backups:/tmp/forge-system-backups
       - forge-rclone:/home/node/.config/rclone
     environment:
+      RUN_MODE: api
+      SCRIPTS_PATH: /app/scripts
+      PG_POOL_MAX: "12"
       CORS_ORIGIN: ${CORS_ORIGIN:-http://localhost:8080}
       DATABASE_URL: postgresql://${POSTGRES_USER:-forge}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-bedrock_forge}
       REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379
-      # Cap V8 heap to avoid OOM on 4 GB VPS.
-      NODE_OPTIONS: '--max-old-space-size=768'
+      NODE_OPTIONS: '--max-old-space-size=384'
     deploy:
       resources:
         limits:
-          cpus: '1.00'
-          memory: 1536M
+          cpus: '0.50'
+          memory: 512M
         reservations:
-          cpus: '0.30'
-          memory: 384M
+          cpus: '0.15'
+          memory: 192M
     ports:
       - '127.0.0.1:3001:3000'
     depends_on:
@@ -116,20 +116,61 @@ services:
       test:
         [
           'CMD-SHELL',
-          'node -e "const http=require(''http''); const
-          checks=[''http://localhost:3000/health'',''http://localhost:3001/worker/health''];
-          Promise.all(checks.map(url=>new Promise((resolve,reject)=>{ const
-          req=http.get(url,res=>{ res.resume();
-          res.statusCode>=200&&res.statusCode<300 ? resolve() : reject(new
-          Error(url+'' -> ''+res.statusCode)); });
-          req.setTimeout(3000,()=>{req.destroy(new Error(url+'' timeout''));});
-          req.on(''error'',reject); }))).then(()=>process.exit(0),err=>{
-          console.error(err.message); process.exit(1); });"',
+          'node -e "const http=require(''http''); const req=http.get(''http://localhost:3000/health'',res=>{res.resume();process.exit(res.statusCode>=200&&res.statusCode<300?0:1);}); req.setTimeout(3000,()=>{req.destroy();process.exit(1);}); req.on(''error'',()=>process.exit(1));"',
         ]
       interval: 15s
       timeout: 5s
       retries: 8
-      start_period: 45s
+      start_period: 30s
+    logging:
+      driver: 'json-file'
+      options:
+        max-size: '50m'
+        max-file: '3'
+
+  forge-worker:
+    image: bedrock-forge/forge:${IMAGE_TAG:-latest}
+    restart: unless-stopped
+    # stop_grace_period must exceed FORGE_DRAIN_TIMEOUT (default 60 s) so
+    # Docker does not SIGKILL PID 1 before the drain window completes.
+    stop_grace_period: 90s
+    env_file: .env
+    volumes:
+      - forge-backups:/tmp/forge-backups
+      - forge-system-backups:/tmp/forge-system-backups
+      - forge-rclone:/home/node/.config/rclone
+    environment:
+      RUN_MODE: worker
+      SKIP_MIGRATIONS: "true"
+      SCRIPTS_PATH: /app/scripts
+      PG_POOL_MAX: "15"
+      DATABASE_URL: postgresql://${POSTGRES_USER:-forge}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-bedrock_forge}
+      REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379
+      # Cap V8 heap to avoid OOM on 4 GB VPS.
+      NODE_OPTIONS: '--max-old-space-size=640'
+    deploy:
+      resources:
+        limits:
+          cpus: '0.75'
+          memory: 1024M
+        reservations:
+          cpus: '0.20'
+          memory: 256M
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test:
+        [
+          'CMD-SHELL',
+          'node -e "const http=require(''http''); const req=http.get(''http://localhost:3001/worker/health'',res=>{res.resume();process.exit(res.statusCode>=200&&res.statusCode<300?0:1);}); req.setTimeout(3000,()=>{req.destroy();process.exit(1);}); req.on(''error'',()=>process.exit(1));"',
+        ]
+      interval: 15s
+      timeout: 5s
+      retries: 8
+      start_period: 30s
     logging:
       driver: 'json-file'
       options:
@@ -151,7 +192,7 @@ services:
     ports:
       - '127.0.0.1:3002:8080'
     depends_on:
-      forge:
+      forge-api:
         condition: service_healthy
     healthcheck:
       test: ['CMD-SHELL', 'wget -qO /dev/null http://127.0.0.1:8080/ || exit 1']

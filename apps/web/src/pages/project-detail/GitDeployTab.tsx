@@ -80,10 +80,12 @@ export function GitDeployTab({
   projectId,
   environments,
   defaultRepo,
+  hideEnvSelector = false,
 }: {
   projectId: number;
   environments: Environment[];
   defaultRepo?: string | null;
+  hideEnvSelector?: boolean;
 }) {
   const queryClient = useQueryClient();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -362,47 +364,51 @@ export function GitDeployTab({
     (defaultRepo ? `https://github.com/${defaultRepo}` : null);
 
   return (
-    <div className="space-y-6">
-      {/* Top bar: Environment selector & settings */}
-      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-        <div className="flex items-center gap-3">
-          <Label className="text-xs font-semibold uppercase text-muted-foreground tracking-wider">
-            Environment:
-          </Label>
-          <Select
-            value={String(selectedEnv.id)}
-            onValueChange={(val) => handleSelectEnv(Number(val))}
-          >
-            <SelectTrigger className="w-[180px] h-9">
-              <SelectValue placeholder="Select environment" />
-            </SelectTrigger>
-            <SelectContent>
-              {environments.map((e) => (
-                <SelectItem key={e.id} value={String(e.id)}>
-                  <span className="capitalize">{e.type}</span> ({e.server.name})
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
+    <div className="space-y-4">
+      {/* Top bar: Environment selector (hidden when EnvironmentQuickBar is visible) & Git settings */}
+      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+        {!hideEnvSelector ? (
+          <div className="flex items-center gap-3">
+            <Label className="text-xs font-medium text-muted-foreground">
+              Environment:
+            </Label>
+            <Select
+              value={String(selectedEnv.id)}
+              onValueChange={(val) => handleSelectEnv(Number(val))}
+            >
+              <SelectTrigger className="w-[180px] h-9">
+                <SelectValue placeholder="Select environment" />
+              </SelectTrigger>
+              <SelectContent>
+                {environments.map((e) => (
+                  <SelectItem key={e.id} value={String(e.id)}>
+                    <span className="capitalize">{e.type}</span> ({e.server.name})
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+        ) : (
+          <div />
+        )}
 
         <div className="flex items-center gap-2">
           <Button
             variant="outline"
             size="sm"
-            className="h-9 gap-1.5"
+            className="h-8 gap-1.5 text-xs"
             onClick={() => setSettingsOpen(true)}
           >
-            <Settings2 className="h-4 w-4 text-muted-foreground" />
+            <Settings2 className="h-3.5 w-3.5 text-muted-foreground" />
             Git Settings
           </Button>
         </div>
       </div>
 
       {/* Grid: Repo Status & Manual Deploy */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
         {/* Card 1: Repository Overview */}
-        <Card className="border-border/50 shadow-sm flex flex-col justify-between">
+        <Card className="border-border shadow-2xs flex flex-col justify-between">
           <CardHeader className="pb-3">
             <div className="flex items-center justify-between gap-2">
               <CardTitle className="text-sm font-semibold flex items-center gap-2">
@@ -419,9 +425,6 @@ export function GitDeployTab({
                   : selectedEnv.git_branch || "main"}
               </Badge>
             </div>
-            <CardDescription className="text-xs">
-              Linked Git remote for this environment
-            </CardDescription>
           </CardHeader>
           <CardContent className="space-y-4 pt-1 text-xs">
             <div className="rounded-lg bg-muted/40 p-3 border border-border/40 space-y-2">
@@ -495,17 +498,10 @@ export function GitDeployTab({
         <Card className="border-border/50 shadow-sm lg:col-span-2">
           <CardHeader className="pb-3">
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <CardTitle className="text-sm font-semibold flex items-center gap-2">
-                  <Rocket className="h-4 w-4 text-primary" />
-                  Deploy Code
-                </CardTitle>
-                <CardDescription className="text-xs mt-0.5">
-                  {deploySource === "latest_release"
-                    ? "Fetch remote tags and deploy the latest GitHub release (or a specific tag)."
-                    : "Pull latest commits from a branch, install dependencies, and apply updates."}
-                </CardDescription>
-              </div>
+              <CardTitle className="text-sm font-semibold flex items-center gap-2">
+                <Rocket className="h-4 w-4 text-primary" />
+                Deploy Code
+              </CardTitle>
               <div
                 className="inline-flex items-center rounded-lg border border-border/60 bg-muted/40 p-0.5"
                 role="group"
@@ -665,8 +661,8 @@ export function GitDeployTab({
       )}
 
       {/* Card 3: GitHub Webhook Auto-Deploy */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-        <Card className="border-border/50 shadow-sm">
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <Card className="border-border shadow-2xs">
           <CardHeader className="pb-3">
             <div className="flex items-center justify-between">
               <CardTitle className="text-sm font-semibold flex items-center gap-2">

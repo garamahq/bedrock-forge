@@ -16,6 +16,7 @@ import {
 import { api } from "@/lib/api-client";
 import { toast } from "@/hooks/use-toast";
 import { showEnhancedErrorToast } from "@/lib/error-explanation";
+import { ActionIconButton } from "@/components/ui/action-icon-button";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
@@ -605,19 +606,15 @@ export function ThemesTab({
                     </CardDescription>
                   </div>
                   {activeTheme.update === "available" && (
-                    <Button
-                      size="sm"
+                    <ActionIconButton
                       variant="outline"
+                      icon={RefreshCw}
+                      label={`Update ${activeTheme.name}`}
+                      tooltip="Update active theme"
+                      tone="primary"
+                      loading={isBusy}
                       onClick={() => enqueueManage("update", activeTheme.slug)}
-                      disabled={isBusy}
-                    >
-                      {isBusy ? (
-                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                      ) : (
-                        <RefreshCw className="h-3.5 w-3.5 mr-1.5" />
-                      )}
-                      Update
-                    </Button>
+                    />
                   )}
                 </div>
               </CardHeader>
@@ -663,51 +660,36 @@ export function ThemesTab({
                         </Badge>
                       )}
 
-                      <div className="flex items-center gap-1 shrink-0">
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          className="px-2.5 text-xs"
+                      <div className="flex items-center gap-0.5 shrink-0">
+                        <ActionIconButton
+                          size="xs"
+                          icon={CheckCircle2}
+                          label={`Activate ${theme.name}`}
+                          tooltip="Activate theme"
+                          tone="success"
+                          loading={isBusy}
                           onClick={() => enqueueManage("activate", theme.slug)}
-                          disabled={isBusy}
-                        >
-                          {isBusy ? (
-                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                          ) : (
-                            <CheckCircle2 className="h-3.5 w-3.5 mr-1" />
-                          )}
-                          Activate
-                        </Button>
+                        />
                         {theme.update === "available" && (
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            className="px-2.5 text-xs"
+                          <ActionIconButton
+                            size="xs"
+                            icon={RefreshCw}
+                            label={`Update ${theme.name}`}
+                            tooltip="Update theme"
+                            tone="primary"
+                            loading={isBusy}
                             onClick={() => enqueueManage("update", theme.slug)}
-                            disabled={isBusy}
-                          >
-                            {isBusy ? (
-                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                            ) : (
-                              <RefreshCw className="h-3.5 w-3.5 mr-1" />
-                            )}
-                            Update
-                          </Button>
+                          />
                         )}
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          className="px-2.5 text-xs text-destructive hover:text-destructive"
-                          aria-label={`Delete ${theme.name}`}
+                        <ActionIconButton
+                          size="xs"
+                          icon={Trash2}
+                          label={`Delete ${theme.name}`}
+                          tooltip="Delete theme"
+                          tone="destructive"
+                          loading={isBusy}
                           onClick={() => enqueueManage("delete", theme.slug)}
-                          disabled={isBusy}
-                        >
-                          {isBusy ? (
-                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                          ) : (
-                            <Trash2 className="h-3.5 w-3.5" />
-                          )}
-                        </Button>
+                        />
                       </div>
                     </div>
                   ))}

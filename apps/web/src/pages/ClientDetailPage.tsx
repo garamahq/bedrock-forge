@@ -12,6 +12,7 @@ import {
   ListChecks,
 } from "lucide-react";
 import { api } from "@/lib/api-client";
+import { ActionIconButton } from "@/components/ui/action-icon-button";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Badge } from "@/components/ui/badge";
@@ -133,7 +134,7 @@ export function ClientDetailPage() {
 
   if (isLoading) {
     return (
-      <div className="space-y-4 max-w-4xl">
+      <div className="space-y-4">
         <Skeleton className="h-8 w-48" />
         <Skeleton className="h-4 w-64" />
         <Skeleton className="h-32 w-full" />
@@ -143,7 +144,7 @@ export function ClientDetailPage() {
 
   if (isError) {
     return (
-      <div className="max-w-4xl space-y-4">
+      <div className="space-y-4">
         <ErrorState
           title="Client details could not be loaded"
           description="Retry the request or return to the client list."
@@ -177,36 +178,28 @@ export function ClientDetailPage() {
   }
 
   return (
-    <div className="space-y-6 max-w-4xl">
-      {/* Header */}
+    <div className="space-y-6">
       <div className="flex items-center justify-between gap-3">
-        <div className="flex items-center gap-3">
-          <Button
-            variant="ghost"
-            size="icon"
-            aria-label="Back to clients"
-            onClick={() => navigate("/clients")}
-          >
-            <ArrowLeft className="h-4 w-4" />
-          </Button>
-          <div>
-            <h1 className="text-2xl font-bold">{client.name}</h1>
-            <p className="text-sm text-muted-foreground">
-              Client since {new Date(client.created_at).toLocaleDateString()}
-            </p>
-          </div>
+        <div>
+          <h1 className="text-2xl font-bold tracking-tight">{client.name}</h1>
+          <p className="text-sm text-muted-foreground">
+            Client since {new Date(client.created_at).toLocaleDateString()}
+          </p>
         </div>
         {isAdmin && (
-          <Button variant="outline" size="sm" onClick={() => setEditOpen(true)}>
-            <Pencil className="h-4 w-4 mr-1.5" />
-            Edit Client
-          </Button>
+          <ActionIconButton
+            variant="outline"
+            icon={Pencil}
+            label="Edit Client"
+            tooltip="Edit client"
+            onClick={() => setEditOpen(true)}
+          />
         )}
       </div>
 
       {/* Info card */}
       <div className="bg-card border rounded-lg p-4 space-y-3">
-        <h2 className="font-semibold text-sm text-muted-foreground uppercase tracking-wide">
+        <h2 className="font-semibold text-xs text-muted-foreground">
           Contact Information
         </h2>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">

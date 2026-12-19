@@ -17,6 +17,7 @@ import { useWebSocketEvent, useSubscribeEnvironment } from "@/lib/websocket";
 import { WS_EVENTS } from "@bedrock-forge/shared";
 import { toast } from "@/hooks/use-toast";
 import { showEnhancedErrorToast } from "@/lib/error-explanation";
+import { ActionIconButton } from "@/components/ui/action-icon-button";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import {
@@ -37,7 +38,7 @@ import {
 import { AlertDialog } from "@/components/ui/alert-dialog";
 import { Pagination, PageHeader, ErrorState } from "@/components/crud";
 import { resolveGdriveFolderUrl } from "@/lib/backup-links";
-import { Badge } from "@/components/ui/badge";
+import { StatusIcon } from "@/components/ui/status-icon";
 import { Progress } from "@/components/ui/progress";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -372,10 +373,7 @@ export function BackupsPage() {
   if (envsError) {
     return (
       <div className="space-y-4">
-        <PageHeader
-          title="Backups"
-          description="Create, download, and restore environment database and file snapshots."
-        />
+        <PageHeader title="Backups" />
         <ErrorState
           title="Failed to load environments"
           description="Could not retrieve environment list for backup management."
@@ -387,10 +385,7 @@ export function BackupsPage() {
 
   return (
     <div className="space-y-5 pb-20">
-      <PageHeader
-        title="Backups"
-        description="Create, download, and restore environment database and file snapshots."
-      />
+      <PageHeader title="Backups" />
 
       {/* Project + Environment + type selector */}
       <div className="flex flex-wrap items-end gap-3 bg-card border border-border/75 rounded-xl p-4 shadow-2xs">
@@ -613,17 +608,14 @@ export function BackupsPage() {
                             {fmt(b.size_bytes)}
                           </td>
                           <td className="px-4 py-3">
-                            <Badge
-                              variant={
-                                b.status === "completed"
-                                  ? "success"
-                                  : b.status === "failed"
-                                    ? "destructive"
-                                    : "warning"
+                            <StatusIcon
+                              status={b.status}
+                              tooltipDetail={
+                                b.error_message ??
+                                b.jobExecution?.last_error ??
+                                undefined
                               }
-                            >
-                              {b.status}
-                            </Badge>
+                            />
                             {b.status === "failed" &&
                               (b.error_message ??
                                 b.jobExecution?.last_error) && (
@@ -657,28 +649,24 @@ export function BackupsPage() {
                                 disabled={!b.jobExecution?.id}
                               />
                               {b.status === "completed" && (
-                                <Button
-                                  variant="outline"
-                                  size="sm"
-                                  className="text-xs shadow-2xs"
+                                <ActionIconButton
+                                  icon={RotateCcw}
+                                  label="Restore backup"
+                                  tooltip="Restore backup"
+                                  tone="primary"
+                                  disabled={restoreBackup.isPending}
                                   onClick={() => {
                                     setRestoreTarget(b);
                                     setRestoreTargetEnvId(envId);
                                   }}
-                                  disabled={restoreBackup.isPending}
-                                >
-                                  <RotateCcw className="h-3 w-3 mr-1" />
-                                  Restore
-                                </Button>
+                                />
                               )}
                               {b.status === "completed" && (
                                 <>
-                                  <Button
-                                    variant="ghost"
-                                    size="icon"
-                                    className="h-8 w-8 text-muted-foreground hover:text-foreground"
-                                    title="Download backup"
-                                    aria-label="Download backup"
+                                  <ActionIconButton
+                                    icon={Download}
+                                    label="Download backup"
+                                    tooltip="Download backup"
                                     onClick={() => {
                                       void triggerAuthenticatedBackupDownload(
                                         `/backups/${b.id}/download-ticket`,
@@ -694,9 +682,7 @@ export function BackupsPage() {
                                         });
                                       });
                                     }}
-                                  >
-                                    <Download className="h-3.5 w-3.5" />
-                                  </Button>
+                                  />
                                   {(() => {
                                     const driveUrl = resolveGdriveFolderUrl(
                                       b.file_path,
@@ -704,12 +690,11 @@ export function BackupsPage() {
                                     );
                                     if (!driveUrl) return null;
                                     return (
-                                      <Button
-                                        variant="ghost"
-                                        size="icon"
-                                        className="h-8 w-8 text-muted-foreground hover:text-primary"
-                                        title="Open Drive"
-                                        aria-label="Open backup folder in Google Drive"
+                                      <ActionIconButton
+                                        icon={ExternalLink}
+                                        label="Open backup folder in Google Drive"
+                                        tooltip="Open Drive"
+                                        tone="primary"
                                         onClick={() =>
                                           window.open(
                                             driveUrl,
@@ -717,25 +702,20 @@ export function BackupsPage() {
                                             "noopener",
                                           )
                                         }
-                                      >
-                                        <ExternalLink className="h-3.5 w-3.5" />
-                                      </Button>
+                                      />
                                     );
                                   })()}
                                 </>
                               )}
                               {isAdmin && !isBackupInProgress(b) && (
-                                <Button
-                                  variant="ghost"
-                                  size="icon"
-                                  className="h-8 w-8 text-muted-foreground hover:text-destructive"
-                                  onClick={() => setDeleteTarget(b)}
+                                <ActionIconButton
+                                  icon={Trash2}
+                                  label="Delete backup"
+                                  tooltip="Delete"
+                                  tone="destructive"
                                   disabled={deleteBackup.isPending}
-                                  title="Delete"
-                                  aria-label="Delete backup"
-                                >
-                                  <Trash2 className="h-3.5 w-3.5" />
-                                </Button>
+                                  onClick={() => setDeleteTarget(b)}
+                                />
                               )}
                             </div>
                           </td>

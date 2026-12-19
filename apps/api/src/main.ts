@@ -131,11 +131,19 @@ async function bootstrap() {
   // WebSocket CORS — must use adapter so origin is read from validated
   // ConfigService, not from process.env at module-load time.
   const config = app.get(ConfigService);
-  app.useWebSocketAdapter(new SocketIoAdapter(app, config));
+  const socketIoAdapter = new SocketIoAdapter(app, config);
+  await socketIoAdapter.connectToRedis();
+  app.useWebSocketAdapter(socketIoAdapter);
 
   const port = parseInt(process.env.API_PORT ?? "3000", 10);
   await app.listen(port);
   logger.log(`Bedrock Forge API running on port ${port}`);
+
+  const shutdown = async () => {
+    await socketIoAdapter.close().catch(() => undefined);
+  };
+  process.once("SIGTERM", () => void shutdown());
+  process.once("SIGINT", () => void shutdown());
 }
 
 bootstrap().catch((err) => {

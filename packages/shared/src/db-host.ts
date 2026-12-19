@@ -73,6 +73,20 @@ export function parseMysqlHost(
 }
 
 /**
+ * Quote a scalar option value for MySQL/MariaDB `.my.cnf` files so `#`, `;`,
+ * spaces, quotes, and backslashes are preserved verbatim instead of being
+ * truncated as inline comments.
+ */
+export function quoteMysqlCnfValue(raw: string): string {
+  const sanitized = raw.replace(/[\r\n]/g, "");
+  if (!/[#;"'\\\s]/.test(sanitized)) {
+    return sanitized;
+  }
+  const escaped = sanitized.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
+  return `"${escaped}"`;
+}
+
+/**
  * Build `[client]` lines for a temporary `.my.cnf` file.
  */
 export function buildMysqlClientCnfLines(creds: {
@@ -85,18 +99,18 @@ export function buildMysqlClientCnfLines(creds: {
   const parsed = parseMysqlHost(creds.dbHost, creds.dbPort);
   const lines = [
     "[client]",
-    `user=${creds.dbUser}`,
-    `password=${creds.dbPassword ?? ""}`,
-    `host=${parsed.host}`,
+    `user=${quoteMysqlCnfValue(creds.dbUser)}`,
+    `password=${quoteMysqlCnfValue(creds.dbPassword ?? "")}`,
+    `host=${quoteMysqlCnfValue(parsed.host)}`,
   ];
   if (parsed.port !== undefined) {
     lines.push(`port=${parsed.port}`);
   }
   if (parsed.socket !== undefined) {
-    lines.push(`socket=${parsed.socket}`);
+    lines.push(`socket=${quoteMysqlCnfValue(parsed.socket)}`);
   }
   if (creds.dbName) {
-    lines.push(`database=${creds.dbName}`);
+    lines.push(`database=${quoteMysqlCnfValue(creds.dbName)}`);
   }
   return lines;
 }

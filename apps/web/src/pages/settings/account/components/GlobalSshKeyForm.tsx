@@ -10,7 +10,6 @@ import {
   CardContent,
   CardHeader,
   CardTitle,
-  CardDescription,
 } from "@/components/ui/card";
 import {
   useSshKeyStatus,
@@ -35,18 +34,11 @@ export function GlobalSshKeyForm() {
   return (
     <>
       <Card className="overflow-hidden">
-        <CardHeader className="bg-muted/40 pb-4">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-3">
-              <div className="p-2 bg-muted rounded-lg">
-                <Fingerprint className="h-5 w-5 text-muted-foreground" />
-              </div>
-              <div>
-                <CardTitle className="text-lg">Global SSH Key</CardTitle>
-                <CardDescription>
-                  Authentication fallback for server connections.
-                </CardDescription>
-              </div>
+        <CardHeader className="pb-4">
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5">
+              <Fingerprint className="h-4 w-4 text-muted-foreground" />
+              <CardTitle className="text-base">Global SSH Key</CardTitle>
             </div>
             {sshKeyStatus?.has_key && (
               <Badge variant="success" className="gap-1.5 px-3 py-1">
@@ -68,7 +60,7 @@ export function GlobalSshKeyForm() {
           <div className="space-y-2">
             <Label
               htmlFor="global-ssh-key"
-              className="font-bold text-xs uppercase tracking-wider text-muted-foreground"
+              className="font-semibold text-xs text-muted-foreground"
             >
               {sshKeyStatus?.has_key
                 ? "Replace Key (paste new key to overwrite)"

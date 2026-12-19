@@ -128,6 +128,7 @@ pnpm --filter @bedrock-forge/web lint && pnpm --filter @bedrock-forge/web test &
 ```bash
 ./deploy.sh                  # build locally, stream Docker images via SSH, and deploy
 ./update.sh                  # rebuild/restart Forge and apply Prisma migrations
+./restore.sh --help          # disaster recovery restore (crash or security breach mode)
 ./deploy.sh --cleanup-only   # prune unused remote images and old build cache safely
 ./reset.sh                   # destructive reset: wipes volumes and regenerates secrets
 docker compose ps
@@ -147,6 +148,7 @@ docker compose logs -f forge
 | [Usage Guide](docs/guides/USAGE.md) | Day-to-day operator workflows across the dashboard. |
 | [Feature Guide](docs/guides/FEATURES.md) | Detailed feature map and safety guardrails. |
 | [Deployment](docs/guides/DEPLOYMENT.md) | Remote deployment, updates, SSL, backup strategy, and rollback. |
+| [Disaster Recovery](docs/runbooks/disaster-recovery.md) | Team runbook for restoring Forge after server crash or security breach. |
 | [Development](docs/guides/DEVELOPMENT.md) | Module, worker processor, and frontend conventions. |
 | [Architecture](docs/reference/ARCHITECTURE.md) | System design, queues, and security model. |
 | [Improvement Roadmap](docs/reference/IMPROVEMENT_ROADMAP.md) | Prioritized reliability, security, and operational enhancements. |

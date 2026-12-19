@@ -6,6 +6,7 @@ import {
   type UseQueryResult,
 } from "@tanstack/react-query";
 import { useAuthStore } from "@/store/auth.store";
+import { toast } from "@/hooks/use-toast";
 import {
   fetchNotificationsInbox,
   markAllInboxNotificationsRead,
@@ -50,6 +51,12 @@ export function useMarkInboxNotificationRead(): UseMutationResult<
         queryKey: ["notifications-inbox-preview", userId],
       });
     },
+    onError: () => {
+      toast({
+        title: "Failed to mark notification as read",
+        variant: "destructive",
+      });
+    },
   });
 }
 
@@ -69,6 +76,12 @@ export function useMarkAllInboxNotificationsRead(): UseMutationResult<
       });
       void queryClient.invalidateQueries({
         queryKey: ["notifications-inbox-preview", userId],
+      });
+    },
+    onError: () => {
+      toast({
+        title: "Failed to mark notifications as read",
+        variant: "destructive",
       });
     },
   });

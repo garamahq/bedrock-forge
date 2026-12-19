@@ -15,6 +15,8 @@ import { SecurityAlertRuleEngineService } from "./services/security-alert-rule-e
 import { SecurityRemediationSafetyService } from "./services/security-remediation-safety.service";
 import { SecurityAgentlessWatcherService } from "./services/security-agentless-watcher.service";
 import { SecuritySecureGuardService } from "./services/security-secure-guard.service";
+import { SecurityVulnerabilityScannerService } from "./services/security-vulnerability-scanner.service";
+import { SecurityExtendedChecksService } from "./services/security-extended-checks.service";
 
 @Module({
   imports: [
@@ -42,6 +44,8 @@ import { SecuritySecureGuardService } from "./services/security-secure-guard.ser
     SecurityRemediationSafetyService,
     SecurityAgentlessWatcherService,
     SecuritySecureGuardService,
+    SecurityVulnerabilityScannerService,
+    SecurityExtendedChecksService,
   ],
 })
 export class SecurityProcessorModule {}

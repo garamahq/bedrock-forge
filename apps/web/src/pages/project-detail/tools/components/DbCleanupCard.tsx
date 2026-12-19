@@ -32,8 +32,8 @@ export function DbCleanupCard({
           DB Cleanup
         </CardTitle>
         <CardDescription>
-          Remove post revisions, expired transients, spam comments, and orphaned
-          postmeta
+          Post revisions, expired transients, spam comments, and orphaned
+          postmeta.
         </CardDescription>
       </CardHeader>
       <CardContent>

@@ -12,7 +12,6 @@ import {
   CardContent,
   CardHeader,
   CardTitle,
-  CardDescription,
 } from "@/components/ui/card";
 
 interface SafetySettingsProps {
@@ -30,18 +29,11 @@ export function SafetySettings({
 }: SafetySettingsProps) {
   return (
     <Card className="overflow-hidden">
-      <CardHeader className="bg-muted/40 pb-4">
-        <div className="flex items-center gap-3">
-          <div className="p-2 bg-success/10 rounded-lg">
-            <Shield className="h-5 w-5 text-success" />
-          </div>
-          <div>
-            <CardTitle className="text-lg">Safety & Safeguards</CardTitle>
-            <CardDescription>
-              Prevention mechanisms to ensure data integrity during operations.
-            </CardDescription>
-          </div>
-        </div>
+      <CardHeader className="pb-3 border-b border-border/50">
+        <CardTitle className="text-base flex items-center gap-2">
+          <Shield className="h-4 w-4 text-primary" />
+          Safety &amp; Safeguards
+        </CardTitle>
       </CardHeader>
       <CardContent className="pt-6 space-y-4">
         <div className="flex items-center justify-between gap-6 border rounded-xl p-5 bg-muted/20">

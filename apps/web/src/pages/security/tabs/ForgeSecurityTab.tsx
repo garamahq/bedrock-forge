@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { RefreshCw, Lock, Settings2, Plus, Trash2 } from "lucide-react";
+import { ActionIconButton } from "@/components/ui/action-icon-button";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -132,13 +133,14 @@ export function ForgeSecurityTab() {
                   className="flex items-center justify-between px-2.5 py-1.5 rounded bg-muted/50 text-xs font-mono"
                 >
                   <span>{cidr}</span>
-                  <button
+                  <ActionIconButton
+                    size="xs"
+                    icon={Trash2}
+                    label={`Remove ${cidr} from allowlist`}
+                    tooltip="Remove IP/CIDR"
+                    tone="destructive"
                     onClick={() => removeCidr(cidr)}
-                    className="text-muted-foreground hover:text-destructive ml-3"
-                    aria-label={`Remove ${cidr} from allowlist`}
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </button>
+                  />
                 </div>
               ))}
             </div>

@@ -157,7 +157,7 @@ export function RemediationModal({
               <div className="space-y-1">
                 <span className="text-muted-foreground text-xs">Risk Level:</span>
                 <div>
-                  <Badge variant="outline" className={`text-xs font-bold uppercase tracking-wider ${RISK_BADGES[plan.riskLevel]}`}>
+                  <Badge variant="outline" className={`text-xs font-semibold capitalize ${RISK_BADGES[plan.riskLevel]}`}>
                     {plan.riskLevel} Risk
                   </Badge>
                 </div>

@@ -17,7 +17,7 @@ export function BrandMark({ className, size = "sm" }: BrandMarkProps) {
     <span
       aria-hidden="true"
       className={cn(
-        "inline-flex shrink-0 items-center justify-center bg-slate-950 text-sky-400 shadow-xs ring-1 ring-primary/25 dark:bg-slate-900 dark:ring-primary/35",
+        "inline-flex shrink-0 items-center justify-center bg-foreground text-primary-foreground shadow-xs ring-1 ring-primary/25 dark:bg-card dark:text-primary dark:ring-primary/35",
         SIZE_CLASSES[size],
         className,
       )}

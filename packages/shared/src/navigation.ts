@@ -28,6 +28,8 @@ export interface NavigationPage {
   icon: NavigationIcon;
   section: string;
   minRole?: Role;
+  /** Whether to render in the main left sidebar (defaults to true). */
+  sidebar?: boolean;
 }
 
 export const NAVIGATION_PAGES: NavigationPage[] = [
@@ -100,6 +102,7 @@ export const NAVIGATION_PAGES: NavigationPage[] = [
     icon: "Calendar",
     section: "Infrastructure",
     minRole: "manager",
+    sidebar: false,
   },
   {
     path: "/clients",
@@ -121,6 +124,7 @@ export const NAVIGATION_PAGES: NavigationPage[] = [
     icon: "Package",
     section: "Clients & Billing",
     minRole: "manager",
+    sidebar: false,
   },
   {
     path: "/lighthouse",
@@ -128,6 +132,7 @@ export const NAVIGATION_PAGES: NavigationPage[] = [
     icon: "Gauge",
     section: "Clients & Billing",
     minRole: "manager",
+    sidebar: false,
   },
   {
     path: "/tags",
@@ -135,6 +140,7 @@ export const NAVIGATION_PAGES: NavigationPage[] = [
     icon: "Tag",
     section: "Clients & Billing",
     minRole: "manager",
+    sidebar: false,
   },
   {
     path: "/users",
@@ -149,6 +155,7 @@ export const NAVIGATION_PAGES: NavigationPage[] = [
     icon: "ClipboardCheck",
     section: "System & Admin",
     minRole: "admin",
+    sidebar: false,
   },
   {
     path: "/notifications",
@@ -163,6 +170,7 @@ export const NAVIGATION_PAGES: NavigationPage[] = [
     icon: "FileBarChart",
     section: "System & Admin",
     minRole: "admin",
+    sidebar: false,
   },
   {
     path: "/settings",

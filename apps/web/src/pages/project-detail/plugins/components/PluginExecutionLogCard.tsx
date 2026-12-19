@@ -1,5 +1,6 @@
 import React from "react";
 import { RotateCcw, Terminal, X, XCircle } from "lucide-react";
+import { ActionIconButton } from "@/components/ui/action-icon-button";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { ExecutionLogPanel } from "@/components/ui/execution-log-panel";
@@ -25,7 +26,7 @@ export function PluginExecutionLogCard({
       <CardHeader className="flex flex-row items-center justify-between space-y-0 py-3 px-4 bg-muted/40 border-b border-border/60">
         <div className="flex items-center gap-2">
           <Terminal className="h-4 w-4 text-primary" />
-          <CardTitle className="text-xs font-semibold text-foreground uppercase tracking-wider">
+          <CardTitle className="text-xs font-semibold text-foreground">
             Execution Progress & Log
           </CardTitle>
         </div>
@@ -43,15 +44,12 @@ export function PluginExecutionLogCard({
               label="Failed"
             />
           )}
-          <Button
-            variant="ghost"
-            size="icon"
-            className="h-8 w-8 text-muted-foreground hover:text-foreground"
-            aria-label="Close execution log"
+          <ActionIconButton
+            icon={X}
+            label="Close execution log"
+            tooltip="Close log"
             onClick={onClose}
-          >
-            <X className="h-4 w-4" />
-          </Button>
+          />
         </div>
       </CardHeader>
       <CardContent className="p-4 max-h-[350px] overflow-y-auto font-mono text-sm">

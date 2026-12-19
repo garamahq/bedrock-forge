@@ -14,9 +14,11 @@ import {
   Download,
   Trash2,
 } from "lucide-react";
-import { api, getValidAccessToken } from "@/lib/api-client";
+import { api } from "@/lib/api-client";
+import { downloadAuthenticatedBlob } from "@/lib/download";
 import { toast } from "@/hooks/use-toast";
 import { useBillingSettings } from "@/hooks/useBillingSettings";
+import { ActionIconButton } from "@/components/ui/action-icon-button";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -114,23 +116,11 @@ export function InvoiceDetailPage() {
     if (!invoice) return;
     setDownloading(true);
     try {
-      const token = await getValidAccessToken();
-      const res = await fetch(`/api/invoices/${id}/pdf`, {
-        headers: {
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        },
-      });
-      if (!res.ok) throw new Error("Failed to download PDF");
-      const blob = await res.blob();
-      const url = window.URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = `invoice-${invoice.invoice_number}.pdf`;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      window.URL.revokeObjectURL(url);
-    } catch (err) {
+      await downloadAuthenticatedBlob(
+        `/invoices/${id}/pdf`,
+        `invoice-${invoice.invoice_number}.pdf`,
+      );
+    } catch {
       toast({ title: "Failed to download PDF", variant: "destructive" });
     } finally {
       setDownloading(false);
@@ -170,8 +160,7 @@ export function InvoiceDetailPage() {
 
   if (isLoading) {
     return (
-      <div className="space-y-6 max-w-3xl">
-        <Skeleton className="h-8 w-32" />
+      <div className="space-y-6">
         <div className="flex items-start justify-between">
           <div className="space-y-2">
             <Skeleton className="h-9 w-56" />
@@ -210,18 +199,7 @@ export function InvoiceDetailPage() {
   const totalAmt = parseFloat(invoice.total_amount);
 
   return (
-    <div className="space-y-6 max-w-3xl">
-      {/* Back */}
-      <Button
-        variant="ghost"
-        size="sm"
-        className="-ml-1"
-        onClick={() => navigate("/invoices")}
-      >
-        <ArrowLeft className="h-4 w-4 mr-1.5" />
-        All Invoices
-      </Button>
-
+    <div className="space-y-6">
       {/* Header */}
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
@@ -263,28 +241,30 @@ export function InvoiceDetailPage() {
               Mark Paid
             </Button>
           )}
-          <Button
+          <ActionIconButton
             variant="outline"
-            size="sm"
+            icon={Download}
+            label="Download PDF"
+            tooltip="Download PDF"
+            loading={downloading}
             onClick={downloadPdf}
-            disabled={downloading}
-          >
-            <Download className="h-4 w-4 mr-1.5" />
-            {downloading ? "Downloading..." : "Download PDF"}
-          </Button>
-          <Button variant="outline" size="sm" onClick={() => window.print()}>
-            <Printer className="h-4 w-4 mr-1.5" />
-            Print
-          </Button>
-          <Button
-            variant="destructive"
-            size="sm"
-            onClick={() => setDeleteOpen(true)}
+          />
+          <ActionIconButton
+            variant="outline"
+            icon={Printer}
+            label="Print"
+            tooltip="Print invoice"
+            onClick={() => window.print()}
+          />
+          <ActionIconButton
+            variant="outline"
+            icon={Trash2}
+            label="Delete"
+            tooltip="Delete invoice"
+            tone="destructive"
             disabled={deleteInvoice.isPending}
-          >
-            <Trash2 className="h-4 w-4 mr-1.5" />
-            Delete
-          </Button>
+            onClick={() => setDeleteOpen(true)}
+          />
         </div>
       </div>
 
@@ -293,7 +273,7 @@ export function InvoiceDetailPage() {
         {/* Top: Client & Project */}
         <div className="px-6 py-5 grid grid-cols-1 sm:grid-cols-2 gap-6 border-b">
           <div className="space-y-1">
-            <div className="flex items-center gap-1.5 text-xs text-muted-foreground uppercase font-semibold tracking-wide mb-2">
+            <div className="flex items-center gap-1.5 text-xs text-muted-foreground font-semibold mb-2">
               <User className="h-3.5 w-3.5" />
               Bill To
             </div>
@@ -321,7 +301,7 @@ export function InvoiceDetailPage() {
           </div>
 
           <div className="space-y-2 text-sm">
-            <div className="flex items-center gap-1.5 text-xs text-muted-foreground uppercase font-semibold tracking-wide mb-2">
+            <div className="flex items-center gap-1.5 text-xs text-muted-foreground font-semibold mb-2">
               <Calendar className="h-3.5 w-3.5" />
               Dates
             </div>
@@ -354,14 +334,14 @@ export function InvoiceDetailPage() {
 
         {/* Line items */}
         <div className="px-6 py-5">
-          <div className="flex items-center gap-1.5 text-xs text-muted-foreground uppercase font-semibold tracking-wide mb-4">
+          <div className="flex items-center gap-1.5 text-xs text-muted-foreground font-semibold mb-4">
             <Package className="h-3.5 w-3.5" />
             Services
           </div>
 
           <div className="space-y-0 rounded-lg border overflow-hidden">
             {/* Header */}
-            <div className="grid grid-cols-[1fr_auto_auto_auto] gap-4 px-4 py-2.5 bg-muted/50 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+            <div className="grid grid-cols-[1fr_auto_auto_auto] gap-4 px-4 py-2.5 bg-muted/50 text-xs font-semibold text-muted-foreground">
               <span>Description</span>
               <span className="text-right">Rate/mo</span>
               <span className="text-right">Months</span>

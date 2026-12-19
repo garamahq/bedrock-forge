@@ -44,9 +44,11 @@ import {
   NAVIGATION_PAGES,
   ROLE_HIERARCHY,
   ROLES,
+  WS_EVENTS,
   hasMinimumRole,
   type Role,
 } from "@bedrock-forge/shared";
+import { toast } from "@/hooks/use-toast";
 
 const ROUTE_LABELS: Record<string, string> = {
   ...Object.fromEntries(
@@ -246,6 +248,49 @@ function NotificationBell() {
     refetchInterval: 30_000,
   });
 
+  useEffect(() => {
+    if (userId === null) return;
+    const socket = getSocket();
+    const onNewNotification = () => {
+      void queryClient.invalidateQueries({
+        queryKey: ["notifications-unread", userId],
+      });
+      void queryClient.invalidateQueries({
+        queryKey: ["notifications-inbox-preview", userId],
+      });
+      void queryClient.invalidateQueries({
+        queryKey: ["notifications-inbox"],
+      });
+      void api
+        .get<{ data: InboxItem[] }>("/notifications/inbox?limit=1&unread=true")
+        .then((res) => {
+          const latest = res?.data?.[0];
+          if (!latest) return;
+          const isUrgent =
+            latest.type.includes("critical") ||
+            latest.type.includes("incident") ||
+            latest.type.includes("attack") ||
+            latest.type.includes("webshell") ||
+            latest.type === "monitor.down";
+          if (isUrgent) {
+            toast({
+              title: latest.title,
+              description: latest.message,
+              variant: "destructive",
+            });
+          }
+        })
+        .catch(() => {
+          // Best-effort live toast preview; bell badge updates via query invalidation
+        });
+    };
+
+    socket.on(WS_EVENTS.NOTIFICATION_NEW, onNewNotification);
+    return () => {
+      socket.off(WS_EVENTS.NOTIFICATION_NEW, onNewNotification);
+    };
+  }, [userId, queryClient]);
+
   const { data: inboxData } = useQuery<{ data: InboxItem[] }>({
     queryKey: ["notifications-inbox-preview", userId],
     queryFn: () => api.get("/notifications/inbox?limit=10"),
@@ -266,6 +311,12 @@ function NotificationBell() {
         queryKey: ["notifications-inbox"],
       });
     },
+    onError: () => {
+      toast({
+        title: "Could not mark all notifications as read",
+        variant: "destructive",
+      });
+    },
   });
 
   const markOneMutation = useMutation({
@@ -280,6 +331,12 @@ function NotificationBell() {
       });
       void queryClient.invalidateQueries({
         queryKey: ["notifications-inbox"],
+      });
+    },
+    onError: () => {
+      toast({
+        title: "Could not mark notification as read",
+        variant: "destructive",
       });
     },
   });
@@ -323,7 +380,7 @@ function NotificationBell() {
             <Badge
               variant="destructive"
               aria-hidden="true"
-              className="h-5 px-1.5 text-[11px] font-semibold leading-none inline-flex items-center justify-center rounded-full tabular-nums"
+              className="h-5 px-1.5 text-xs font-semibold leading-none inline-flex items-center justify-center rounded-full tabular-nums"
             >
               {unread > 99 ? "99+" : unread}
             </Badge>
@@ -445,7 +502,7 @@ export function Header({ onOpenSearch }: { onOpenSearch?: () => void }) {
   };
 
   return (
-    <header className="h-14 border-b border-border/75 flex items-center justify-between px-4 bg-card/90 backdrop-blur-md sticky top-0 z-30 shrink-0 gap-3 transition-colors">
+    <header className="h-14 border-b border-border flex items-center justify-between px-4 bg-card/95 backdrop-blur-md sticky top-0 z-30 shrink-0 gap-3 transition-colors">
       <div className="flex items-center gap-3 min-w-0 flex-1">
         {/* Mobile sidebar trigger */}
         <Sheet open={mobileOpen} onOpenChange={setMobileOpen}>
@@ -503,7 +560,7 @@ export function Header({ onOpenSearch }: { onOpenSearch?: () => void }) {
                 Search…
               </span>
             </span>
-            <kbd className="shrink-0 whitespace-nowrap hidden rounded border border-border/80 bg-muted px-1.5 py-0.5 font-mono text-[11px] font-medium text-muted-foreground md:inline-flex">
+            <kbd className="shrink-0 whitespace-nowrap hidden rounded border border-border/80 bg-muted px-1.5 py-0.5 font-mono text-xs font-medium text-muted-foreground md:inline-flex">
               {typeof navigator !== "undefined" &&
               /Mac|iPod|iPhone|iPad/i.test(navigator.platform || "")
                 ? "⌘K"

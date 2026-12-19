@@ -17,7 +17,6 @@ import {
   CardContent,
   CardHeader,
   CardTitle,
-  CardDescription,
 } from "@/components/ui/card";
 import { LogResult } from "../types";
 import { toolsApi } from "../api";
@@ -47,9 +46,6 @@ export function ErrorLogsCard({
           <FileText className="h-4 w-4" />
           Error Logs
         </CardTitle>
-        <CardDescription>
-          Fetch and display recent log file entries
-        </CardDescription>
       </CardHeader>
       <CardContent className="space-y-3">
         <div className="flex flex-wrap items-center gap-3">

@@ -23,7 +23,7 @@ export function SecurityTrendChart({ data }: { data: TrendData[] }) {
       <CardHeader className="pb-2">
         <CardTitle className="text-sm font-semibold flex items-center justify-between">
           Security Health Trend
-          <span className="text-xs font-medium text-muted-foreground uppercase tracking-wider">
+          <span className="text-xs font-medium text-muted-foreground">
             Last 30 Days
           </span>
         </CardTitle>

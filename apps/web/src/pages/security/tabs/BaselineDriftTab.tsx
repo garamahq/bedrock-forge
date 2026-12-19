@@ -437,10 +437,10 @@ export function BaselineDriftTab({
                 <div className="flex items-start justify-between gap-3">
                   <div className="space-y-1">
                     <div className="flex items-center gap-2 flex-wrap">
-                      <Badge variant="outline" className={`text-xs font-bold uppercase tracking-wide ${style}`}>
+                      <Badge variant="outline" className={`text-xs font-semibold capitalize ${style}`}>
                         {event.change_type}
                       </Badge>
-                      <span className="text-xs font-semibold text-foreground uppercase tracking-wider">
+                      <span className="text-xs font-semibold text-foreground capitalize">
                         {event.category}
                       </span>
                       <span className="text-xs text-muted-foreground">•</span>

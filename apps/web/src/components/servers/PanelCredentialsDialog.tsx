@@ -12,7 +12,12 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import type { PanelCredentials } from "../types";
+
+export interface PanelCredentials {
+  url?: string;
+  username: string;
+  password?: string;
+}
 
 export function PanelCredentialsDialog({
   open,
@@ -35,11 +40,9 @@ export function PanelCredentialsDialog({
             <Lock className="h-5 w-5 text-primary" />
             Control Panel Credentials
           </DialogTitle>
-          <DialogDescription>
-            Credentials for accessing the control panel on {serverName}.
-          </DialogDescription>
+          <DialogDescription>{serverName}</DialogDescription>
         </DialogHeader>
-        <div className="space-y-4 py-3">
+        <div className="space-y-4 py-2">
           {creds.url && (
             <div className="space-y-1.5">
               <Label
@@ -145,32 +148,27 @@ export function PanelCredentialsDialog({
             </div>
           )}
         </div>
-        <DialogFooter className="flex sm:justify-between items-center gap-2">
-          <div className="text-xs text-muted-foreground italic sm:text-left flex-1">
-            Copy credentials before proceeding.
-          </div>
-          <div className="flex gap-2 shrink-0">
+        <DialogFooter className="flex items-center justify-end gap-2">
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => onOpenChange(false)}
+          >
+            Dismiss
+          </Button>
+          {creds.url && (
             <Button
-              variant="ghost"
               size="sm"
-              onClick={() => onOpenChange(false)}
+              className="gap-1.5"
+              onClick={() => {
+                window.open(creds.url, "_blank", "noopener,noreferrer");
+                onOpenChange(false);
+              }}
             >
-              Dismiss
+              <ExternalLink className="h-3.5 w-3.5" />
+              Go to Panel
             </Button>
-            {creds.url && (
-              <Button
-                size="sm"
-                className="gap-1.5"
-                onClick={() => {
-                  window.open(creds.url, "_blank", "noopener,noreferrer");
-                  onOpenChange(false);
-                }}
-              >
-                <ExternalLink className="h-3.5 w-3.5" />
-                Go to Panel
-              </Button>
-            )}
-          </div>
+          )}
         </DialogFooter>
       </DialogContent>
     </Dialog>

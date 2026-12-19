@@ -18,4 +18,7 @@ coverage/
 tasks/
 scratch/*
 temp.md
-tools/sim/ssh-key/id_ed25519*
+tools/sim/ssh-key/id_ed25519*.netlify/
+
+.netlify/
+tools/sim/ssh-key/

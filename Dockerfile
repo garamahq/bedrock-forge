@@ -104,7 +104,7 @@ COPY --from=builder --chown=node:node /app/packages/remote-executor/node_modules
 COPY --from=builder --chown=node:node /app/prisma        ./prisma
 COPY --from=builder --chown=node:node /app/prisma.config.js ./prisma.config.js
 
-# Worker shell scripts
+COPY --from=builder --chown=node:node /app/apps/worker/scripts ./scripts
 COPY --from=builder --chown=node:node /app/apps/worker/scripts ./apps/worker/scripts
 
 COPY --chown=node:node entrypoint.sh ./entrypoint.sh
@@ -113,7 +113,7 @@ RUN chmod +x entrypoint.sh
 EXPOSE 3000
 
 HEALTHCHECK --interval=30s --timeout=10s --retries=3 --start-period=10s \
-  CMD node -e "const http=require('http'); const checks=['http://localhost:3000/health','http://localhost:3001/health']; Promise.all(checks.map(url=>new Promise((resolve,reject)=>{ const req=http.get(url,res=>{ res.resume(); res.statusCode>=200&&res.statusCode<300 ? resolve() : reject(new Error(url+' -> '+res.statusCode)); }); req.setTimeout(3000,()=>{req.destroy(new Error(url+' timeout'));}); req.on('error',reject); }))).then(()=>process.exit(0),err=>{ console.error(err.message); process.exit(1); });"
+  CMD node -e "const http=require('http'); const mode=process.env.RUN_MODE||'all'; const checks=[]; if(mode==='api'||mode==='all') checks.push('http://localhost:3000/health'); if(mode==='worker'||mode==='all') checks.push('http://localhost:3001/worker/health'); Promise.all(checks.map(url=>new Promise((resolve,reject)=>{ const req=http.get(url,res=>{ res.resume(); res.statusCode>=200&&res.statusCode<300 ? resolve() : reject(new Error(url+' -> '+res.statusCode)); }); req.setTimeout(3000,()=>{req.destroy(new Error(url+' timeout'));}); req.on('error',reject); }))).then(()=>process.exit(0),err=>{ console.error(err.message); process.exit(1); });"
 
 CMD ["./entrypoint.sh"]
 

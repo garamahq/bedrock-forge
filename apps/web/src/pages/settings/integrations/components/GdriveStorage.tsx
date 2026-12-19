@@ -3,14 +3,15 @@ import {
   Cloud,
   ShieldCheck,
   Check,
+  Copy,
   Loader2,
   Trash2,
   CloudOff,
 } from "lucide-react";
+import { ActionIconButton } from "@/components/ui/action-icon-button";
 import {
   Card,
   CardContent,
-  CardDescription,
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
@@ -41,33 +42,34 @@ export function GdriveStorage() {
 
   async function handleSaveAndTest() {
     if (!gdriveToken.trim()) return;
-    await saveGdrive.mutateAsync(gdriveToken.trim());
-    setGdriveToken("");
-    setGdriveTestResult(null);
-    const testResult = await testGdrive.mutateAsync();
-    setGdriveTestResult(testResult);
+    try {
+      await saveGdrive.mutateAsync(gdriveToken.trim());
+      setGdriveToken("");
+      setGdriveTestResult(null);
+      const testResult = await testGdrive.mutateAsync();
+      setGdriveTestResult(testResult);
+    } catch {
+      // Errors are surfaced via mutation onError toasts
+    }
   }
 
   async function handleTestGdrive() {
     setGdriveTestResult(null);
-    const testResult = await testGdrive.mutateAsync();
-    setGdriveTestResult(testResult);
+    try {
+      const testResult = await testGdrive.mutateAsync();
+      setGdriveTestResult(testResult);
+    } catch {
+      // Errors are surfaced via useTestGdrive onError toast
+    }
   }
 
   return (
     <Card className="overflow-hidden">
-      <CardHeader className="bg-muted/40 pb-4">
-        <div className="flex items-center gap-3">
-          <div className="p-2 bg-info/10 rounded-lg">
-            <Cloud className="h-5 w-5 text-info" />
-          </div>
-          <div>
-            <CardTitle className="text-lg">Storage Providers</CardTitle>
-            <CardDescription>
-              Configure external storage for your backups and files.
-            </CardDescription>
-          </div>
-        </div>
+      <CardHeader className="pb-3 border-b border-border/50">
+        <CardTitle className="text-base flex items-center gap-2">
+          <Cloud className="h-4 w-4 text-primary" />
+          Storage Providers
+        </CardTitle>
       </CardHeader>
       <CardContent className="pt-6 space-y-6">
         <div className="border rounded-xl p-5 bg-muted/20 space-y-5">
@@ -131,42 +133,21 @@ export function GdriveStorage() {
                   to access your Google Drive:
                 </p>
                 <div className="relative group/code">
-                  <pre className="bg-muted/50 rounded-lg px-4 py-3 font-mono text-[11px] overflow-x-auto border">
-                    docker exec -it bedrock-forge-forge-1 rclone authorize
+                  <pre className="bg-muted/50 rounded-lg px-4 py-3 font-mono text-xs overflow-x-auto border">
+                    docker exec -it bedrock-forge-forge-api-1 rclone authorize
                     &quot;drive&quot;
                   </pre>
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    className="absolute top-2 right-2 h-8 w-8 opacity-100 sm:opacity-0 sm:group-hover/code:opacity-100 sm:group-focus-within/code:opacity-100 focus-visible:opacity-100 transition-opacity"
-                    aria-label="Copy rclone authorize command"
+                  <ActionIconButton
+                    icon={Copy}
+                    label="Copy rclone authorize command"
+                    tooltip="Copy command"
+                    className="absolute top-2 right-2 opacity-100 sm:opacity-0 sm:group-hover/code:opacity-100 sm:group-focus-within/code:opacity-100 focus-visible:opacity-100 transition-opacity"
                     onClick={() =>
                       navigator.clipboard.writeText(
-                        'docker exec -it bedrock-forge-forge-1 rclone authorize "drive"',
+                        'docker exec -it bedrock-forge-forge-api-1 rclone authorize "drive"',
                       )
                     }
-                  >
-                    <svg
-                      viewBox="0 0 24 24"
-                      width="14"
-                      height="14"
-                      stroke="currentColor"
-                      strokeWidth="2"
-                      fill="none"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                    >
-                      <rect
-                        x="9"
-                        y="9"
-                        width="13"
-                        height="13"
-                        rx="2"
-                        ry="2"
-                      ></rect>
-                      <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
-                    </svg>
-                  </Button>
+                  />
                 </div>
                 <p>
                   Follow the browser prompts, then copy/paste the resulting JSON
@@ -179,7 +160,7 @@ export function GdriveStorage() {
           <div className="space-y-2.5">
             <Label
               htmlFor="gdrive-token"
-              className="text-xs font-semibold uppercase tracking-wider text-muted-foreground"
+              className="text-xs font-semibold text-muted-foreground"
             >
               {gdriveStatus?.configured
                 ? "Update rclone JSON token"
@@ -188,7 +169,7 @@ export function GdriveStorage() {
             <Textarea
               id="gdrive-token"
               rows={4}
-              className="font-mono text-[11px] resize-none bg-background shadow-inner"
+              className="font-mono text-xs resize-none bg-background shadow-inner"
               placeholder='{"access_token":"ya29.xxx", ...}'
               value={gdriveToken}
               onChange={(e) => {
@@ -234,15 +215,14 @@ export function GdriveStorage() {
                     "Refresh Connection"
                   )}
                 </Button>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  className="text-destructive hover:bg-destructive/10 transition-colors"
+                <ActionIconButton
+                  variant="outline"
+                  icon={Trash2}
+                  label="Disconnect Google Drive"
+                  tooltip="Disconnect Google Drive"
+                  tone="destructive"
                   onClick={() => setDeleteGdriveOpen(true)}
-                >
-                  <Trash2 className="h-4 w-4 mr-2" />
-                  Disconnect
-                </Button>
+                />
               </>
             )}
           </div>

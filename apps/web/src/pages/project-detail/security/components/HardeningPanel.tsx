@@ -96,7 +96,7 @@ export function HardeningPanel({
 
           {groupedHardeningActions.map((group) => (
             <div key={group.group} className="space-y-2">
-              <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+              <p className="text-xs font-semibold text-muted-foreground">
                 {group.label}
               </p>
               {group.actions.map((action) => (
@@ -150,10 +150,6 @@ export function HardeningPanel({
             <Terminal className="h-4 w-4 text-primary" />
             Hardening Executor Log
           </CardTitle>
-          <CardDescription className="text-xs">
-            Monitor remote server execution details and command results in real
-            time.
-          </CardDescription>
         </CardHeader>
         <CardContent className="flex-1 flex flex-col min-h-[300px]">
           {!hardenExecId ? (

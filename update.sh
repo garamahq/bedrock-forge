@@ -42,11 +42,11 @@ fi
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/tools/compose-helpers.sh"
 
 echo "Building new images…"
-build_compose_images forge web
+build_compose_images forge-api web
 
-# ── Rolling restart of forge + web (postgres + redis keep running) ───────────
-echo "Restarting forge and web services…"
-docker compose up -d --no-deps forge web
+# ── Rolling restart of forge-api + forge-worker + web (postgres + redis keep running) ───
+echo "Restarting forge-api, forge-worker, and web services…"
+docker compose up -d --no-deps forge-api forge-worker web
 
 echo "Verifying running container images…"
 verify_all_app_images

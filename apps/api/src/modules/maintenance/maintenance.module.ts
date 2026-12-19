@@ -16,6 +16,7 @@ import { QUEUES } from "@bedrock-forge/shared";
       { name: QUEUES.MONITORS },
       { name: QUEUES.BACKUPS },
       { name: QUEUES.PLUGIN_UPDATES },
+      { name: QUEUES.SYSTEM_BACKUPS },
     ),
   ],
   providers: [MaintenanceService, MaintenanceRepository],

@@ -195,26 +195,34 @@ export class MonitorProcessor extends WorkerHost {
       applyHttpFailure(Date.now() - start);
     }
 
-    // Confirmation retry: if first check failed, wait 5 s then try once more
-    if (!isUp) {
+    // Confirmation retries: wait 15 s and try up to 2 more times before confirming down
+    const maxDownRetries = 2;
+    const downRetryDelayMs = 15_000;
+    for (let attempt = 1; attempt <= maxDownRetries && !isUp; attempt++) {
       this.logger.warn(
-        `Monitor ${monitorId}: first check failed (${fatalMarker ? `fatal marker on HTTP ${statusCode ?? 0}` : `HTTP ${statusCode ?? 0}`}) — retrying in 5 s`,
+        `Monitor ${monitorId}: check failed (${fatalMarker ? `fatal marker on HTTP ${statusCode ?? 0}` : `HTTP ${statusCode ?? 0}`}) — retrying (${attempt}/${maxDownRetries}) in ${downRetryDelayMs / 1000} s`,
       );
-      await new Promise((resolve) => setTimeout(resolve, 5_000));
+      await new Promise((resolve) => setTimeout(resolve, downRetryDelayMs));
       const retryStart = Date.now();
       try {
         const retryResult = await this.checkHttp(url, timeout, httpOptions);
         applyHttpResult(retryResult);
         if (isUp) {
           this.logger.log(
-            `Monitor ${monitorId}: retry succeeded (HTTP ${statusCode}) — not marking as down`,
+            `Monitor ${monitorId}: retry ${attempt}/${maxDownRetries} succeeded (HTTP ${statusCode}) — not marking as down`,
+          );
+        } else if (attempt === maxDownRetries) {
+          this.logger.warn(
+            `Monitor ${monitorId}: retry ${attempt}/${maxDownRetries} also failed — confirming down`,
           );
         }
       } catch {
         applyHttpFailure(Date.now() - retryStart);
-        this.logger.warn(
-          `Monitor ${monitorId}: retry also failed — confirming down`,
-        );
+        if (attempt === maxDownRetries) {
+          this.logger.warn(
+            `Monitor ${monitorId}: retry ${attempt}/${maxDownRetries} also failed — confirming down`,
+          );
+        }
       }
     }
 

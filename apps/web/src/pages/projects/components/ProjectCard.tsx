@@ -3,29 +3,22 @@ import { Link, useNavigate } from "react-router-dom";
 import {
   AlertCircle,
   Archive,
+  ArchiveRestore,
   CheckCircle2,
   Clock,
   ExternalLink,
   HardDrive,
   Layers,
-  MoreHorizontal,
   Pencil,
-  RotateCcw,
   Server as ServerIcon,
   Trash2,
 } from "lucide-react";
 import { isMonitorWorking } from "@bedrock-forge/shared";
 import { ProjectMonogram } from "@/components/ProjectMonogram";
+import { ActionIconButton } from "@/components/ui/action-icon-button";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { cn } from "@/lib/utils";
 import type { Project, ProjectEnvironment } from "../types";
@@ -188,55 +181,51 @@ export function ProjectCard({
               label={project.status}
               className="text-xs"
             />
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  className="h-8 w-8 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100 focus-visible:opacity-100 transition-opacity"
-                  aria-label={`Actions for ${project.name}`}
-                >
-                  <MoreHorizontal className="h-4 w-4" />
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent
-                align="end"
-                onClick={(e) => e.stopPropagation()}
-              >
-                <DropdownMenuItem onClick={onEdit}>
-                  <Pencil className="h-4 w-4 mr-2" />
-                  Edit
-                </DropdownMenuItem>
-
-                {project.status === "archived" ? (
-                  <DropdownMenuItem
-                    className="text-success focus:text-success font-medium"
-                    onClick={onRestore}
-                  >
-                    <RotateCcw className="h-4 w-4 mr-2" />
-                    Restore Archive
-                  </DropdownMenuItem>
-                ) : (
-                  <DropdownMenuItem
-                    className="text-warning focus:text-warning font-medium"
-                    onClick={onArchive}
-                  >
-                    <Archive className="h-4 w-4 mr-2" />
-                    Archive Project
-                  </DropdownMenuItem>
-                )}
-
-                {isAdmin && (
-                  <DropdownMenuItem
-                    className="text-destructive focus:text-destructive"
-                    onClick={onDelete}
-                  >
-                    <Trash2 className="h-4 w-4 mr-2" />
-                    Delete
-                  </DropdownMenuItem>
-                )}
-              </DropdownMenuContent>
-            </DropdownMenu>
+            <div
+              className="flex items-center gap-0.5 rounded-lg bg-muted/40 p-0.5 border border-border/50 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100 focus-within:opacity-100 transition-opacity"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <ActionIconButton
+                icon={Pencil}
+                size="xs"
+                label={`Edit ${project.name}`}
+                tooltip="Edit project"
+                stopPropagation
+                onClick={onEdit}
+              />
+              {project.status === "archived" ? (
+                <ActionIconButton
+                  icon={ArchiveRestore}
+                  size="xs"
+                  label={`Restore ${project.name}`}
+                  tooltip="Restore archive"
+                  tone="success"
+                  stopPropagation
+                  onClick={onRestore}
+                />
+              ) : (
+                <ActionIconButton
+                  icon={Archive}
+                  size="xs"
+                  label={`Archive ${project.name}`}
+                  tooltip="Archive project"
+                  tone="warning"
+                  stopPropagation
+                  onClick={onArchive}
+                />
+              )}
+              {isAdmin && (
+                <ActionIconButton
+                  icon={Trash2}
+                  size="xs"
+                  label={`Delete ${project.name}`}
+                  tooltip="Delete project"
+                  tone="destructive"
+                  stopPropagation
+                  onClick={onDelete}
+                />
+              )}
+            </div>
           </div>
         </div>
       </CardHeader>
@@ -268,7 +257,7 @@ export function ProjectCard({
                   {env.php_version && (
                     <Badge
                       variant="secondary"
-                      className="text-[11px] font-mono px-1.5 py-0 shrink-0"
+                      className="text-xs font-mono px-1.5 py-0 shrink-0"
                     >
                       PHP {env.php_version}
                     </Badge>
@@ -298,16 +287,15 @@ export function ProjectCard({
                     )}
                   </span>
 
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    className="h-8 w-8 shrink-0 text-muted-foreground hover:text-primary"
-                    title={`Backup ${env.type} now`}
-                    aria-label={`Backup ${env.type} environment now`}
+                  <ActionIconButton
+                    icon={HardDrive}
+                    size="xs"
+                    label={`Backup ${env.type} environment now`}
+                    tooltip={`Backup ${env.type} now`}
+                    tone="primary"
+                    stopPropagation
                     onClick={() => onBackupNow(env.id)}
-                  >
-                    <HardDrive className="h-3.5 w-3.5" />
-                  </Button>
+                  />
                 </div>
               </div>
             );

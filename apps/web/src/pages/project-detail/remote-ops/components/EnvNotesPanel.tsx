@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import { Pencil, Pin, Plus, StickyNote, Trash2 } from "lucide-react";
 import { EmptyState, ErrorState } from "@/components/crud";
+import { ActionIconButton } from "@/components/ui/action-icon-button";
 import { AlertDialog } from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -138,47 +139,38 @@ export function EnvNotesPanel({
                       </span>
                     </div>
 
-                    <div className="flex items-center gap-1">
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon"
-                        className="h-8 w-8"
-                        aria-label={note.pinned ? "Unpin note" : "Pin note"}
+                    <div className="flex items-center gap-0.5">
+                      <ActionIconButton
+                        size="xs"
+                        icon={Pin}
+                        label={note.pinned ? "Unpin note" : "Pin note"}
+                        tooltip={note.pinned ? "Unpin note" : "Pin note"}
+                        tone={note.pinned ? "primary" : "neutral"}
                         onClick={() =>
                           updateMutation.mutate({
                             noteId: note.id,
                             pinned: !note.pinned,
                           })
                         }
-                      >
-                        <Pin
-                          className={`h-4 w-4 ${note.pinned ? "text-primary" : ""}`}
-                        />
-                      </Button>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon"
-                        className="h-8 w-8"
-                        aria-label="Edit note"
+                      />
+                      <ActionIconButton
+                        size="xs"
+                        icon={Pencil}
+                        label="Edit note"
+                        tooltip="Edit note"
                         onClick={() => {
                           setEditingNote(note);
                           setEditBody(note.body);
                         }}
-                      >
-                        <Pencil className="h-4 w-4" />
-                      </Button>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon"
-                        className="h-8 w-8 text-destructive hover:text-destructive"
-                        aria-label="Delete note"
+                      />
+                      <ActionIconButton
+                        size="xs"
+                        icon={Trash2}
+                        label="Delete note"
+                        tooltip="Delete note"
+                        tone="destructive"
                         onClick={() => setDeleteTarget(note)}
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </Button>
+                      />
                     </div>
                   </div>
 

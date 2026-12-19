@@ -18,6 +18,7 @@ import { CustomPluginProcessorModule } from "./processors/custom-plugin/custom-p
 import { SystemBackupProcessorModule } from "./processors/system-backup/system-backup-processor.module";
 import { ThemeScanProcessorModule } from "./processors/theme-scan/theme-scan-processor.module";
 import { SecurityProcessorModule } from "./processors/security/security-processor.module";
+import { ServerTelemetryProcessorModule } from "./processors/server-telemetry/server-telemetry-processor.module";
 import { SshKeyModule } from "./services/ssh-key.module";
 import { QueueRecoveryService } from "./services/queue-recovery.service";
 import workerConfig from "./config/worker.config";
@@ -37,7 +38,7 @@ import workerConfig from "./config/worker.config";
         defaultJobOptions: {
           attempts: 3,
           backoff: { type: "exponential", delay: 5_000 },
-          removeOnComplete: { count: 1000, age: 7 * 24 * 3600 },
+          removeOnComplete: { count: 200, age: 7 * 24 * 3600 },
           removeOnFail: { count: 500, age: 30 * 24 * 3600 },
         },
       }),
@@ -58,6 +59,7 @@ import workerConfig from "./config/worker.config";
       { name: QUEUES.SYSTEM_BACKUPS },
       { name: QUEUES.THEME_SCANS },
       { name: QUEUES.SECURITY },
+      { name: QUEUES.SERVERS },
     ),
 
     PrismaModule,
@@ -78,6 +80,7 @@ import workerConfig from "./config/worker.config";
     SystemBackupProcessorModule,
     ThemeScanProcessorModule,
     SecurityProcessorModule,
+    ServerTelemetryProcessorModule,
   ],
   providers: [QueueRecoveryService],
 })

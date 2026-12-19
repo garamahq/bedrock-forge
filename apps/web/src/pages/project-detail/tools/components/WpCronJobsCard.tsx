@@ -9,7 +9,6 @@ import {
   CardContent,
   CardHeader,
   CardTitle,
-  CardDescription,
 } from "@/components/ui/card";
 import { CronResult } from "../types";
 import { toolsApi } from "../api";
@@ -39,9 +38,6 @@ export function WpCronJobsCard({
           <Clock className="h-4 w-4" />
           WP Cron Jobs
         </CardTitle>
-        <CardDescription>
-          Inspect scheduled WordPress cron events
-        </CardDescription>
       </CardHeader>
       <CardContent className="space-y-3">
         <Button

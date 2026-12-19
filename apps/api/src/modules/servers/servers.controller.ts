@@ -85,6 +85,12 @@ export class ServersController {
     return this.svc.getServerStats(id);
   }
 
+  @Post(":id/poll-telemetry") pollTelemetry(
+    @Param("id", ParseIntPipe) id: number,
+  ) {
+    return this.svc.getServerStats(id);
+  }
+
   @Get(":id/metrics") getMetrics(
     @Param("id", ParseIntPipe) id: number,
     @Query("range") range?: "1h" | "24h" | "7d",

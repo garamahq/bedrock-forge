@@ -4,6 +4,7 @@ import { Clock3, GitCommitHorizontal, ListChecks, Search } from "lucide-react";
 import { Link } from "react-router-dom";
 import { api } from "@/lib/api-client";
 import { Badge } from "@/components/ui/badge";
+import { StatusIcon } from "@/components/ui/status-icon";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Pagination } from "@/components/crud";
@@ -56,18 +57,6 @@ function formatAction(event: ProjectHistoryEvent): string {
   return operation.replace(/\b\w/g, (letter) => letter.toUpperCase()) || event.action;
 }
 
-function statusTone(status: string | null): string {
-  if (status === "failed" || status === "failure" || status === "dead_letter") {
-    return "text-destructive border-destructive/30";
-  }
-  if (status === "completed" || status === "success") {
-    return "text-success border-success/30";
-  }
-  if (status === "active" || status === "queued") {
-    return "text-warning border-warning/30";
-  }
-  return "text-muted-foreground";
-}
 
 export function ProjectHistoryTab({ projectId }: { projectId: number }) {
   const [page, setPage] = useState(1);
@@ -134,9 +123,7 @@ export function ProjectHistoryTab({ projectId }: { projectId: number }) {
                       {event.kind === "operation" ? "Operation" : "Change"}
                     </Badge>
                     {event.status && (
-                      <Badge variant="outline" className={`text-xs capitalize ${statusTone(event.status)}`}>
-                        {event.status.replace(/_/g, " ")}
-                      </Badge>
+                      <StatusIcon status={event.status} size="sm" />
                     )}
                   </div>
                   <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">

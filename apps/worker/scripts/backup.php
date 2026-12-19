@@ -301,11 +301,16 @@ if ($mycnf && file_exists($mycnf)) {
         if (strpos($line, '=') !== false) {
             [$k, $v] = explode('=', $line, 2);
             $k = trim($k);
-            $v = trim($v, " \t\n\r\0\x0B\"'");
-            if ($k === 'user' && !empty($v)) $cliDbUser = $v;
-            if ($k === 'password' && !empty($v)) $cliDbPass = $v;
-            if ($k === 'host' && !empty($v)) $cliDbHost = $v;
-            if ($k === 'database' && !empty($v)) $cliDbName = $v;
+            $v = trim($v);
+            if (strlen($v) >= 2 && $v[0] === '"' && $v[strlen($v) - 1] === '"') {
+                $v = strtr(substr($v, 1, -1), ['\\"' => '"', '\\\\' => '\\']);
+            } elseif (strlen($v) >= 2 && $v[0] === "'" && $v[strlen($v) - 1] === "'") {
+                $v = substr($v, 1, -1);
+            }
+            if ($k === 'user' && $v !== '') $cliDbUser = $v;
+            if ($k === 'password' && $v !== '') $cliDbPass = $v;
+            if ($k === 'host' && $v !== '') $cliDbHost = $v;
+            if ($k === 'database' && $v !== '') $cliDbName = $v;
         }
     }
 }
@@ -393,22 +398,30 @@ function parseDbHostForMysql(string $rawHost, ?string $rawPort = null): array {
     return ['host' => $host, 'port' => $port, 'socket' => $socket];
 }
 
+function quoteMyCnfScalar(string $raw): string {
+    $clean = str_replace(["\r", "\n"], '', $raw);
+    if (!preg_match('/[#;"\'\\\\\\s]/', $clean)) {
+        return $clean;
+    }
+    return '"' . str_replace(['\\', '"'], ['\\\\', '\\"'], $clean) . '"';
+}
+
 function buildMyCnfContent(string $user, string $password, string $rawHost, ?string $rawPort = null, ?string $database = null): array {
     $parsed = parseDbHostForMysql($rawHost, $rawPort);
     $lines = [
         '[client]',
-        'user=' . $user,
-        'password=' . $password,
-        'host=' . $parsed['host'],
+        'user=' . quoteMyCnfScalar($user),
+        'password=' . quoteMyCnfScalar($password),
+        'host=' . quoteMyCnfScalar($parsed['host']),
     ];
     if ($parsed['port'] !== null && $parsed['port'] > 0) {
         $lines[] = 'port=' . $parsed['port'];
     }
     if ($parsed['socket'] !== null) {
-        $lines[] = 'socket=' . $parsed['socket'];
+        $lines[] = 'socket=' . quoteMyCnfScalar($parsed['socket']);
     }
     if ($database !== null && $database !== '') {
-        $lines[] = 'database=' . $database;
+        $lines[] = 'database=' . quoteMyCnfScalar($database);
     }
     return ['content' => implode("\n", $lines) . "\n", 'portArg' => ''];
 }

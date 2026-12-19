@@ -1,4 +1,4 @@
-import { CheckCircle2, XCircle, Loader2, Clock, Server } from "lucide-react";
+import { Server } from "lucide-react";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { Environment } from "../types";
 
@@ -48,12 +48,3 @@ export function EnvCard({
   );
 }
 
-export function StatusIcon({ status }: { status: string }) {
-  if (status === "completed")
-    return <CheckCircle2 className="h-3.5 w-3.5 text-success" />;
-  if (status === "failed")
-    return <XCircle className="h-3.5 w-3.5 text-destructive" />;
-  if (status === "active")
-    return <Loader2 className="h-3.5 w-3.5 text-info animate-spin" />;
-  return <Clock className="h-3.5 w-3.5 text-muted-foreground" />;
-}

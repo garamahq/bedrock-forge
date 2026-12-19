@@ -5,7 +5,14 @@ import {
   Logger,
   OnModuleInit,
 } from "@nestjs/common";
-import { isValidPemPrivateKey, shellQuote } from "@bedrock-forge/shared";
+import {
+  buildServerTelemetryProbeCommand,
+  isValidPemPrivateKey,
+  normalizeCyberPanelVersionString,
+  parseServerTelemetryOutput,
+  type ServerTelemetryAlert,
+  shellQuote,
+} from "@bedrock-forge/shared";
 import { ServersRepository } from "./servers.repository";
 import { EncryptionService } from "../../common/encryption/encryption.service";
 import { SettingsService } from "../settings/settings.service";
@@ -201,7 +208,9 @@ export class ServersService implements OnModuleInit {
           const versionResult = await executor.execute(
             "cat /usr/local/CyberCP/version.txt 2>/dev/null || echo ''",
           );
-          const detected = versionResult.stdout.trim();
+          const detected = normalizeCyberPanelVersionString(
+            versionResult.stdout,
+          );
           if (detected) {
             cyberpanelVersion = detected;
             await this.repo
@@ -218,7 +227,14 @@ export class ServersService implements OnModuleInit {
         }
       }
 
-      return { success, message: result.stdout.trim(), cyberpanelVersion };
+      const outputMsg = result.stdout.trim() || result.stderr.trim();
+      return {
+        success,
+        message: success
+          ? outputMsg || "ok"
+          : outputMsg || `SSH exited with code ${result.code}`,
+        cyberpanelVersion,
+      };
     } catch (err: unknown) {
       await this.repo.updateStatus(BigInt(id), "offline").catch(() => {});
       return {
@@ -606,14 +622,30 @@ export class ServersService implements OnModuleInit {
   // ── Server Resource Monitoring & Live Stats ────────────────────────────────
 
   async getServerStats(id: number): Promise<{
+    cpu_cores: number | null;
     cpu_usage: number | null;
     memory_used_mb: number | null;
     memory_total_mb: number | null;
+    swap_used_mb: number | null;
+    swap_total_mb: number | null;
     disk_used_gb: number | null;
     disk_total_gb: number | null;
     uptime_seconds: number | null;
+    last_reboot_at: string | null;
     load_average: [number, number, number] | null;
     ping_ms: number | null;
+    os_name: string | null;
+    kernel_version: string | null;
+    cyberpanel_version: string | null;
+    ols_version: string | null;
+    reboot_required: boolean;
+    pending_updates: number | null;
+    pending_security_updates: number | null;
+    raid_status: string | null;
+    raid_detail: string | null;
+    smart_status: string | null;
+    failed_services_count: number;
+    failed_services: string[];
     top_processes: Array<{
       pid: string;
       user: string;
@@ -621,11 +653,7 @@ export class ServersService implements OnModuleInit {
       mem: string;
       command: string;
     }>;
-    alerts: Array<{
-      type: "cpu" | "memory" | "disk" | "offline";
-      level: "warning" | "critical";
-      message: string;
-    }>;
+    alerts: ServerTelemetryAlert[];
   }> {
     const server = await this.repo.findByIdWithKey(BigInt(id));
     if (!server) throw new NotFoundException(`Server ${id} not found`);
@@ -635,196 +663,79 @@ export class ServersService implements OnModuleInit {
 
     try {
       const executor = createRemoteExecutor(await this.getServerSshConfig(id));
+      const probeCmd = buildServerTelemetryProbeCommand({
+        includeSlowChecks: true,
+        includeTopProcesses: true,
+      });
 
-      const probeCmd = [
-        "echo '===CPU==='",
-        "top -bn1 2>/dev/null | grep -E 'Cpu\\(s\\)|%Cpu' | head -n1 || grep 'cpu ' /proc/stat | head -n1",
-        "echo '===MEM==='",
-        "free -m 2>/dev/null | grep -E 'Mem:|buffers/cache' || cat /proc/meminfo | head -n 4",
-        "echo '===DISK==='",
-        "df -m / 2>/dev/null | awk 'NR==2{print $2,$3,$4,$5}'",
-        "echo '===UPTIME==='",
-        "cat /proc/uptime 2>/dev/null",
-        "echo '===LOAD==='",
-        "cat /proc/loadavg 2>/dev/null",
-        "echo '===PROCS==='",
-        "ps -eo pid,user,%cpu,%mem,comm --sort=-%cpu 2>/dev/null | head -n 6",
-      ].join("; ");
-
-      const result = await executor.execute(probeCmd, { timeout: 15_000 });
+      const result = await executor.execute(probeCmd, { timeout: 20_000 });
       pingMs = Date.now() - t0;
 
-      if (result.code !== 0) {
+      if (result.code !== 0 && !result.stdout.includes("===UPTIME===")) {
         throw new Error(`Probe exited with code ${result.code}`);
       }
 
-      await this.repo.updateStatus(BigInt(id), "online").catch(() => {});
+      const now = new Date();
+      const parsed = parseServerTelemetryOutput(result.stdout, now.getTime());
 
-      const raw = result.stdout;
-      const cpuSection = this.extractSection(raw, "CPU") || "";
-      const memSection = this.extractSection(raw, "MEM") || "";
-      const diskSection = this.extractSection(raw, "DISK") || "";
-      const uptimeSection = this.extractSection(raw, "UPTIME") || "";
-      const loadSection = this.extractSection(raw, "LOAD") || "";
-      const procsSection = this.extractSection(raw, "PROCS") || "";
-
-      // 1. CPU Usage %
-      let cpuUsage: number | null = null;
-      const cpuMatch = cpuSection.match(/([\d.]+)\s*id/i) || cpuSection.match(/,\s*([\d.]+)\s*id/i);
-      if (cpuMatch) {
-        const idle = parseFloat(cpuMatch[1]);
-        if (!isNaN(idle)) cpuUsage = Math.max(0, Math.min(100, Math.round((100 - idle) * 10) / 10));
+      if (typeof this.repo.updateTelemetrySummary === "function") {
+        this.repo
+          .updateTelemetrySummary(BigInt(id), {
+            status: "online",
+            os_name: parsed.os_name,
+            kernel_version: parsed.kernel_version,
+            ...(parsed.cyberpanel_version !== null
+              ? { cyberpanel_version: parsed.cyberpanel_version }
+              : {}),
+            ols_version: parsed.ols_version,
+            cpu_cores: parsed.cpu_cores,
+            cpu_usage: parsed.cpu_usage,
+            load_1m: parsed.load_average ? parsed.load_average[0] : null,
+            memory_used_mb: parsed.memory_used_mb,
+            memory_total_mb: parsed.memory_total_mb,
+            swap_used_mb: parsed.swap_used_mb,
+            swap_total_mb: parsed.swap_total_mb,
+            disk_used_gb: parsed.disk_used_gb,
+            disk_total_gb: parsed.disk_total_gb,
+            uptime_seconds: parsed.uptime_seconds,
+            last_reboot_at: parsed.last_reboot_at,
+            reboot_required: parsed.reboot_required,
+            ...(parsed.pending_updates !== null
+              ? {
+                  pending_updates: parsed.pending_updates,
+                  pending_security_updates:
+                    parsed.pending_security_updates ?? 0,
+                }
+              : {}),
+            raid_status: parsed.raid_status,
+            raid_detail: parsed.raid_detail,
+            ...(parsed.smart_status !== null
+              ? { smart_status: parsed.smart_status }
+              : {}),
+            failed_services_count: parsed.failed_services_count,
+            failed_services: parsed.failed_services,
+            telemetry_updated_at: now,
+          })
+          .catch((err) => {
+            this.logger.warn(`Failed to persist server telemetry summary: ${err.message}`);
+          });
       } else {
-        const altCpuMatch = cpuSection.match(/([\d.]+)\s*us[,\s]+([\d.]+)\s*sy/i);
-        if (altCpuMatch) {
-          const us = parseFloat(altCpuMatch[1]);
-          const sy = parseFloat(altCpuMatch[2]);
-          if (!isNaN(us) && !isNaN(sy)) {
-            cpuUsage = Math.max(0, Math.min(100, Math.round((us + sy) * 10) / 10));
-          }
-        }
+        await this.repo.updateStatus(BigInt(id), "online").catch(() => {});
       }
 
-      // 2. Memory (Used MB / Total MB)
-      let memUsedMb: number | null = null;
-      let memTotalMb: number | null = null;
-      const memLineMatch = memSection.match(/Mem:\s+(\d+)\s+(\d+)/);
-      if (memLineMatch) {
-        memTotalMb = parseInt(memLineMatch[1], 10);
-        memUsedMb = parseInt(memLineMatch[2], 10);
-      } else {
-        const totalKb = memSection.match(/MemTotal:\s+(\d+)/);
-        const freeKb = memSection.match(/MemAvailable:\s+(\d+)/) || memSection.match(/MemFree:\s+(\d+)/);
-        if (totalKb && freeKb) {
-          memTotalMb = Math.round(parseInt(totalKb[1], 10) / 1024);
-          const availMb = Math.round(parseInt(freeKb[1], 10) / 1024);
-          memUsedMb = Math.max(0, memTotalMb - availMb);
-        }
-      }
-
-      // 3. Disk (Used GB / Total GB)
-      let diskUsedGb: number | null = null;
-      let diskTotalGb: number | null = null;
-      const diskParts = diskSection.trim().split(/\s+/);
-      if (diskParts.length >= 2) {
-        const totalM = parseFloat(diskParts[0]);
-        const usedM = parseFloat(diskParts[1]);
-        if (!isNaN(totalM) && !isNaN(usedM)) {
-          diskTotalGb = Math.round((totalM / 1024) * 10) / 10;
-          diskUsedGb = Math.round((usedM / 1024) * 10) / 10;
-        }
-      }
-
-      // 4. Uptime Seconds
-      let uptimeSeconds: number | null = null;
-      const uptimeMatch = uptimeSection.match(/^([\d.]+)/);
-      if (uptimeMatch) {
-        uptimeSeconds = Math.floor(parseFloat(uptimeMatch[1]));
-      }
-
-      // 5. Load Average
-      let loadAvg: [number, number, number] | null = null;
-      const loadParts = loadSection.trim().split(/\s+/);
-      if (loadParts.length >= 3) {
-        const l1 = parseFloat(loadParts[0]);
-        const l5 = parseFloat(loadParts[1]);
-        const l15 = parseFloat(loadParts[2]);
-        if (!isNaN(l1) && !isNaN(l5) && !isNaN(l15)) {
-          loadAvg = [l1, l5, l15];
-        }
-      }
-
-      // 6. Top Processes
-      const topProcesses: Array<{
-        pid: string;
-        user: string;
-        cpu: string;
-        mem: string;
-        command: string;
-      }> = [];
-      const procLines = procsSection.trim().split("\n").slice(1);
-      for (const line of procLines) {
-        const parts = line.trim().split(/\s+/);
-        if (parts.length >= 5) {
-          topProcesses.push({
-            pid: parts[0],
-            user: parts[1],
-            cpu: parts[2] + "%",
-            mem: parts[3] + "%",
-            command: parts.slice(4).join(" "),
-          });
-        }
-      }
-
-      // 7. Alert checks
-      const alerts: Array<{
-        type: "cpu" | "memory" | "disk" | "offline";
-        level: "warning" | "critical";
-        message: string;
-      }> = [];
-
-      if (cpuUsage !== null) {
-        if (cpuUsage >= 90) {
-          alerts.push({
-            type: "cpu",
-            level: "critical",
-            message: `CPU usage is critically high at ${cpuUsage}%! Check running processes.`,
-          });
-        } else if (cpuUsage >= 75) {
-          alerts.push({
-            type: "cpu",
-            level: "warning",
-            message: `CPU usage is elevated at ${cpuUsage}%.`,
-          });
-        }
-      }
-
-      if (memUsedMb !== null && memTotalMb !== null && memTotalMb > 0) {
-        const memPct = Math.round((memUsedMb / memTotalMb) * 100);
-        if (memPct >= 90) {
-          alerts.push({
-            type: "memory",
-            level: "critical",
-            message: `Memory usage is critically high at ${memPct}% (${Math.round(memUsedMb / 1024)}GB / ${Math.round(memTotalMb / 1024)}GB).`,
-          });
-        } else if (memPct >= 80) {
-          alerts.push({
-            type: "memory",
-            level: "warning",
-            message: `Memory usage is high at ${memPct}%.`,
-          });
-        }
-      }
-
-      if (diskUsedGb !== null && diskTotalGb !== null && diskTotalGb > 0) {
-        const diskPct = Math.round((diskUsedGb / diskTotalGb) * 100);
-        if (diskPct >= 90) {
-          alerts.push({
-            type: "disk",
-            level: "critical",
-            message: `Root disk is ${diskPct}% full (${diskUsedGb}GB / ${diskTotalGb}GB)! Free space immediately.`,
-          });
-        } else if (diskPct >= 80) {
-          alerts.push({
-            type: "disk",
-            level: "warning",
-            message: `Root disk is ${diskPct}% full.`,
-          });
-        }
-      }
-
-      // Record snapshot to database asynchronously
       this.repo
         .recordMetric(BigInt(id), {
-          cpu_usage: cpuUsage,
-          memory_used_mb: memUsedMb,
-          memory_total_mb: memTotalMb,
-          disk_used_gb: diskUsedGb,
-          disk_total_gb: diskTotalGb,
-          uptime_seconds: uptimeSeconds,
-          load_1m: loadAvg ? loadAvg[0] : null,
-          load_5m: loadAvg ? loadAvg[1] : null,
-          load_15m: loadAvg ? loadAvg[2] : null,
+          cpu_usage: parsed.cpu_usage,
+          memory_used_mb: parsed.memory_used_mb,
+          memory_total_mb: parsed.memory_total_mb,
+          swap_used_mb: parsed.swap_used_mb,
+          swap_total_mb: parsed.swap_total_mb,
+          disk_used_gb: parsed.disk_used_gb,
+          disk_total_gb: parsed.disk_total_gb,
+          uptime_seconds: parsed.uptime_seconds,
+          load_1m: parsed.load_average ? parsed.load_average[0] : null,
+          load_5m: parsed.load_average ? parsed.load_average[1] : null,
+          load_15m: parsed.load_average ? parsed.load_average[2] : null,
           ping_ms: pingMs,
         })
         .catch((err) => {
@@ -832,32 +743,64 @@ export class ServersService implements OnModuleInit {
         });
 
       return {
-        cpu_usage: cpuUsage,
-        memory_used_mb: memUsedMb,
-        memory_total_mb: memTotalMb,
-        disk_used_gb: diskUsedGb,
-        disk_total_gb: diskTotalGb,
-        uptime_seconds: uptimeSeconds,
-        load_average: loadAvg,
+        cpu_cores: parsed.cpu_cores,
+        cpu_usage: parsed.cpu_usage,
+        memory_used_mb: parsed.memory_used_mb,
+        memory_total_mb: parsed.memory_total_mb,
+        swap_used_mb: parsed.swap_used_mb,
+        swap_total_mb: parsed.swap_total_mb,
+        disk_used_gb: parsed.disk_used_gb,
+        disk_total_gb: parsed.disk_total_gb,
+        uptime_seconds: parsed.uptime_seconds,
+        last_reboot_at: parsed.last_reboot_at
+          ? parsed.last_reboot_at.toISOString()
+          : null,
+        load_average: parsed.load_average,
         ping_ms: pingMs,
-        top_processes: topProcesses,
-        alerts,
+        os_name: parsed.os_name,
+        kernel_version: parsed.kernel_version,
+        cyberpanel_version: parsed.cyberpanel_version ?? server.cyberpanel_version,
+        ols_version: parsed.ols_version,
+        reboot_required: parsed.reboot_required,
+        pending_updates: parsed.pending_updates ?? server.pending_updates ?? null,
+        pending_security_updates:
+          parsed.pending_security_updates ??
+          server.pending_security_updates ??
+          null,
+        raid_status: parsed.raid_status,
+        raid_detail: parsed.raid_detail,
+        smart_status: parsed.smart_status ?? server.smart_status ?? null,
+        failed_services_count: parsed.failed_services_count,
+        failed_services: parsed.failed_services,
+        top_processes: parsed.top_processes,
+        alerts: parsed.alerts,
       };
     } catch (err: unknown) {
       this.logger.warn(
         `Failed to probe server stats for server ${id}: ${err instanceof Error ? err.message : String(err)}`,
       );
 
-      // Fallback: return last known metric from database if probe failed
+      // Fallback: return last known metric / cached summary from database if probe failed
       const lastMetric = await this.repo.getLatestMetric(BigInt(id)).catch(() => null);
 
       return {
-        cpu_usage: lastMetric?.cpu_usage ?? null,
-        memory_used_mb: lastMetric?.memory_used_mb ?? null,
-        memory_total_mb: lastMetric?.memory_total_mb ?? null,
-        disk_used_gb: lastMetric?.disk_used_gb ?? null,
-        disk_total_gb: lastMetric?.disk_total_gb ?? null,
-        uptime_seconds: lastMetric?.uptime_seconds ?? null,
+        cpu_cores: server.cpu_cores ?? null,
+        cpu_usage: lastMetric?.cpu_usage ?? server.cpu_usage ?? null,
+        memory_used_mb:
+          lastMetric?.memory_used_mb ?? server.memory_used_mb ?? null,
+        memory_total_mb:
+          lastMetric?.memory_total_mb ?? server.memory_total_mb ?? null,
+        swap_used_mb: lastMetric?.swap_used_mb ?? server.swap_used_mb ?? null,
+        swap_total_mb:
+          lastMetric?.swap_total_mb ?? server.swap_total_mb ?? null,
+        disk_used_gb: lastMetric?.disk_used_gb ?? server.disk_used_gb ?? null,
+        disk_total_gb:
+          lastMetric?.disk_total_gb ?? server.disk_total_gb ?? null,
+        uptime_seconds:
+          lastMetric?.uptime_seconds ?? server.uptime_seconds ?? null,
+        last_reboot_at: server.last_reboot_at
+          ? server.last_reboot_at.toISOString()
+          : null,
         load_average:
           lastMetric?.load_1m !== null &&
           lastMetric?.load_5m !== null &&
@@ -868,6 +811,18 @@ export class ServersService implements OnModuleInit {
             ? [lastMetric.load_1m, lastMetric.load_5m, lastMetric.load_15m]
             : null,
         ping_ms: null,
+        os_name: server.os_name ?? null,
+        kernel_version: server.kernel_version ?? null,
+        cyberpanel_version: server.cyberpanel_version ?? null,
+        ols_version: server.ols_version ?? null,
+        reboot_required: server.reboot_required ?? false,
+        pending_updates: server.pending_updates ?? null,
+        pending_security_updates: server.pending_security_updates ?? null,
+        raid_status: server.raid_status ?? null,
+        raid_detail: server.raid_detail ?? null,
+        smart_status: server.smart_status ?? null,
+        failed_services_count: server.failed_services_count ?? 0,
+        failed_services: server.failed_services ?? [],
         top_processes: [],
         alerts: [
           {

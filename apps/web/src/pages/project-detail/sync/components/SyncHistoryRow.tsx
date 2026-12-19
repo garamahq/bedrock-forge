@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { XCircle } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { ActionIconButton } from "@/components/ui/action-icon-button";
 import {
   ExecutionLogPanel,
   ExpandLogButton,
@@ -11,7 +11,7 @@ import {
 } from "@/lib/error-explanation";
 import { JobExecutionRow } from "../types";
 import { durationLabel, jobTypeLabel } from "../utils";
-import { StatusIcon } from "./EnvCard";
+import { StatusIcon } from "@/components/ui/status-icon";
 
 export function SyncHistoryRow({
   row,
@@ -37,9 +37,12 @@ export function SyncHistoryRow({
     <>
       <tr className="border-b last:border-0 hover:bg-muted/30 transition-colors">
         <td className="py-2.5 pl-4 pr-2 whitespace-nowrap">
-          <div className="flex items-center gap-1.5 text-xs font-medium capitalize">
-            <StatusIcon status={row.status} />
-            {row.status}
+          <div className="flex items-center">
+            <StatusIcon
+              status={row.status}
+              size="sm"
+              tooltipDetail={row.last_error ?? undefined}
+            />
           </div>
         </td>
         <td className="py-2.5 px-2 text-xs text-muted-foreground">
@@ -86,16 +89,14 @@ export function SyncHistoryRow({
               onToggle={() => setExpanded((v) => !v)}
             />
             {row.status === "active" && (
-              <Button
-                variant="ghost"
-                size="icon"
+              <ActionIconButton
+                icon={XCircle}
+                label="Force stop sync job"
+                tooltip="Force stop job"
+                tone="destructive"
                 disabled={isCancelling}
                 onClick={() => onCancel?.(row.id)}
-                title="Force stop job"
-                aria-label="Force stop sync job"
-              >
-                <XCircle className="h-4 w-4 text-destructive" />
-              </Button>
+              />
             )}
           </div>
         </td>

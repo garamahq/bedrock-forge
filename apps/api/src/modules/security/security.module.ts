@@ -2,6 +2,7 @@ import { Module } from "@nestjs/common";
 import { BullModule } from "@nestjs/bullmq";
 import { QUEUES } from "@bedrock-forge/shared";
 import { SecurityController } from "./security.controller";
+import { SecurityWatcherController } from "./security-watcher.controller";
 import { SecurityService } from "./security.service";
 import { SecurityScanService } from "./security-scan.service";
 import { SecurityFindingsService } from "./security-findings.service";
@@ -25,7 +26,7 @@ import { JobExecutionsModule } from "../job-executions/job-executions.module";
     SettingsModule,
     JobExecutionsModule,
   ],
-  controllers: [SecurityController],
+  controllers: [SecurityController, SecurityWatcherController],
   providers: [
     SecurityService,
     SecurityScanService,

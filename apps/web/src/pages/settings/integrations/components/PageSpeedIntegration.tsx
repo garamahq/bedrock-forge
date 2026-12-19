@@ -12,11 +12,11 @@ import {
 import {
   Card,
   CardContent,
-  CardDescription,
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
 import { AlertDialog } from "@/components/ui/alert-dialog";
+import { ActionIconButton } from "@/components/ui/action-icon-button";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -89,18 +89,11 @@ export function PageSpeedIntegration() {
 
   return (
     <Card className="overflow-hidden">
-      <CardHeader className="bg-muted/40 pb-4">
-        <div className="flex items-center gap-3">
-          <div className="p-2 bg-amber-500/10 rounded-lg">
-            <Gauge className="h-5 w-5 text-amber-500" />
-          </div>
-          <div>
-            <CardTitle className="text-lg">Google PageSpeed & Lighthouse</CardTitle>
-            <CardDescription>
-              Configure Lighthouse performance audits and Google PageSpeed Insights API fallback.
-            </CardDescription>
-          </div>
-        </div>
+      <CardHeader className="pb-3 border-b border-border/50">
+        <CardTitle className="text-base flex items-center gap-2">
+          <Gauge className="h-4 w-4 text-primary" />
+          Google PageSpeed &amp; Lighthouse
+        </CardTitle>
       </CardHeader>
       <CardContent className="pt-6 space-y-6">
         {/* Status card */}
@@ -108,7 +101,7 @@ export function PageSpeedIntegration() {
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div className="flex items-center gap-4">
               <div className="h-12 w-12 rounded-xl bg-background flex items-center justify-center border shadow-sm shrink-0">
-                <Zap className="h-6 w-6 text-amber-500" />
+                <Zap className="h-6 w-6 text-warning" />
               </div>
               <div>
                 <div className="flex items-center gap-2">
@@ -123,7 +116,7 @@ export function PageSpeedIntegration() {
                   ) : status?.configured ? (
                     <Badge variant="secondary">Ready (Local Engine)</Badge>
                   ) : (
-                    <Badge variant="outline" className="text-amber-500 border-amber-500/30">
+                    <Badge variant="outline" className="text-warning border-warning/30">
                       Fallback Unconfigured
                     </Badge>
                   )}
@@ -137,20 +130,16 @@ export function PageSpeedIntegration() {
             </div>
 
             {status?.hasApiKey && (
-              <Button
+              <ActionIconButton
                 variant="outline"
-                size="sm"
-                className="text-destructive hover:text-destructive hover:bg-destructive/10 border-destructive/20 gap-1.5 self-start sm:self-auto"
+                icon={Trash2}
+                label="Remove API key"
+                tooltip="Remove API key"
+                tone="destructive"
+                loading={deleteMutation.isPending}
+                className="self-start sm:self-auto"
                 onClick={() => setDeleteConfirmOpen(true)}
-                disabled={deleteMutation.isPending}
-              >
-                {deleteMutation.isPending ? (
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                ) : (
-                  <Trash2 className="h-4 w-4" />
-                )}
-                Remove Key
-              </Button>
+              />
             )}
           </div>
 
@@ -176,7 +165,7 @@ export function PageSpeedIntegration() {
                   </SelectItem>
                 </SelectContent>
               </Select>
-              <p className="text-[11px] text-muted-foreground">
+              <p className="text-xs text-muted-foreground">
                 Auto attempts local Chromium rendering first and seamlessly falls back to Google PageSpeed.
               </p>
             </div>
@@ -197,7 +186,7 @@ export function PageSpeedIntegration() {
                 value={apiKey}
                 onChange={(e) => setApiKey(e.target.value)}
               />
-              <p className="text-[11px] text-muted-foreground flex items-center justify-between">
+              <p className="text-xs text-muted-foreground flex items-center justify-between">
                 <span>Free API key from Google Cloud Console.</span>
                 <a
                   href="https://developers.google.com/speed/docs/insights/v5/get-started"
@@ -252,7 +241,7 @@ export function PageSpeedIntegration() {
                 </>
               ) : (
                 <>
-                  <Zap className="h-4 w-4 text-amber-500" />
+                  <Zap className="h-4 w-4 text-warning" />
                   Test PageSpeed API
                 </>
               )}
@@ -263,8 +252,8 @@ export function PageSpeedIntegration() {
             <div
               className={`p-3.5 rounded-lg border text-xs flex items-start gap-2.5 ${
                 testResult.success
-                  ? "bg-emerald-500/10 border-emerald-500/20 text-emerald-600 dark:text-emerald-400"
-                  : "bg-destructive/10 border-destructive/20 text-destructive"
+                  ? "bg-success/10 border-success/25 text-success"
+                  : "bg-destructive/10 border-destructive/25 text-destructive"
               }`}
             >
               {testResult.success ? (
@@ -275,7 +264,7 @@ export function PageSpeedIntegration() {
               <div className="space-y-1">
                 <p className="font-semibold">{testResult.message}</p>
                 {testResult.score != null && (
-                  <p className="text-[11px] opacity-90">
+                  <p className="text-xs opacity-90">
                     Performance Score: <span className="font-bold">{testResult.score}/100</span>
                   </p>
                 )}

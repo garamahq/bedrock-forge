@@ -8,6 +8,7 @@ describe("FindingDeduplicationService", () => {
   let prisma: {
     securityFinding: {
       findFirst: jest.Mock;
+      findMany: jest.Mock;
       create: jest.Mock;
       update: jest.Mock;
     };
@@ -20,6 +21,7 @@ describe("FindingDeduplicationService", () => {
     prisma = {
       securityFinding: {
         findFirst: jest.fn(),
+        findMany: jest.fn().mockResolvedValue([]),
         create: jest.fn(),
         update: jest.fn(),
       },
@@ -134,6 +136,83 @@ describe("FindingDeduplicationService", () => {
           from_status: "resolved",
           to_status: "new",
         }),
+      }),
+    );
+  });
+
+  it("never reopens ignored or false_positive findings on subsequent scans", async () => {
+    prisma.securityFinding.findFirst.mockResolvedValue({
+      id: BigInt(303),
+      status: "ignored",
+      scan_id: BigInt(40),
+      scanner_version: "1.0.0",
+    });
+    prisma.securityFinding.update.mockResolvedValue({
+      id: BigInt(303),
+      status: "ignored",
+    });
+
+    const outcome = await service.upsertFindings({
+      environmentId: 2,
+      scanId: 61,
+      findings: [
+        {
+          id: "muted-1",
+          severity: "medium",
+          category: "HTTP_HEADERS",
+          title: "Missing CSP header",
+          description: "CSP header not present",
+        },
+      ],
+    });
+
+    expect(outcome.suppressedCount).toBe(1);
+    expect(outcome.newlyOpened).toHaveLength(0);
+    expect(outcome.reopened).toHaveLength(0);
+    expect(outcome.activeOpen).toHaveLength(0);
+    expect(prisma.securityFindingTransition.create).not.toHaveBeenCalled();
+    expect(prisma.securityFinding.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: BigInt(303) },
+        data: expect.not.objectContaining({ status: "new" }),
+      }),
+    );
+  });
+
+  it("auto-resolves vanished findings scoped strictly to the completed scanType", async () => {
+    prisma.securityFinding.findMany.mockResolvedValue([
+      {
+        id: BigInt(404),
+        status: "new",
+        dedup_key: "vanished_plugin_cve_key",
+        title: "Vulnerable plugin: old-plugin",
+      },
+    ]);
+    prisma.securityFinding.update.mockResolvedValue({
+      id: BigInt(404),
+      status: "resolved",
+    });
+
+    const outcome = await service.upsertFindings({
+      environmentId: 5,
+      scanId: 88,
+      scanType: "PLUGIN_AUDIT",
+      findings: [],
+    });
+
+    expect(outcome.autoResolvedCount).toBe(1);
+    expect(prisma.securityFinding.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          environment_id: BigInt(5),
+          status: { in: ["new", "investigating"] },
+        }),
+      }),
+    );
+    expect(prisma.securityFinding.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: BigInt(404) },
+        data: expect.objectContaining({ status: "resolved" }),
       }),
     );
   });

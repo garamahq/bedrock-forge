@@ -14,7 +14,12 @@ import {
 } from "@nestjs/common";
 import { AuthGuard } from "@nestjs/passport";
 import { NotificationsService } from "./notifications.service";
-import { CreateChannelDto, UpdateChannelDto } from "./dto/notification.dto";
+import {
+  CreateChannelDto,
+  UpdateChannelDto,
+  TestTelegramInlineDto,
+  VerifyTelegramBotDto,
+} from "./dto/notification.dto";
 import { RolesGuard } from "../../common/guards/roles.guard";
 import { Roles } from "../../common/decorators/roles.decorator";
 import {
@@ -32,6 +37,7 @@ export class NotificationsController {
 
   /* ── Channels ──────────────────────────────────────────────────────── */
   @Get("channels")
+  @Roles(ROLES.MANAGER)
   findAllChannels() {
     return this.notifService.findAllChannels();
   }
@@ -60,9 +66,29 @@ export class NotificationsController {
     return this.notifService.removeChannel(id);
   }
 
+  @Post("channels/verify-telegram")
+  verifyTelegramBot(@Body() dto: VerifyTelegramBotDto) {
+    return this.notifService.verifyTelegramBot(dto);
+  }
+
+  @Post("channels/test-telegram")
+  testTelegramInline(@Body() dto: TestTelegramInlineDto) {
+    return this.notifService.testTelegramInline(dto);
+  }
+
   @Post("channels/:id/test")
   testChannel(@Param("id", ParseIntPipe) id: number) {
     return this.notifService.testChannel(id);
+  }
+
+  @Post("channels/sync-recommended")
+  syncAllRecommendedEvents() {
+    return this.notifService.syncAllRecommendedEvents();
+  }
+
+  @Post("channels/:id/sync-recommended")
+  syncChannelRecommendedEvents(@Param("id", ParseIntPipe) id: number) {
+    return this.notifService.syncRecommendedEvents(id);
   }
 
   /* ── Logs ──────────────────────────────────────────────────────────── */

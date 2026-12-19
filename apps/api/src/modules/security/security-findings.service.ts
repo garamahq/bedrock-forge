@@ -85,6 +85,22 @@ export class SecurityFindingsService {
     return this.serializeFinding(updated);
   }
 
+  async bulkTransitionFindings(
+    ids: number[],
+    status: SecurityFindingStatus,
+    note?: string,
+    actorId?: number,
+  ): Promise<{ updatedCount: number; status: SecurityFindingStatus }> {
+    const uniqueIds = Array.from(new Set(ids)).map((id) => BigInt(id));
+    const { updatedCount } = await this.repo.bulkUpdateFindingStatus(
+      uniqueIds,
+      status,
+      note,
+      actorId ? BigInt(actorId) : undefined,
+    );
+    return { updatedCount, status };
+  }
+
   private serializeFinding(finding: SecurityFindingRecord) {
     const scan = "scan" in finding ? finding.scan : null;
     return {

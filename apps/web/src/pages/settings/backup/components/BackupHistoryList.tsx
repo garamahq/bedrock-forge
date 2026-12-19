@@ -1,8 +1,9 @@
 import React from "react";
-import { RefreshCw, Download, ExternalLink, Loader2 } from "lucide-react";
+import { RefreshCw, Download, ExternalLink } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
+import { ActionIconButton } from "@/components/ui/action-icon-button";
 import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
+import { StatusIcon } from "@/components/ui/status-icon";
 import { useSystemBackups, useSystemBackupFolder } from "../hooks";
 import { SystemBackupItem } from "../types";
 import { triggerAuthenticatedBackupDownload } from "@/lib/download";
@@ -33,23 +34,12 @@ export function BackupHistoryList() {
     return `${(n / (1024 * 1024)).toFixed(1)} MB`;
   }
 
-  function statusBadge(status: SystemBackupItem["status"]) {
-    switch (status) {
-      case "completed":
-        return <Badge variant="success">Completed</Badge>;
-      case "failed":
-        return <Badge variant="destructive">Failed</Badge>;
-      case "running":
-        return (
-          <Badge variant="info">
-            <Loader2 className="h-3 w-3 mr-1 animate-spin" />
-            Running
-          </Badge>
-        );
-      default:
-        return <Badge variant="outline">Pending</Badge>;
-    }
-  }
+  const STATUS_LABELS: Record<SystemBackupItem["status"], string> = {
+    completed: "Completed",
+    failed: "Failed",
+    running: "Running",
+    pending: "Pending",
+  };
 
   return (
     <div className="border rounded-lg bg-card">
@@ -95,7 +85,12 @@ export function BackupHistoryList() {
         >
           <div className="space-y-0.5 min-w-0">
             <div className="flex items-center gap-2">
-              {statusBadge(b.status)}
+              <StatusIcon
+                status={b.status}
+                label={STATUS_LABELS[b.status]}
+                size="sm"
+                tooltipDetail={b.error_message ?? undefined}
+              />
               <span className="text-xs text-muted-foreground">
                 {new Date(b.created_at).toLocaleString()}
               </span>
@@ -114,12 +109,10 @@ export function BackupHistoryList() {
           <div className="flex items-center gap-2 shrink-0">
             {b.status === "completed" && (
               <>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  className="h-8 w-8"
-                  title="Download backup (stream from Drive)"
-                  aria-label="Download backup"
+                <ActionIconButton
+                  icon={Download}
+                  label="Download backup"
+                  tooltip="Download backup (stream from Drive)"
                   onClick={() => {
                     void triggerAuthenticatedBackupDownload(
                       `/system-backups/${b.id}/download-ticket`,
@@ -135,9 +128,7 @@ export function BackupHistoryList() {
                       });
                     });
                   }}
-                >
-                  <Download className="h-3.5 w-3.5" />
-                </Button>
+                />
                 {(() => {
                   const driveUrl = resolveGdriveFolderUrl(
                     b.file_path,
@@ -145,16 +136,13 @@ export function BackupHistoryList() {
                   );
                   if (!driveUrl) return null;
                   return (
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      className="h-8 w-8 text-muted-foreground hover:text-primary"
-                      title="Open Google Drive folder"
-                      aria-label="Open Google Drive folder"
+                    <ActionIconButton
+                      icon={ExternalLink}
+                      label="Open Google Drive folder"
+                      tooltip="Open Google Drive folder"
+                      tone="primary"
                       onClick={() => window.open(driveUrl, "_blank", "noopener")}
-                    >
-                      <ExternalLink className="h-3.5 w-3.5" />
-                    </Button>
+                    />
                   );
                 })()}
               </>

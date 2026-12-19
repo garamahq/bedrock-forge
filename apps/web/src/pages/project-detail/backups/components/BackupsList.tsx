@@ -6,7 +6,7 @@ import {
   XCircle,
   ExternalLink,
 } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { ActionIconButton } from "@/components/ui/action-icon-button";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
@@ -15,7 +15,8 @@ import {
 } from "@/components/ui/execution-log-panel";
 import { Backup, Environment } from "../types";
 import { resolveGdriveFolderUrl } from "@/lib/backup-links";
-import { BACKUP_TYPE_LABELS, STATUS_VARIANT, formatBytes } from "../utils";
+import { BACKUP_TYPE_LABELS, formatBytes } from "../utils";
+import { StatusIcon } from "@/components/ui/status-icon";
 import { triggerAuthenticatedBackupDownload } from "@/lib/download";
 import { toast } from "@/hooks/use-toast";
 
@@ -82,9 +83,12 @@ export function BackupsList({
                   {b.size_bytes ? formatBytes(b.size_bytes) : "—"}
                 </td>
                 <td className="px-4 py-3">
-                  <Badge variant={STATUS_VARIANT[b.status] ?? "secondary"}>
-                    {b.status}
-                  </Badge>{" "}
+                  <StatusIcon
+                    status={b.status}
+                    tooltipDetail={
+                      b.error_message ?? b.jobExecution?.last_error ?? undefined
+                    }
+                  />{" "}
                   {b.status === "failed" &&
                     (b.error_message ?? b.jobExecution?.last_error) && (
                       <p
@@ -116,40 +120,32 @@ export function BackupsList({
                       disabled={!b.jobExecution?.id}
                     />{" "}
                     {b.status === "running" && b.jobExecution?.id && (
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        className="h-8 w-8"
-                        title="Force stop backup"
-                        aria-label="Force stop backup"
+                      <ActionIconButton
+                        icon={XCircle}
+                        label="Force stop backup"
+                        tooltip="Force stop backup"
+                        tone="destructive"
                         disabled={cancelBackupMutation.isPending}
                         onClick={() =>
                           cancelBackupMutation.mutate(b.jobExecution!.id)
                         }
-                      >
-                        <XCircle className="h-3.5 w-3.5 text-destructive" />
-                      </Button>
+                      />
                     )}{" "}
                     {b.status === "completed" && (
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        className="h-8 w-8"
-                        title="Restore"
-                        aria-label="Restore backup"
+                      <ActionIconButton
+                        icon={RotateCcw}
+                        label="Restore backup"
+                        tooltip="Restore"
+                        tone="primary"
                         onClick={() => onRestoreClick(b)}
-                      >
-                        <RotateCcw className="h-3.5 w-3.5" />
-                      </Button>
+                      />
                     )}
                     {b.status === "completed" && (
                       <>
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          className="h-8 w-8"
-                          title="Download backup (stream from Drive)"
-                          aria-label="Download backup"
+                        <ActionIconButton
+                          icon={Download}
+                          label="Download backup"
+                          tooltip="Download backup (stream from Drive)"
                           onClick={() => {
                             void triggerAuthenticatedBackupDownload(
                               `/backups/${b.id}/download-ticket`,
@@ -165,9 +161,7 @@ export function BackupsList({
                               });
                             });
                           }}
-                        >
-                          <Download className="h-3.5 w-3.5" />
-                        </Button>
+                        />
                         {(() => {
                           const driveUrl = resolveGdriveFolderUrl(
                             b.file_path,
@@ -175,18 +169,15 @@ export function BackupsList({
                           );
                           if (!driveUrl) return null;
                           return (
-                            <Button
-                              variant="ghost"
-                              size="icon"
-                              className="h-8 w-8 text-muted-foreground hover:text-primary"
-                              title="Open in Google Drive"
-                              aria-label="Open in Google Drive"
+                            <ActionIconButton
+                              icon={ExternalLink}
+                              label="Open in Google Drive"
+                              tooltip="Open in Google Drive"
+                              tone="primary"
                               onClick={() =>
                                 window.open(driveUrl, "_blank", "noopener")
                               }
-                            >
-                              <ExternalLink className="h-3.5 w-3.5" />
-                            </Button>
+                            />
                           );
                         })()}
                       </>
@@ -196,16 +187,13 @@ export function BackupsList({
                       b.status !== "running" &&
                       b.jobExecution?.status !== "queued" &&
                       b.jobExecution?.status !== "active" && (
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        className="h-8 w-8 text-destructive hover:text-destructive"
-                        title="Delete"
-                        aria-label="Delete backup"
+                      <ActionIconButton
+                        icon={Trash2}
+                        label="Delete backup"
+                        tooltip="Delete"
+                        tone="destructive"
                         onClick={() => onDeleteClick(b)}
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </Button>
+                      />
                     )}
                   </div>
                 </td>

@@ -1,29 +1,21 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { useForm } from "react-hook-form";
-import { zodResolver } from "@hookform/resolvers/zod";
-import { z } from "zod";
 import {
-  Pencil,
-  Trash2,
-  MoreHorizontal,
-  Plug,
-  ExternalLink,
-  ChevronDown,
-  ChevronUp,
-  Server as ServerIcon,
   Activity,
+  Calendar,
+  ExternalLink,
+  Pencil,
+  Plug,
+  Server as ServerIcon,
+  Trash2,
 } from "lucide-react";
 import { api } from "@/lib/api-client";
-import { isValidPemPrivateKey } from "@bedrock-forge/shared";
 import { toast } from "@/hooks/use-toast";
 import { useAuthStore } from "@/store/auth.store";
+import { ActionIconButton } from "@/components/ui/action-icon-button";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
-import { Textarea } from "@/components/ui/textarea";
 import { AlertDialog } from "@/components/ui/alert-dialog";
 import {
   PageHeader,
@@ -32,412 +24,18 @@ import {
   type Column,
   Pagination,
 } from "@/components/crud";
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-  DialogFooter,
-} from "@/components/ui/dialog";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
 import { Checkbox } from "@/components/ui/checkbox";
 import { BulkActionsBar } from "@/components/ui/bulk-actions-bar";
+import {
+  PanelCredentialsDialog,
+  type PanelCredentials,
+} from "@/components/servers/PanelCredentialsDialog";
+import { ServerFormDialog } from "./servers/ServerFormDialog";
+import { formatShortUptime, MiniUsageBar } from "./servers/ServerMetricCells";
+import { STATUS_VARIANT, type Server } from "./servers/types";
 
-export interface Server {
-  id: number;
-  name: string;
-  ip_address: string;
-  ssh_port: number;
-  ssh_user: string;
-  provider: string | null;
-  status: "online" | "offline" | "unknown";
-  cyberpanel_version?: string | null;
-}
-
-const serverSchema = z.object({
-  name: z.string().min(1, "Name is required").max(100),
-  ip_address: z.string().min(1, "IP/hostname is required"),
-  ssh_port: z.coerce.number().int().min(1).max(65535).default(22),
-  ssh_user: z.string().min(1, "SSH user is required").default("root"),
-  ssh_private_key: z
-    .string()
-    .optional()
-    .refine(
-      (val) => !val || isValidPemPrivateKey(val),
-      "SSH key must be a valid PEM/OpenSSH private key (-----BEGIN ... PRIVATE KEY-----)",
-    ),
-  provider: z.string().optional().or(z.literal("")),
-  // Panel credentials (CyberPanel / control panel)
-  panel_url: z.string().optional().or(z.literal("")),
-  panel_username: z.string().optional().or(z.literal("")),
-  panel_password: z.string().optional(),
-});
-type ServerForm = z.infer<typeof serverSchema>;
-
-interface PanelCredentials {
-  url?: string;
-  username: string;
-  password?: string;
-}
-
-const STATUS_VARIANT: Record<string, "success" | "destructive" | "secondary"> =
-  {
-    online: "success",
-    offline: "destructive",
-    unknown: "secondary",
-  };
-
-export function ServerFormDialog({
-  open,
-  onOpenChange,
-  initial,
-  onSuccess,
-}: {
-  open: boolean;
-  onOpenChange: (o: boolean) => void;
-  initial?: Server;
-  onSuccess: () => void;
-}) {
-  const [panelExpanded, setPanelExpanded] = useState(false);
-  const [clearSshKey, setClearSshKey] = useState(false);
-  useEffect(() => {
-    setClearSshKey(false);
-  }, [open, initial?.id]);
-
-  const {
-    register,
-    handleSubmit,
-    reset,
-    setError,
-    formState: { errors, isSubmitting },
-  } = useForm<ServerForm>({
-    resolver: zodResolver(serverSchema),
-    defaultValues: {
-      name: initial?.name ?? "",
-      ip_address: initial?.ip_address ?? "",
-      ssh_port: initial?.ssh_port ?? 22,
-      ssh_user: initial?.ssh_user ?? "root",
-      provider: initial?.provider ?? "",
-      ssh_private_key: "",
-      panel_url: "",
-      panel_username: "",
-      panel_password: "",
-    },
-  });
-
-  // Pre-load existing panel credentials when editing
-  useQuery({
-    queryKey: ["server-cyberpanel", initial?.id],
-    enabled: !!initial?.id,
-    queryFn: async () => {
-      try {
-        const data = await api.get<PanelCredentials>(
-          `/servers/${initial!.id}/cyberpanel/credentials`,
-        );
-        if (data) {
-          // Patch the form fields without resetting others
-          reset((prev) => ({
-            ...prev,
-            panel_url: data.url ?? "",
-            panel_username: data.username ?? "",
-            panel_password: "",
-          }));
-          if (data.url || data.username) setPanelExpanded(true);
-        }
-      } catch {
-        // No credentials stored yet — that's fine
-      }
-      return null;
-    },
-  });
-
-  async function onSubmit(data: ServerForm) {
-    try {
-      const payload: Record<string, unknown> = {
-        name: data.name,
-        ip_address: data.ip_address,
-        ssh_port: data.ssh_port,
-        ssh_user: data.ssh_user,
-        provider: data.provider || undefined,
-      };
-      if (data.ssh_private_key) {
-        payload.ssh_private_key = data.ssh_private_key;
-      } else if (initial && clearSshKey) {
-        payload.ssh_private_key = "";
-      }
-      let serverId: number;
-      if (initial) {
-        await api.put(`/servers/${initial.id}`, payload);
-        serverId = initial.id;
-        toast({ title: "Server updated" });
-      } else {
-        const created = await api.post<{ id: number }>("/servers", payload);
-        serverId = created.id;
-        toast({ title: "Server created" });
-      }
-      // Save panel credentials if any credential fields are filled
-      const hasPanelCreds =
-        (data.panel_url && data.panel_url.trim()) ||
-        (data.panel_username && data.panel_username.trim()) ||
-        (data.panel_password && data.panel_password.trim());
-      if (hasPanelCreds) {
-        const panelPayload: Record<string, string> = {};
-        if (data.panel_url) panelPayload.url = data.panel_url.trim();
-        if (data.panel_username)
-          panelPayload.username = data.panel_username.trim();
-        if (data.panel_password)
-          panelPayload.password = data.panel_password.trim();
-        try {
-          await api.put(
-            `/servers/${serverId}/cyberpanel/credentials`,
-            panelPayload,
-          );
-        } catch {
-          toast({
-            title: "Panel credentials could not be saved",
-            variant: "destructive",
-          });
-        }
-      }
-      reset();
-      onSuccess();
-      onOpenChange(false);
-    } catch (err) {
-      const message =
-        err instanceof Error ? err.message : "Save failed. Please try again.";
-      setError("root", { message });
-    }
-  }
-
-  return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-lg">
-        <DialogHeader>
-          <DialogTitle>{initial ? "Edit Server" : "New Server"}</DialogTitle>
-        </DialogHeader>
-
-        <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
-          <div className="space-y-1">
-            <Label htmlFor="s-name">Name *</Label>
-            <Input
-              id="s-name"
-              {...register("name")}
-              placeholder="Production Web 01"
-            />
-            {errors.name && (
-              <p className="text-xs text-destructive">{errors.name.message}</p>
-            )}
-          </div>
-
-          <div className="grid grid-cols-3 gap-3">
-            <div className="col-span-2 space-y-1">
-              <Label htmlFor="s-ip">IP / Hostname *</Label>
-              <Input
-                id="s-ip"
-                {...register("ip_address")}
-                placeholder="192.168.1.100"
-                className="font-mono"
-              />
-              {errors.ip_address && (
-                <p className="text-xs text-destructive">
-                  {errors.ip_address.message}
-                </p>
-              )}
-            </div>
-            <div className="space-y-1">
-              <Label htmlFor="s-port">SSH Port</Label>
-              <Input
-                id="s-port"
-                type="number"
-                {...register("ssh_port")}
-                placeholder="22"
-                className="font-mono"
-              />
-            </div>
-          </div>
-
-          <div className="grid grid-cols-2 gap-3">
-            <div className="space-y-1">
-              <Label htmlFor="s-user">SSH User *</Label>
-              <Input
-                id="s-user"
-                {...register("ssh_user")}
-                placeholder="root"
-                className="font-mono"
-              />
-              {errors.ssh_user && (
-                <p className="text-xs text-destructive">
-                  {errors.ssh_user.message}
-                </p>
-              )}
-            </div>
-            <div className="space-y-1">
-              <Label htmlFor="s-provider">Provider</Label>
-              <Input
-                id="s-provider"
-                {...register("provider")}
-                placeholder="DigitalOcean, AWS…"
-              />
-            </div>
-          </div>
-
-          <div className="space-y-1">
-            <Label htmlFor="s-key">
-              SSH Private Key
-              {initial && (
-                <span className="ml-1 text-muted-foreground font-normal">
-                  (leave blank to keep current)
-                </span>
-              )}
-            </Label>
-            <Textarea
-              id="s-key"
-              {...register("ssh_private_key")}
-              rows={6}
-              disabled={clearSshKey}
-              placeholder="-----BEGIN OPENSSH PRIVATE KEY-----"
-              className="font-mono resize-y"
-            />
-            {errors.ssh_private_key && (
-              <p className="text-xs text-destructive">
-                {errors.ssh_private_key.message}
-              </p>
-            )}
-            <p className="text-xs text-muted-foreground">
-              Leave blank to use the global SSH key configured in Settings.
-            </p>
-            {initial && (
-              <label className="flex items-center gap-2 text-xs text-muted-foreground pt-1 cursor-pointer">
-                <Checkbox
-                  checked={clearSshKey}
-                  onCheckedChange={(checked) => setClearSshKey(checked === true)}
-                />
-                <span>
-                  Clear stored per-server SSH key (fall back to global key)
-                </span>
-              </label>
-            )}
-          </div>
-          {/* Panel Credentials (collapsible) */}
-          <div className="border rounded-lg">
-            <button
-              type="button"
-              className="flex items-center justify-between w-full px-3 py-2.5 text-sm font-medium text-left hover:bg-muted/40 transition-colors rounded-lg"
-              onClick={() => setPanelExpanded((v) => !v)}
-            >
-              <span>
-                Panel Credentials{" "}
-                <span className="font-normal text-muted-foreground">
-                  (CyberPanel, etc.)
-                </span>
-              </span>
-              {panelExpanded ? (
-                <ChevronUp className="h-4 w-4 text-muted-foreground" />
-              ) : (
-                <ChevronDown className="h-4 w-4 text-muted-foreground" />
-              )}
-            </button>
-            {panelExpanded && (
-              <div className="px-3 pb-3 space-y-3 border-t pt-3">
-                <div className="space-y-1">
-                  <Label htmlFor="s-panel-url">Panel URL</Label>
-                  <Input
-                    id="s-panel-url"
-                    {...register("panel_url")}
-                    placeholder="https://cp.example.com:8090"
-                    className="font-mono"
-                  />
-                </div>
-                <div className="grid grid-cols-2 gap-3">
-                  <div className="space-y-1">
-                    <Label htmlFor="s-panel-user">Username</Label>
-                    <Input
-                      id="s-panel-user"
-                      {...register("panel_username")}
-                      placeholder="admin"
-                      autoComplete="off"
-                    />
-                  </div>
-                  <div className="space-y-1">
-                    <Label htmlFor="s-panel-pass">
-                      Password
-                      {initial && (
-                        <span className="ml-1 text-xs text-muted-foreground font-normal">
-                          (leave blank to keep)
-                        </span>
-                      )}
-                    </Label>
-                    <Input
-                      id="s-panel-pass"
-                      type="password"
-                      {...register("panel_password")}
-                      placeholder="••••••••"
-                      autoComplete="new-password"
-                    />
-                  </div>
-                </div>
-              </div>
-            )}
-          </div>
-          {errors.root?.message && (
-            <p role="alert" className="text-sm text-destructive">
-              {errors.root.message}
-            </p>
-          )}
-          <DialogFooter>
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => onOpenChange(false)}
-            >
-              Cancel
-            </Button>
-            <Button type="submit" disabled={isSubmitting}>
-              {isSubmitting ? "Saving…" : initial ? "Update" : "Create"}
-            </Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
-  );
-}
-
-interface SshHealth {
-  active: number;
-  idle: number;
-  total: number;
-  maxConnections: number;
-  status: "healthy" | "busy" | "empty";
-}
-
-function SshHealthCell({ serverId }: { serverId: number }) {
-  const { data } = useQuery<SshHealth>({
-    queryKey: ["ssh-health", serverId],
-    queryFn: () => api.get(`/servers/${serverId}/ssh-health`),
-    staleTime: 30_000,
-    retry: false,
-  });
-
-  if (!data) return <span className="text-muted-foreground">—</span>;
-
-  const statusClass =
-    data.status === "healthy"
-      ? "text-success"
-      : data.status === "busy"
-        ? "text-warning"
-        : "text-muted-foreground";
-
-  return (
-    <span className={`text-xs font-mono ${statusClass}`}>
-      {data.active}/{data.total}
-    </span>
-  );
-}
+export { ServerFormDialog };
+export type { Server };
 
 export function ServersPage() {
   const qc = useQueryClient();
@@ -451,6 +49,10 @@ export function ServersPage() {
   const [page, setPage] = useState(1);
   const [search, setSearch] = useState("");
   const [searchInput, setSearchInput] = useState("");
+  const [panelCredsModal, setPanelCredsModal] = useState<{
+    serverName: string;
+    creds: PanelCredentials;
+  } | null>(null);
 
   // ── Selection State ──────────────────────────────────────────────────────
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
@@ -509,13 +111,26 @@ export function ServersPage() {
       }>(`/servers/${id}/test-connection`, {}),
     onSuccess: (result, id) => {
       qc.invalidateQueries({ queryKey: ["servers"] });
+      qc.invalidateQueries({ queryKey: ["ssh-health", id] });
+      if (!result.success) {
+        toast({
+          title: `Server #${id} is unreachable`,
+          description: result.message || "SSH connection test failed.",
+          variant: "destructive",
+        });
+        return;
+      }
       const versionLine = result.cyberpanelVersion
         ? ` · CyberPanel ${result.cyberpanelVersion}`
         : "";
       toast({ title: `Server #${id} is reachable${versionLine}` });
     },
-    onError: () =>
-      toast({ title: "Connection test failed", variant: "destructive" }),
+    onError: (err) =>
+      toast({
+        title: "Connection test failed",
+        description: err instanceof Error ? err.message : undefined,
+        variant: "destructive",
+      }),
   });
 
   const bulkTestConnection = useMutation({
@@ -528,9 +143,18 @@ export function ServersPage() {
             message: string;
             cyberpanelVersion?: string;
           }>(`/servers/${id}/test-connection`, {});
-          results.push({ id, success: true, version: res.cyberpanelVersion });
-        } catch {
-          results.push({ id, success: false });
+          results.push({
+            id,
+            success: Boolean(res.success),
+            message: res.message,
+            version: res.cyberpanelVersion,
+          });
+        } catch (err) {
+          results.push({
+            id,
+            success: false,
+            message: err instanceof Error ? err.message : "Request failed",
+          });
         }
       }
       return results;
@@ -542,25 +166,31 @@ export function ServersPage() {
       if (failedCount === 0) {
         toast({ title: `Tested ${results.length} servers: All reachable` });
       } else {
+        const firstErr = results.find((r) => !r.success)?.message;
         toast({
           title: `Tested ${results.length} servers`,
-          description: `${results.length - failedCount} reachable, ${failedCount} unreachable`,
+          description: `${results.length - failedCount} reachable, ${failedCount} unreachable${firstErr ? ` (${firstErr})` : ""}`,
           variant: failedCount === results.length ? "destructive" : "default",
         });
       }
     },
+    onError: () =>
+      toast({
+        title: "Bulk connection test failed",
+        variant: "destructive",
+      }),
   });
 
   function invalidate() {
     qc.invalidateQueries({ queryKey: ["servers"] });
   }
 
-  async function handleOpenPanel(id: number) {
+  async function handleOpenPanel(server: Server) {
     try {
       const creds = await api.get<PanelCredentials>(
-        `/servers/${id}/cyberpanel/credentials`,
+        `/servers/${server.id}/cyberpanel/credentials`,
       );
-      if (creds?.url) window.open(creds.url, "_blank", "noopener,noreferrer");
+      setPanelCredsModal({ serverName: server.name, creds });
       if (creds?.password) {
         try {
           await navigator.clipboard.writeText(creds.password);
@@ -568,14 +198,6 @@ export function ServersPage() {
           /* clipboard not available */
         }
       }
-      toast({
-        title: creds?.url
-          ? `Opening panel for server #${id}`
-          : `No panel URL configured`,
-        description: creds?.password
-          ? "Password copied to clipboard"
-          : undefined,
-      });
     } catch {
       toast({
         title: "No panel credentials configured",
@@ -610,6 +232,31 @@ export function ServersPage() {
     }
   };
 
+  const pollTelemetry = useMutation({
+    mutationFn: (id: number) =>
+      api.post<{ alerts?: Array<{ type: string; message: string }> }>(
+        `/servers/${id}/poll-telemetry`,
+        {},
+      ),
+    onSuccess: (res, id) => {
+      void qc.invalidateQueries({ queryKey: ["servers"] });
+      void qc.invalidateQueries({ queryKey: ["server", String(id)] });
+      void qc.invalidateQueries({ queryKey: ["server-stats", id] });
+      const offlineAlert = res?.alerts?.find((a) => a.type === "offline");
+      if (offlineAlert) {
+        toast({
+          title: `Telemetry probe failed for server #${id}`,
+          description: offlineAlert.message,
+          variant: "destructive",
+        });
+        return;
+      }
+      toast({ title: `Telemetry refreshed for server #${id}` });
+    },
+    onError: () =>
+      toast({ title: "Telemetry refresh failed", variant: "destructive" }),
+  });
+
   const columns: Column<Server>[] = [
     {
       header: "",
@@ -622,78 +269,175 @@ export function ServersPage() {
       ),
     },
     {
-      header: "Name",
+      header: "Server",
       render: (s) => (
-        <Link
-          to={`/servers/${s.id}`}
-          className="font-medium hover:text-primary transition-colors"
-        >
-          {s.name}
-        </Link>
+        <div className="space-y-0.5">
+          <Link
+            to={`/servers/${s.id}`}
+            className="font-medium hover:text-primary transition-colors block"
+          >
+            {s.name}
+          </Link>
+          <div className="text-xs font-mono text-muted-foreground">
+            {s.ip_address}
+            {s.os_name ? ` · ${s.os_name}` : s.provider ? ` · ${s.provider}` : ""}
+          </div>
+        </div>
       ),
-    },
-    {
-      header: "IP Address",
-      render: (s) => (
-        <span className="font-mono text-muted-foreground">
-          {s.ip_address}:{s.ssh_port}
-        </span>
-      ),
-    },
-    {
-      header: "SSH User",
-      render: (s) => (
-        <span className="font-mono text-muted-foreground">{s.ssh_user}</span>
-      ),
-    },
-    {
-      header: "Provider",
-      render: (s) => (
-        <span className="text-muted-foreground">{s.provider ?? "—"}</span>
-      ),
-    },
-    {
-      header: "Panel",
-      render: (s) => {
-        if (!s.cyberpanel_version) {
-          return <span className="text-muted-foreground">—</span>;
-        }
-        let trimmed = s.cyberpanel_version.trim();
-        if (trimmed.startsWith('"') && trimmed.endsWith('"')) {
-          try {
-            const parsed = JSON.parse(trimmed);
-            if (typeof parsed === "string") {
-              trimmed = parsed.trim();
-            }
-          } catch {
-            // fallback
-          }
-        }
-        let displayVersion = trimmed;
-        if (trimmed.startsWith("{")) {
-          try {
-            const parsed = JSON.parse(trimmed);
-            if (parsed && typeof parsed === "object" && parsed.version) {
-              displayVersion = parsed.version;
-            }
-          } catch {
-            // fallback
-          }
-        }
-        return <Badge variant="info">CP {displayVersion}</Badge>;
-      },
     },
     {
       header: "Status",
       render: (s) => (
-        <Badge variant={STATUS_VARIANT[s.status] ?? "secondary"}>
-          {s.status}
-        </Badge>
+        <div className="flex items-center gap-1.5 flex-wrap">
+          <Badge variant={STATUS_VARIANT[s.status] ?? "secondary"}>
+            {s.status}
+          </Badge>
+          {(s.failed_services_count ?? 0) > 0 && (
+            <Badge
+              variant="destructive"
+              className="text-xs"
+              title={s.failed_services?.join(", ")}
+            >
+              {s.failed_services_count} failed
+            </Badge>
+          )}
+        </div>
       ),
     },
     {
-      header: "SSH Pool",
-      render: (s) => <SshHealthCell serverId={s.id} />,
+      header: "Memory",
+      render: (s) => {
+        if (!s.memory_total_mb || s.memory_used_mb === null || s.memory_used_mb === undefined) {
+          return <span className="text-xs text-muted-foreground">—</span>;
+        }
+        const pct = Math.round((s.memory_used_mb / s.memory_total_mb) * 100);
+        return (
+          <div className="space-y-1">
+            <div className="text-xs font-mono tabular-nums">
+              {(s.memory_used_mb / 1024).toFixed(1)}/{(s.memory_total_mb / 1024).toFixed(0)} GB
+            </div>
+            <MiniUsageBar pct={pct} />
+          </div>
+        );
+      },
+    },
+    {
+      header: "Disk",
+      render: (s) => {
+        const hasDisk =
+          s.disk_total_gb && s.disk_used_gb !== null && s.disk_used_gb !== undefined;
+        const pct = hasDisk
+          ? Math.round((s.disk_used_gb! / s.disk_total_gb!) * 100)
+          : null;
+        return (
+          <div className="space-y-1">
+            {hasDisk && pct !== null ? (
+              <>
+                <div className="text-xs font-mono tabular-nums">
+                  {s.disk_used_gb!.toFixed(0)}/{s.disk_total_gb!.toFixed(0)} GB
+                </div>
+                <MiniUsageBar pct={pct} />
+              </>
+            ) : (
+              <span className="text-xs text-muted-foreground">—</span>
+            )}
+            {s.raid_status === "degraded" && (
+              <Badge
+                variant="destructive"
+                className="text-xs px-1.5 py-0"
+                title={s.raid_detail ?? undefined}
+              >
+                RAID Degraded
+              </Badge>
+            )}
+            {s.smart_status === "failed" && (
+              <Badge variant="destructive" className="text-xs px-1.5 py-0">
+                SMART Failed
+              </Badge>
+            )}
+          </div>
+        );
+      },
+    },
+    {
+      header: "CPU",
+      render: (s) => {
+        if (s.cpu_usage === null || s.cpu_usage === undefined) {
+          return <span className="text-xs text-muted-foreground">—</span>;
+        }
+        return (
+          <div className="text-xs font-mono space-y-0.5 tabular-nums">
+            <div>{Math.round(s.cpu_usage)}%</div>
+            {s.load_1m !== null && s.load_1m !== undefined && (
+              <div className="text-muted-foreground">
+                Load {s.load_1m.toFixed(2)}
+                {s.cpu_cores ? ` · ${s.cpu_cores}c` : ""}
+              </div>
+            )}
+          </div>
+        );
+      },
+    },
+    {
+      header: "Uptime",
+      render: (s) => {
+        if (s.uptime_seconds === null || s.uptime_seconds === undefined) {
+          return <span className="text-xs text-muted-foreground">—</span>;
+        }
+        return (
+          <div className="text-xs space-y-0.5">
+            <div className="font-medium font-mono tabular-nums">
+              {formatShortUptime(s.uptime_seconds)}
+            </div>
+            {s.last_reboot_at && (
+              <div
+                className="text-muted-foreground text-xs"
+                title={new Date(s.last_reboot_at).toLocaleString()}
+              >
+                {new Date(s.last_reboot_at).toLocaleDateString()}
+              </div>
+            )}
+          </div>
+        );
+      },
+    },
+    {
+      header: "Updates",
+      render: (s) => {
+        const sec = s.pending_security_updates ?? 0;
+        const tot = s.pending_updates;
+        let cpLabel: string | null = null;
+        if (s.cyberpanel_version) {
+          cpLabel = s.cyberpanel_version.replace(/^["']|["']$/g, "").trim();
+        }
+        return (
+          <div className="flex items-center gap-1 flex-wrap">
+            {cpLabel && (
+              <Badge variant="info" className="text-xs">
+                CP {cpLabel}
+              </Badge>
+            )}
+            {s.reboot_required && (
+              <Badge variant="warning" className="text-xs">
+                Reboot required
+              </Badge>
+            )}
+            {sec > 0 ? (
+              <Badge variant="destructive" className="text-xs">
+                {sec} security
+              </Badge>
+            ) : tot !== null && tot !== undefined && tot > 0 ? (
+              <Badge variant="secondary" className="text-xs">
+                {tot} updates
+              </Badge>
+            ) : tot === 0 ? (
+              <Badge variant="success" className="text-xs">
+                Up to date
+              </Badge>
+            ) : null}
+          </div>
+        );
+      },
     },
   ];
 
@@ -703,7 +447,14 @@ export function ServersPage() {
         title="Servers"
         onCreate={isAdmin ? () => setCreateOpen(true) : undefined}
         createLabel="New Server"
-      />
+      >
+        <Button variant="outline" size="sm" asChild>
+          <Link to="/maintenance-windows">
+            <Calendar className="h-3.5 w-3.5 mr-1.5" />
+            Maintenance
+          </Link>
+        </Button>
+      </PageHeader>
 
       <SearchBar
         value={searchInput}
@@ -747,52 +498,46 @@ export function ServersPage() {
           <Checkbox checked={isAllSelected} onCheckedChange={toggleAll} />
         }
         renderActions={(s) => (
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button
-                variant="ghost"
-                size="icon"
-                className="h-8 w-8"
-                aria-label={`Actions for ${s.name}`}
-              >
-                <MoreHorizontal className="h-4 w-4" />
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end">
-              <DropdownMenuItem asChild>
-                <Link to={`/servers/${s.id}`} className="flex items-center">
-                  <ServerIcon className="h-4 w-4 mr-2" />
-                  View Details
-                </Link>
-              </DropdownMenuItem>
-              <DropdownMenuItem
-                onClick={() => testConnection.mutate(s.id)}
-                disabled={testConnection.isPending}
-              >
-                <Plug className="h-4 w-4 mr-2" />
-                Test Connection
-              </DropdownMenuItem>
-              <DropdownMenuItem onClick={() => handleOpenPanel(s.id)}>
-                <ExternalLink className="h-4 w-4 mr-2" />
-                Open Panel
-              </DropdownMenuItem>
-              {isAdmin && (
-                <DropdownMenuItem onClick={() => setEditTarget(s)}>
-                  <Pencil className="h-4 w-4 mr-2" />
-                  Edit
-                </DropdownMenuItem>
-              )}
-              {isAdmin && (
-                <DropdownMenuItem
-                  className="text-destructive focus:text-destructive"
-                  onClick={() => setDeleteTarget(s)}
-                >
-                  <Trash2 className="h-4 w-4 mr-2" />
-                  Delete
-                </DropdownMenuItem>
-              )}
-            </DropdownMenuContent>
-          </DropdownMenu>
+          <div className="flex items-center justify-end gap-0.5">
+            <ActionIconButton
+              icon={Activity}
+              label={`Refresh Telemetry for ${s.name}`}
+              tooltip="Refresh telemetry"
+              loading={pollTelemetry.isPending && pollTelemetry.variables === s.id}
+              onClick={() => pollTelemetry.mutate(s.id)}
+            />
+            <ActionIconButton
+              icon={Plug}
+              label={`Test Connection for ${s.name}`}
+              tooltip="Test connection"
+              tone="primary"
+              loading={testConnection.isPending && testConnection.variables === s.id}
+              onClick={() => testConnection.mutate(s.id)}
+            />
+            <ActionIconButton
+              icon={ExternalLink}
+              label={`Open Panel for ${s.name}`}
+              tooltip="Open control panel"
+              onClick={() => void handleOpenPanel(s)}
+            />
+            {isAdmin && (
+              <ActionIconButton
+                icon={Pencil}
+                label={`Edit ${s.name}`}
+                tooltip="Edit server"
+                onClick={() => setEditTarget(s)}
+              />
+            )}
+            {isAdmin && (
+              <ActionIconButton
+                icon={Trash2}
+                label={`Delete ${s.name}`}
+                tooltip="Delete server"
+                tone="destructive"
+                onClick={() => setDeleteTarget(s)}
+              />
+            )}
+          </div>
         )}
       />
 
@@ -862,6 +607,16 @@ export function ServersPage() {
           },
         ]}
       />
+
+      {panelCredsModal && (
+        <PanelCredentialsDialog
+          key={`${panelCredsModal.creds.username}-${panelCredsModal.creds.url ?? ""}`}
+          open
+          onOpenChange={(o) => !o && setPanelCredsModal(null)}
+          serverName={panelCredsModal.serverName}
+          creds={panelCredsModal.creds}
+        />
+      )}
     </div>
   );
 }

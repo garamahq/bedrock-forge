@@ -1,6 +1,7 @@
 import React from "react";
-import { AlertCircle, CheckCircle2, Clock, Globe, Shield, Type } from "lucide-react";
+import { Globe, Shield, Type } from "lucide-react";
 import { isMonitorWorking } from "@bedrock-forge/shared";
+import { StatusIcon } from "@/components/ui/status-icon";
 import type { Monitor } from "../types";
 
 export function StatusDot({
@@ -11,26 +12,32 @@ export function StatusDot({
   isUp?: boolean | null;
 }): React.ReactElement {
   if (status === null && (isUp === null || isUp === undefined)) {
-    return <Clock className="h-3.5 w-3.5 text-muted-foreground/60 inline-block shrink-0" />;
+    return <StatusIcon status="pending" size="sm" />;
   }
   return isMonitorWorking({ last_status: status, last_is_up: isUp }) ? (
-    <CheckCircle2 className="h-3.5 w-3.5 text-muted-foreground inline-block shrink-0" />
+    <StatusIcon status="up" size="sm" />
   ) : (
-    <AlertCircle className="h-3.5 w-3.5 text-destructive inline-block shrink-0" />
+    <StatusIcon status="down" size="sm" />
   );
 }
 
 export function SslBadge({
   monitor,
 }: {
-  monitor: Monitor;
+  monitor: Pick<Monitor, "check_ssl" | "ssl_days_remaining" | "ssl_issuer">;
 }): React.ReactElement | null {
   if (!monitor.check_ssl) return null;
   const days = monitor.ssl_days_remaining;
   if (days === null) {
     return (
-      <span title="SSL check pending">
-        <Shield className="h-3 w-3 text-muted-foreground" />
+      <span
+        role="img"
+        title="SSL check pending"
+        aria-label="SSL check pending"
+        className="inline-flex items-center"
+      >
+        <Shield className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
+        <span className="sr-only">SSL pending</span>
       </span>
     );
   }
@@ -39,13 +46,15 @@ export function SslBadge({
       ? "text-destructive"
       : days <= 30
         ? "text-warning"
-        : "text-muted-foreground";
+        : "text-success";
+  const label = `SSL: ${days}d remaining${monitor.ssl_issuer ? ` · ${monitor.ssl_issuer}` : ""}`;
   return (
     <span
-      title={`SSL: ${days}d remaining${monitor.ssl_issuer ? " · " + monitor.ssl_issuer : ""}`}
-      className={`flex items-center gap-0.5 text-xs font-medium tabular-nums ${color}`}
+      title={label}
+      aria-label={label}
+      className={`inline-flex items-center gap-0.5 text-xs font-medium tabular-nums ${color}`}
     >
-      <Shield className="h-3 w-3" />
+      <Shield className="h-3.5 w-3.5" aria-hidden="true" />
       {days}d
     </span>
   );
@@ -54,21 +63,36 @@ export function SslBadge({
 export function DnsBadge({
   monitor,
 }: {
-  monitor: Monitor;
+  monitor: Pick<Monitor, "check_dns" | "dns_resolves">;
 }): React.ReactElement | null {
   if (!monitor.check_dns) return null;
   if (monitor.dns_resolves === null) {
     return (
-      <span title="DNS check pending">
-        <Globe className="h-3 w-3 text-muted-foreground" />
+      <span
+        role="img"
+        title="DNS check pending"
+        aria-label="DNS check pending"
+        className="inline-flex items-center"
+      >
+        <Globe className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
+        <span className="sr-only">DNS pending</span>
       </span>
     );
   }
+  const ok = monitor.dns_resolves;
+  const title = ok ? "DNS: resolves" : "DNS: FAILED";
   return (
-    <span title={`DNS: ${monitor.dns_resolves ? "resolves" : "FAILED"}`}>
+    <span
+      role="img"
+      title={title}
+      aria-label={title}
+      className="inline-flex items-center"
+    >
       <Globe
-        className={`h-3 w-3 ${monitor.dns_resolves ? "text-muted-foreground" : "text-destructive"}`}
+        className={`h-3.5 w-3.5 ${ok ? "text-success" : "text-destructive"}`}
+        aria-hidden="true"
       />
+      <span className="sr-only">{ok ? "DNS OK" : "DNS failed"}</span>
     </span>
   );
 }
@@ -76,23 +100,36 @@ export function DnsBadge({
 export function KeywordBadge({
   monitor,
 }: {
-  monitor: Monitor;
+  monitor: Pick<Monitor, "check_keyword" | "keyword" | "keyword_found">;
 }): React.ReactElement | null {
   if (!monitor.check_keyword || !monitor.keyword) return null;
   if (monitor.keyword_found === null) {
     return (
-      <span title="Keyword check pending">
-        <Type className="h-3 w-3 text-muted-foreground" />
+      <span
+        role="img"
+        title={`Keyword "${monitor.keyword}": pending`}
+        aria-label={`Keyword "${monitor.keyword}": pending`}
+        className="inline-flex items-center"
+      >
+        <Type className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
+        <span className="sr-only">Keyword pending</span>
       </span>
     );
   }
+  const found = monitor.keyword_found;
+  const title = `Keyword "${monitor.keyword}": ${found ? "found" : "NOT FOUND"}`;
   return (
     <span
-      title={`Keyword "${monitor.keyword}": ${monitor.keyword_found ? "found" : "NOT FOUND"}`}
+      role="img"
+      title={title}
+      aria-label={title}
+      className="inline-flex items-center"
     >
       <Type
-        className={`h-3 w-3 ${monitor.keyword_found ? "text-success" : "text-destructive"}`}
+        className={`h-3.5 w-3.5 ${found ? "text-success" : "text-destructive"}`}
+        aria-hidden="true"
       />
+      <span className="sr-only">{found ? "Keyword found" : "Keyword missing"}</span>
     </span>
   );
 }

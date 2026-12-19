@@ -1,7 +1,6 @@
-import { join } from "path";
+import { resolveRemoteScriptsDir } from "@bedrock-forge/shared/remote-scripts";
 
-// Resolves to apps/worker/scripts/ from both dev (src/config/) and prod (dist/config/)
-const DEFAULT_SCRIPTS_PATH = join(__dirname, "..", "..", "scripts");
+const DEFAULT_SCRIPTS_PATH = resolveRemoteScriptsDir(__dirname);
 
 function parsePositiveInt(raw: string | undefined, fallback: number): number {
   if (!raw) return fallback;

@@ -1,4 +1,8 @@
-import type { SecurityFinding } from "@bedrock-forge/shared";
+import {
+  compareWpVersions,
+  normalizeCyberPanelVersionString,
+  type SecurityFinding,
+} from "@bedrock-forge/shared";
 import { makeFinding } from "./scoring";
 
 type Executor = {
@@ -43,6 +47,59 @@ export async function runSshAudit(exec: Executor): Promise<SecurityFinding[]> {
         content: stdout,
       });
     }
+  }
+
+  // 1b. Inspect non-/home accounts in /etc/passwd (e.g. /var/www/.ssh, /var/mail/.ssh)
+  const { stdout: nonHomePasswd } = await exec.execute(
+    `awk -F: '$6 != "" && $6 != "/" && $6 != "/root" && $6 !~ /^\\/home\\// {print $1":"$3":"$6":"$7}' /etc/passwd 2>/dev/null || true`,
+  );
+  const serviceKeyAccounts: Array<{
+    user: string;
+    uid: number;
+    path: string;
+    keyCount: number;
+  }> = [];
+  for (const row of nonHomePasswd.split("\n").map((l) => l.trim()).filter(Boolean)) {
+    const [acctUser, uidStr, homeDir, loginShell] = row.split(":");
+    if (!acctUser || !homeDir || !homeDir.startsWith("/")) continue;
+    const keyPath = `${homeDir.replace(/\/+$/, "")}/.ssh/authorized_keys`;
+    const { stdout: svcKeysRaw } = await exec.execute(
+      `cat '${keyPath.replace(/'/g, "'\\''")}' 2>/dev/null || true`,
+    );
+    const parsedKeys = svcKeysRaw
+      .split("\n")
+      .map((l) => l.trim())
+      .filter((l) => l && !l.startsWith("#"));
+    if (parsedKeys.length === 0) continue;
+
+    const uid = parseInt(uidStr ?? "65534", 10);
+    const isNonLoginShell = /(nologin|false|sync)$/i.test(loginShell ?? "");
+    if ((uid > 0 && uid < 1000) || isNonLoginShell) {
+      serviceKeyAccounts.push({
+        user: acctUser,
+        uid,
+        path: keyPath,
+        keyCount: parsedKeys.length,
+      });
+    } else {
+      allKeyFiles.push({ path: keyPath, content: svcKeysRaw });
+    }
+  }
+
+  for (const svc of serviceKeyAccounts) {
+    findings.push(
+      makeFinding(
+        "critical",
+        "AUTHORIZED_KEYS",
+        `Hidden SSH authorized_keys found on service account "${svc.user}" (${svc.path})`,
+        `System/service account "${svc.user}" (UID ${svc.uid}) has ${svc.keyCount} SSH public key(s) in ${svc.path}. Attackers frequently plant persistence keys in /var/www/.ssh or /var/mail/.ssh.`,
+        {
+          remediation: `Remove ${svc.path} immediately, lock "${svc.user}" shell to /usr/sbin/nologin, and audit recent SSH logins.`,
+          resource: svc.path,
+          metadata: { user: svc.user, uid: svc.uid, key_count: svc.keyCount },
+        },
+      ),
+    );
   }
 
   for (const { path, content } of allKeyFiles) {
@@ -759,21 +816,35 @@ export async function runMalwareScan(
   }
 
   // 3. Pattern-based scan (always runs — no tool dependency)
+  const grepExcludeDirs =
+    "--exclude-dir=node_modules --exclude-dir=vendor --exclude-dir=.git --exclude-dir=cache --exclude-dir=.cache --exclude-dir=wp-includes --exclude-dir=wp-admin --exclude-dir=upgrade-temp-backup";
+
   const suspiciousPatterns = [
     { name: "base64_decode eval", pattern: "eval\\s*\\(\\s*base64_decode\\s*\\(" },
     { name: "gzinflate eval chain", pattern: "eval\\s*\\(\\s*gzinflate\\s*\\(" },
     { name: "assert execution", pattern: "assert\\s*\\(\\s*base64_decode\\s*\\(" },
     { name: "POST webshell dispatch", pattern: "\\$_POST\\[['\"][a-zA-Z0-9_-]+['\"]\\]\\(\\$_POST" },
     {
-      name: "c99/r57/WSO webshell signature",
-      pattern: "FilesMan|c99shell|r57shell|WSOset",
+      name: "c99/r57/WSO/php2shell/Alfa/b374k webshell signature",
+      pattern:
+        "FilesMan|c99shell|r57shell|WSOset|php2shell|AlfaTeam|alfacgiapi|b374k|p0wny@shell|AnonymousFox",
     },
     { name: "system execution from query", pattern: "system\\(\\$_GET\\[" },
+    {
+      name: "indirect callback execution with superglobal",
+      pattern:
+        "(call_user_func|call_user_func_array|array_map|array_filter|usort|register_shutdown_function|create_function)[[:space:]]*\\([^;]{0,120}\\$_(GET|POST|REQUEST|COOKIE)",
+    },
+    {
+      name: "obfuscated chr()/pack()/preg_replace(/e) backdoor chain",
+      pattern:
+        "(chr[[:space:]]*\\([[:space:]]*[0-9]+[[:space:]]*\\)[[:space:]]*\\.){4,}|pack[[:space:]]*\\([[:space:]]*['\"]H\\*['\"]|preg_replace[[:space:]]*\\([[:space:]]*['\"][^'\"]*/[a-z]*e",
+    },
   ];
 
   for (const { name, pattern } of suspiciousPatterns) {
     const { stdout: matches } = await exec.execute(
-      `grep -rl --exclude-dir=vendor --exclude-dir=wp-includes --exclude-dir=wp-admin --exclude-dir=upgrade-temp-backup -E "${pattern}" /home/*/public_html --include="*.php" 2>/dev/null | head -20 || true`,
+      `grep -rl ${grepExcludeDirs} -E "${pattern}" /home/*/public_html --include="*.php" 2>/dev/null | head -20 || true`,
       { timeout: 60000 },
     );
     const files = matches
@@ -819,6 +890,56 @@ export async function runMalwareScan(
             "Delete these files immediately. Add a rule to deny PHP execution in wp-content/uploads " +
             'via .htaccess: "deny from all" inside uploads/ and "RemoveHandler .php" / "php_flag engine off".',
           metadata: { files: phpUploadFiles },
+        },
+      ),
+    );
+  }
+
+  // 4b. Polyglot PHP-in-image backdoors inside uploads (.ico/.png/.jpg/.gif containing <?php)
+  const { stdout: polyglotUploads } = await exec.execute(
+    `grep -rl --include="*.ico" --include="*.png" --include="*.jpg" --include="*.jpeg" --include="*.gif" "<?php" /home/*/public_html/wp-content/uploads /home/*/public_html/web/app/uploads 2>/dev/null | head -20 || true`,
+    { timeout: 30000 },
+  );
+  const polyglotFiles = polyglotUploads
+    .split("\n")
+    .map((l) => l.trim())
+    .filter(Boolean);
+  if (polyglotFiles.length > 0) {
+    findings.push(
+      makeFinding(
+        "critical",
+        "MALWARE",
+        `Polyglot PHP code hidden inside ${polyglotFiles.length} image/icon file(s) in uploads`,
+        "Image or .ico files containing embedded <?php payloads are classic stealth backdoors loaded via include() or rogue .htaccess handlers.",
+        {
+          remediation:
+            "Quarantine or delete the flagged media files immediately and audit PHP files for include() calls referencing image/ico assets.",
+          metadata: { files: polyglotFiles },
+        },
+      ),
+    );
+  }
+
+  // 4c. Rogue .htaccess / .user.ini PHP handler hijacking (AddType / SetHandler / auto_prepend_file)
+  const { stdout: handlerHijackRaw } = await exec.execute(
+    `grep -rl --exclude-dir=node_modules --exclude-dir=vendor --include=".htaccess" --include=".user.ini" -E "AddType[[:space:]]+application/x-httpd-php|AddHandler[[:space:]]+application/x-httpd-php|SetHandler[[:space:]]+application/x-httpd-php|auto_prepend_file|auto_append_file" /home/*/public_html 2>/dev/null | head -20 || true`,
+    { timeout: 30000 },
+  );
+  const handlerHijackFiles = handlerHijackRaw
+    .split("\n")
+    .map((l) => l.trim())
+    .filter((f) => Boolean(f) && !f.includes("wordfence-waf.php"));
+  if (handlerHijackFiles.length > 0) {
+    findings.push(
+      makeFinding(
+        "critical",
+        "HTACCESS",
+        `PHP handler hijack or auto_prepend_file detected in ${handlerHijackFiles.length} config file(s)`,
+        "Attackers use AddType/SetHandler application/x-httpd-php or auto_prepend_file in .htaccess/.user.ini to execute php2shell backdoors disguised as images.",
+        {
+          remediation:
+            "Inspect each flagged .htaccess / .user.ini file and remove unauthorized handler overrides or auto_prepend_file directives.",
+          metadata: { files: handlerHijackFiles },
         },
       ),
     );
@@ -926,7 +1047,7 @@ export async function runMalwareScan(
   ];
   for (const { name, pattern } of reverseShellPatterns) {
     const { stdout: rsMatches } = await exec.execute(
-      `grep -rl "${pattern}" /home/*/public_html --include="*.php" 2>/dev/null | head -10 || true`,
+      `grep -rl ${grepExcludeDirs} "${pattern}" /home/*/public_html --include="*.php" 2>/dev/null | head -10 || true`,
       { timeout: 30000 },
     );
     const rsFiles = rsMatches
@@ -976,9 +1097,9 @@ export async function runMalwareScan(
     );
   }
 
-  // 9. iframe injection — malware injects hidden iframes to redirect visitors
+  // 9. iframe injection — malware injects hidden iframes to redirect visitors (exclude official WP oEmbed templates)
   const { stdout: iframeMatches } = await exec.execute(
-    `grep -rl --include="*.php" -E "<iframe[^>]+src=[\"']https?://" /home/*/public_html 2>/dev/null | head -10 || true`,
+    `grep -rl ${grepExcludeDirs} --include="*.php" -E "<iframe[^>]+(display[[:space:]]*:[[:space:]]*none|width=['\"]0['\"]|height=['\"]0['\"]|visibility[[:space:]]*:[[:space:]]*hidden)" /home/*/public_html 2>/dev/null | head -10 || true`,
     { timeout: 30000 },
   );
   const iframeFiles = iframeMatches
@@ -1245,6 +1366,7 @@ export async function runProcessAudit(exec: Executor): Promise<SecurityFinding[]
         !l.includes("bf-") &&
         !l.includes("wp-cli") &&
         !l.includes("/tmp/lscpd") &&
+        !l.includes("/tmp/lshttpd") &&
         !l.includes("/tmp/lsmcd"),
     );
     if (suspiciousLines.length > 0) {
@@ -1263,19 +1385,28 @@ export async function runProcessAudit(exec: Executor): Promise<SecurityFinding[]
     }
   }
 
-  // 3. Web server spawning interactive shells (PHP -> sh/bash)
+  // 3. Web server spawning interactive shells (PHP -> sh/bash via args or PPID lineage)
   const { stdout: webShells } = await exec.execute(
     `ps -eo pid,ppid,user,args 2>/dev/null | grep -E '(php-fpm|lsphp|httpd|apache2|nginx).*([0-9]+).*(sh|bash|python|perl|nc|curl|wget)' | grep -v grep || true`,
     { timeout: 10000 },
   );
-  if (webShells.trim()) {
-    const lines = webShells.split("\n").filter(Boolean);
+  const { stdout: ppidChildShells } = await exec.execute(
+    `ps -eo pid,ppid,comm,args 2>/dev/null | awk 'NR>1 {comm[$1]=$3; ppid[$1]=$2; line[$1]=$0} END {for (p in pid_dummy) {} for (p in comm) {parent=comm[ppid[p]]; if (parent ~ /^(lsphp|php-fpm|apache2|httpd)/ && comm[p] ~ /^(sh|bash|dash|nc|ncat|socat|curl|wget|python|python3|perl)$/) print line[p]}}' || true`,
+    { timeout: 10000 },
+  );
+  const combinedWebShells = [webShells.trim(), ppidChildShells.trim()]
+    .filter(Boolean)
+    .join("\n");
+  if (combinedWebShells) {
+    const lines = Array.from(
+      new Set(combinedWebShells.split("\n").map((l) => l.trim()).filter(Boolean)),
+    );
     findings.push(
       makeFinding(
         "critical",
         "PROCESS_ANOMALY",
         "Web server process spawned an interactive shell or downloader tool",
-        "A web server or PHP worker process appears to have spawned a child shell or downloader process (sh/bash/curl/nc). This indicates remote command execution (RCE).",
+        "A web server or PHP worker process (lsphp/php-fpm) spawned a child shell or network tool (sh/bash/curl/wget/nc). This indicates active remote command execution (RCE).",
         {
           remediation: "Investigate web access logs for corresponding POST requests, identify the compromised PHP file, and quarantine it.",
           metadata: { matches: lines.slice(0, 10) },
@@ -1340,56 +1471,91 @@ export async function runNetworkAudit(exec: Executor): Promise<SecurityFinding[]
     9200: "Elasticsearch",
   };
 
+  const extractLocalBindForPort = (line: string, targetPort: number): string | null => {
+    const tokens = line.trim().split(/\s+/);
+    // In `ss -tlnp`: State(0) Recv-Q(1) Send-Q(2) Local(3) Peer(4) ...
+    // In `netstat -tlnp`: Proto(0) Recv-Q(1) Send-Q(2) Local(3) Foreign(4) ...
+    // Inspect only the Local Address column (index 3, or index 4 when Netid column precedes State)
+    const candidateCols =
+      tokens[0] === "tcp" || tokens[0] === "tcp6"
+        ? tokens[1] === "LISTEN"
+          ? [tokens[4]]
+          : [tokens[3]]
+        : [tokens[3]];
+
+    for (const localCol of candidateCols) {
+      if (!localCol) continue;
+      if (!localCol.endsWith(`:${targetPort}`)) continue;
+      const hostPart = localCol.slice(0, localCol.length - `:${targetPort}`.length);
+      return hostPart;
+    }
+    return null;
+  };
+
+  const isWildcardPublicHost = (hostPart: string): boolean =>
+    hostPart === "0.0.0.0" ||
+    hostPart === "*" ||
+    hostPart === "[::]" ||
+    hostPart === "::";
+
+  const seenExposedPorts = new Set<number>();
   for (const line of lines) {
     for (const [portStr, name] of Object.entries(sensitivePorts)) {
       const port = Number(portStr);
-      // Matches :3306 bound to 0.0.0.0:* or *:* or [::]:*
-      if (
-        (line.includes(`:${port} `) || line.includes(`:${port}\t`)) &&
-        (line.includes("0.0.0.0:") || line.includes("*:") || line.includes("[::]:"))
-      ) {
+      if (seenExposedPorts.has(port)) continue;
+      const localHost = extractLocalBindForPort(line, port);
+      if (localHost !== null && isWildcardPublicHost(localHost)) {
+        seenExposedPorts.add(port);
         exposedDbPorts.push({ port, name, addr: "0.0.0.0 / [::]" });
       }
     }
   }
 
   if (exposedDbPorts.length > 0) {
-    // Cross-check UFW deny rules for each exposed port.
-    // When UFW is active and blocking a port, the external exposure risk is
-    // significantly lower — the process binds internally but external traffic
-    // is dropped at the firewall. Report as LOW instead of CRITICAL/HIGH to
-    // avoid alarm fatigue and reflect the actual threat level accurately.
+    // Cross-check UFW and firewalld rules for each exposed port so servers running
+    // either firewall accurately downgrade firewalled internal binds to LOW.
     const { stdout: ufwRaw } = await exec.execute(
       `ufw status 2>/dev/null || true`,
       { timeout: 8000 },
     );
+    const { stdout: firewalldRaw } = await exec.execute(
+      `if command -v firewall-cmd >/dev/null 2>&1 && [ "$(firewall-cmd --state 2>/dev/null)" = "running" ]; then echo "FIREWALLD_ACTIVE"; firewall-cmd --list-ports 2>/dev/null || true; fi`,
+      { timeout: 8000 },
+    );
     const ufwActive = ufwRaw.includes("Status: active");
-    const ufwBlockedPorts = new Set<number>();
+    const firewalldActive = firewalldRaw.includes("FIREWALLD_ACTIVE");
+    const firewallBlockedPorts = new Set<number>();
     if (ufwActive) {
       for (const port of Object.keys(sensitivePorts).map(Number)) {
-        // UFW status shows rules like "3306  DENY IN  Anywhere" or "3306/tcp  DENY  Anywhere"
         if (new RegExp(`\\b${port}\\b.*DENY`, "i").test(ufwRaw)) {
-          ufwBlockedPorts.add(port);
+          firewallBlockedPorts.add(port);
+        }
+      }
+    }
+    if (firewalldActive) {
+      for (const port of Object.keys(sensitivePorts).map(Number)) {
+        if (!new RegExp(`\\b${port}/tcp\\b`, "i").test(firewalldRaw)) {
+          firewallBlockedPorts.add(port);
         }
       }
     }
 
     for (const db of exposedDbPorts) {
-      const isUfwBlocked = ufwBlockedPorts.has(db.port);
+      const isUfwBlocked = firewallBlockedPorts.has(db.port);
       const baseSeverity = db.port === 6379 || db.port === 11211 ? "critical" : "high";
       const severity = isUfwBlocked ? "low" : baseSeverity;
 
       const title = isUfwBlocked
-        ? `${db.name} (port ${db.port}) bound to 0.0.0.0 but blocked by UFW firewall`
+        ? `${db.name} (port ${db.port}) bound to 0.0.0.0 but blocked by host firewall`
         : `${db.name} (port ${db.port}) listening on public network interface (0.0.0.0)`;
 
       const description = isUfwBlocked
-        ? `${db.name} is bound to all interfaces internally (0.0.0.0) but UFW has an active DENY rule blocking external access on port ${db.port}. The service is not reachable from the internet. For full hardening, update the service configuration to bind only to 127.0.0.1.`
+        ? `${db.name} is bound to all interfaces internally (0.0.0.0) but the active host firewall blocks external access on port ${db.port}. For defense-in-depth, bind the service directly to 127.0.0.1.`
         : `The database/cache service is bound to all network interfaces. Unless strictly protected by a firewall, it may be exposed to unauthorized network access or brute-force attacks.`;
 
       const remediation = isUfwBlocked
-        ? `UFW is protecting this port. For complete hardening, also update the ${db.name} bind-address to 127.0.0.1 in its configuration file to restrict the bind at the process level.`
-        : `Configure ${db.name} bind-address to 127.0.0.1 in its configuration file, or restrict access via UFW firewall.`;
+        ? `Host firewall is protecting this port. For complete hardening, also update the ${db.name} bind-address to 127.0.0.1 in its configuration file.`
+        : `Configure ${db.name} bind-address to 127.0.0.1 in its configuration file, or restrict access via UFW/firewalld.`;
 
       findings.push(
         makeFinding(
@@ -1407,9 +1573,10 @@ export async function runNetworkAudit(exec: Executor): Promise<SecurityFinding[]
     }
   }
 
-  // 2. Insecure protocols (Telnet / Rlogin)
+  // 2. Insecure protocols (Telnet / Rlogin) — inspect Local Address column only
   for (const line of lines) {
-    if (line.includes(":23 ") && (line.includes("0.0.0.0") || line.includes("*"))) {
+    const telnetHost = extractLocalBindForPort(line, 23);
+    if (telnetHost !== null && isWildcardPublicHost(telnetHost)) {
       findings.push(
         makeFinding(
           "critical",
@@ -1422,6 +1589,7 @@ export async function runNetworkAudit(exec: Executor): Promise<SecurityFinding[]
           },
         ),
       );
+      break;
     }
   }
 
@@ -1778,6 +1946,56 @@ export async function runUserAudit(exec: Executor): Promise<SecurityFinding[]> {
     }
   }
 
+  // 3. System/service accounts (UID < 1000) granted interactive shells or sudo/docker privileges
+  const { stdout: svcShellAccounts } = await exec.execute(
+    `awk -F: '($3 > 0 && $3 < 1000 && $1 !~ /^(sync|shutdown|halt|postgres)$/ && $7 ~ /\\/(bash|sh|zsh)$/) {print $1":"$3":"$7}' /etc/passwd 2>/dev/null || true`,
+    { timeout: 5000 },
+  );
+  const interactiveServiceUsers = svcShellAccounts
+    .split("\n")
+    .map((l) => l.trim())
+    .filter(Boolean);
+  if (interactiveServiceUsers.length > 0) {
+    findings.push(
+      makeFinding(
+        "high",
+        "USERS",
+        `System/service account(s) have an interactive login shell: ${interactiveServiceUsers.map((r) => r.split(":")[0]).join(", ")}`,
+        "Service accounts (UID < 1000 such as www-data, mysql, redis, mail) should use /usr/sbin/nologin or /bin/false so compromised daemons cannot open interactive sessions.",
+        {
+          remediation:
+            "Set non-login shells via 'usermod -s /usr/sbin/nologin <account>' after confirming no legitimate cron/service relies on it.",
+          metadata: { accounts: interactiveServiceUsers },
+        },
+      ),
+    );
+  }
+
+  const { stdout: svcPrivGroups } = await exec.execute(
+    `awk -F: '($3 > 0 && $3 < 1000) {print $1}' /etc/passwd 2>/dev/null | while read -r u; do id -nG "$u" 2>/dev/null | grep -qwE '(sudo|wheel|docker)' && echo "$u"; done || true`,
+    { timeout: 8000 },
+  );
+  const escalatedServiceUsers = svcPrivGroups
+    .split("\n")
+    .map((l) => l.trim())
+    .filter(Boolean);
+  if (escalatedServiceUsers.length > 0) {
+    findings.push(
+      makeFinding(
+        "critical",
+        "USERS",
+        `Service account(s) enrolled in root-equivalent group (sudo/wheel/docker): ${escalatedServiceUsers.join(", ")}`,
+        "Granting sudo or docker membership to a low-UID service account allows instant host root compromise if the service is exploited.",
+        {
+          remediation:
+            "Remove sudo/wheel/docker membership from service accounts immediately using 'gpasswd -d <user> <group>'.",
+          resource: escalatedServiceUsers.join(", "),
+          metadata: { accounts: escalatedServiceUsers },
+        },
+      ),
+    );
+  }
+
   return findings;
 }
 
@@ -1792,7 +2010,8 @@ export async function runCyberPanelAudit(exec: Executor): Promise<SecurityFindin
   );
 
   if (cpVersionRaw.trim()) {
-    const version = cpVersionRaw.trim();
+    const version =
+      normalizeCyberPanelVersionString(cpVersionRaw) ?? cpVersionRaw.trim();
     const { stdout: lscpdActive } = await exec.execute(
       `systemctl is-active lscpd 2>/dev/null || true`,
       { timeout: 5000 },
@@ -1806,6 +2025,55 @@ export async function runCyberPanelAudit(exec: Executor): Promise<SecurityFindin
         `CyberPanel management service is installed and operational.`,
         {
           metadata: { version, serviceStatus: lscpdActive.trim() },
+        },
+      ),
+    );
+
+    // Check against critical pre-auth RCE vulnerabilities in CyberPanel < 2.3.8 (CVE-2024-51378 / CVE-2024-51567)
+    if (/^\d+\.\d+/.test(version) && compareWpVersions(version, "2.3.8") < 0) {
+      findings.push(
+        makeFinding(
+          "critical",
+          "CYBERPANEL",
+          `[CVE-2024-51378] CyberPanel v${version} is vulnerable to unauthenticated Remote Code Execution`,
+          `CyberPanel versions prior to 2.3.8 contain actively exploited pre-authentication RCE vulnerabilities (CVE-2024-51378 / CVE-2024-51567) on port 8090.`,
+          {
+            resource: "/usr/local/CyberCP",
+            remediation:
+              "Upgrade CyberPanel immediately to v2.3.8 or latest patch, and restrict port 8090 in UFW/firewalld to trusted management IPs only.",
+            metadata: {
+              version,
+              cve: "CVE-2024-51378",
+              fixed_in: "2.3.8",
+              cvss_score: 10.0,
+            },
+          },
+        ),
+      );
+    }
+  }
+
+  // OpenLiteSpeed configuration syntax & broken lsphp static-handler leak check
+  const { stdout: olsTestOut } = await exec.execute(
+    `test -x /usr/local/lsws/bin/openlitespeed && /usr/local/lsws/bin/openlitespeed -t 2>&1 || true`,
+    { timeout: 10000 },
+  );
+  if (olsTestOut.includes("use static file handler for suffix [php]")) {
+    const errorLines = olsTestOut
+      .split("\n")
+      .map((l) => l.trim())
+      .filter((l) => l.includes("suffix [php]") || l.includes("[ERROR]"));
+    findings.push(
+      makeFinding(
+        "high",
+        "CYBERPANEL",
+        "OpenLiteSpeed vhost missing lsphp handler (static file handler fallback for .php)",
+        "One or more OpenLiteSpeed virtual hosts reference a missing lsphp binary (e.g. lsphp73), causing OLS to fall back to a static file handler for [php] which can break sites or leak PHP source code.",
+        {
+          resource: "/usr/local/lsws/conf/vhosts",
+          remediation:
+            "Update vhost scriptHandler definitions to point to an installed lsphp version (e.g. lsphp81/lsphp82/lsphp83) and verify with '/usr/local/lsws/bin/openlitespeed -t'.",
+          metadata: { errors: errorLines.slice(0, 15) },
         },
       ),
     );
@@ -1834,6 +2102,7 @@ export async function runPhpAudit(exec: Executor): Promise<SecurityFinding[]> {
   );
 
   const exposePhpFoundIn: string[] = [];
+  const unrestrictedExecBins: string[] = [];
 
   for (const bin of bins.slice(0, 5)) {
     const { stdout: iniInfo } = await exec.execute(
@@ -1859,6 +2128,34 @@ export async function runPhpAudit(exec: Executor): Promise<SecurityFinding[]> {
     if (iniInfo.includes("expose_php => On")) {
       exposePhpFoundIn.push(bin);
     }
+
+    const disableLine = iniInfo
+      .split("\n")
+      .find((l) => l.startsWith("disable_functions"));
+    if (
+      disableLine &&
+      (disableLine.includes("no value") ||
+        !/\b(shell_exec|passthru|proc_open|system)\b/.test(disableLine))
+    ) {
+      unrestrictedExecBins.push(bin);
+    }
+  }
+
+  if (unrestrictedExecBins.length > 0) {
+    findings.push(
+      makeFinding(
+        "low",
+        "PHP_CONFIG",
+        `OS shell execution functions unrestricted in PHP (${unrestrictedExecBins[0]})`,
+        "PHP disable_functions does not restrict passthru/shell_exec/system/proc_open. Note: keep proc_open enabled for CLI Composer if needed, while restricting web FPM/LSAPI SAPIs where possible.",
+        {
+          resource: unrestrictedExecBins[0],
+          remediation:
+            "Consider restricting passthru, system, and shell_exec in web-facing php.ini profiles while keeping CLI PHP unrestricted for WP-CLI/Composer.",
+          metadata: { binaries: unrestrictedExecBins },
+        },
+      ),
+    );
   }
 
   if (exposePhpFoundIn.length > 0) {

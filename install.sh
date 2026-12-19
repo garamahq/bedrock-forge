@@ -36,7 +36,7 @@ wait_for_api_healthy 3001 30
 # ── Run database seed ─────────────────────────────────────────────────────────
 echo "Seeding database with default configuration and admin user…"
 bootstrap_admin_password="$(openssl rand -hex 24)"
-seed_output="$(docker compose exec -T forge sh -c 'IFS= read -r ADMIN_BOOTSTRAP_PASSWORD; export ADMIN_BOOTSTRAP_PASSWORD; exec node prisma/seed.js' <<< "$bootstrap_admin_password")"
+seed_output="$(docker compose exec -T forge-api sh -c 'IFS= read -r ADMIN_BOOTSTRAP_PASSWORD; export ADMIN_BOOTSTRAP_PASSWORD; exec node prisma/seed.js' <<< "$bootstrap_admin_password")"
 printf '%s\n' "$seed_output"
 
 echo ""

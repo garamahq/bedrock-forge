@@ -3,10 +3,11 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
-import { Pencil, Trash2, MoreHorizontal, Shield } from "lucide-react";
+import { Pencil, Trash2, Shield } from "lucide-react";
 import { api } from "@/lib/api-client";
 import { toast } from "@/hooks/use-toast";
 import { useAuthStore } from "@/store/auth.store";
+import { ActionIconButton } from "@/components/ui/action-icon-button";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -26,12 +27,6 @@ import {
   DialogTitle,
   DialogFooter,
 } from "@/components/ui/dialog";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
 import { BulkActionsBar } from "@/components/ui/bulk-actions-bar";
 
 interface Role {
@@ -391,32 +386,22 @@ export function UsersPage() {
         onSelectionChange={setSelectedIds}
         emptyMessage={search ? "No results for that search." : "No users yet."}
         renderActions={(user) => (
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button
-                variant="ghost"
-                size="icon"
-                className="h-8 w-8"
-                aria-label={`Actions for ${user.name}`}
-              >
-                <MoreHorizontal className="h-4 w-4" />
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end">
-              <DropdownMenuItem onClick={() => setEditTarget(user)}>
-                <Pencil className="h-4 w-4 mr-2" />
-                Edit
-              </DropdownMenuItem>
-              <DropdownMenuItem
-                className="text-destructive focus:text-destructive"
-                onClick={() => setDeleteTarget(user)}
-                disabled={user.id === currentUser?.id}
-              >
-                <Trash2 className="h-4 w-4 mr-2" />
-                Delete
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
+          <div className="flex items-center justify-end gap-1">
+            <ActionIconButton
+              icon={Pencil}
+              label={`Edit ${user.name}`}
+              tooltip="Edit user"
+              onClick={() => setEditTarget(user)}
+            />
+            <ActionIconButton
+              icon={Trash2}
+              label={`Delete ${user.name}`}
+              tooltip="Delete user"
+              tone="destructive"
+              disabled={user.id === currentUser?.id}
+              onClick={() => setDeleteTarget(user)}
+            />
+          </div>
         )}
       />
 

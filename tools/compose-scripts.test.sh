@@ -96,8 +96,10 @@ elif [[ "$1" == "compose" ]]; then
         exit 0
         ;;
       ps)
-        if [[ "$*" == *"-q forge"* ]]; then
-          echo "cid-forge"
+        if [[ "$*" == *"-q forge-api"* ]]; then
+          echo "cid-forge-api"
+        elif [[ "$*" == *"-q forge-worker"* ]]; then
+          echo "cid-forge-worker"
         elif [[ "$*" == *"-q web"* ]]; then
           echo "cid-web"
         fi
@@ -123,7 +125,7 @@ elif [[ "$1" == "image" && "$2" == "inspect" ]]; then
   exit 1
 elif [[ "$1" == "inspect" ]]; then
   target="${@: -1}"
-  if [[ "$target" == "cid-forge" ]] && [[ -f "$STATE_DIR/running_forge" ]]; then
+  if [[ "$target" == "cid-forge-api" || "$target" == "cid-forge-worker" ]] && [[ -f "$STATE_DIR/running_forge" ]]; then
     echo "true $(cat "$STATE_DIR/running_forge")"
     exit 0
   elif [[ "$target" == "cid-web" ]] && [[ -f "$STATE_DIR/running_web" ]]; then
@@ -185,7 +187,8 @@ if [[ "$1" == "compose" ]]; then
         exit 0
         ;;
       ps)
-        [[ "$*" == *"-q forge"* ]] && echo "cid-forge"
+        [[ "$*" == *"-q forge-api"* ]] && echo "cid-forge-api"
+        [[ "$*" == *"-q forge-worker"* ]] && echo "cid-forge-worker"
         [[ "$*" == *"-q web"* ]] && echo "cid-web"
         exit 0
         ;;
@@ -199,7 +202,7 @@ elif [[ "$1" == "image" && "$2" == "inspect" ]]; then
   exit 1
 elif [[ "$1" == "inspect" ]]; then
   target="${@: -1}"
-  [[ "$target" == "cid-forge" ]] && echo "true $(cat "$STATE_DIR/running_forge")" && exit 0
+  [[ "$target" == "cid-forge-api" || "$target" == "cid-forge-worker" ]] && echo "true $(cat "$STATE_DIR/running_forge")" && exit 0
   [[ "$target" == "cid-web" ]] && echo "true $(cat "$STATE_DIR/running_web")" && exit 0
   exit 1
 fi

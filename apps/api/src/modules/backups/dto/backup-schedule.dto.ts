@@ -13,11 +13,11 @@ export class UpsertBackupScheduleDto {
   @IsIn(BACKUP_FREQUENCIES)
   frequency: BackupFrequency = "daily";
 
-  /** Hour of day in UTC (0–23) */
+  /** Hour of day in UTC (0–23); 22 = 00:00 Libya (UTC+2) */
   @IsInt()
   @Min(0)
   @Max(23)
-  hour: number = 3;
+  hour: number = 22;
 
   /** Minute of hour (0–59) */
   @IsInt()

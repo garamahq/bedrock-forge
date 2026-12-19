@@ -8,6 +8,8 @@ import {
 } from "lucide-react";
 import { QUEUES } from "@bedrock-forge/shared";
 import { api } from "@/lib/api-client";
+import { parseErrorExplanation } from "@/lib/error-explanation";
+import { formatRelativeTime } from "@/lib/utils";
 import {
   Select,
   SelectContent,
@@ -20,7 +22,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Progress } from "@/components/ui/progress";
 import { Skeleton } from "@/components/ui/skeleton";
-import { StatusBadge as SharedStatusBadge } from "@/components/ui/status-badge";
+import { StatusIcon } from "@/components/ui/status-icon";
 import { EmptyState } from "@/components/ui/EmptyState";
 import {
   ExecutionLogPanel,
@@ -133,24 +135,6 @@ function formatDateTime(value: string): string {
 
 // ─── Sub-components ──────────────────────────────────────────────────────────
 
-function JobStatusBadge({ status }: { status: string }) {
-  if (status === "active") {
-    return <SharedStatusBadge status="active" label="Running" />;
-  }
-  if (status === "dead_letter") {
-    return (
-      <SharedStatusBadge
-        status="failed"
-        label="Dead Letter"
-      />
-    );
-  }
-  if (status === "discarded") {
-    return <SharedStatusBadge status="discarded" label="Removed" />;
-  }
-  return <SharedStatusBadge status={status} />;
-}
-
 function durationLabel(
   started?: string | null,
   completed?: string | null,
@@ -167,25 +151,77 @@ function durationLabel(
   return `${mins}m ${secs}s`;
 }
 
+const QUICK_STATUS_FILTERS: { value: string; label: string }[] = [
+  { value: "all", label: "All" },
+  { value: "active", label: "Running" },
+  { value: "failed", label: "Failed" },
+  { value: "completed", label: "Completed" },
+];
+
+const EXECUTION_TABLE_COL_SPAN = 7;
+
 function ExecutionRow({ row }: { row: JobExecutionRow }) {
   const [expanded, setExpanded] = useState(false);
   const isActive = row.status === "active" || row.status === "queued";
   const logId = `execution-log-${row.id}`;
   const logButtonId = `${logId}-toggle`;
+  const timestamp = row.started_at ?? row.created_at;
+  const fullTimestamp = formatDateTime(timestamp);
+  const parsedError = row.last_error
+    ? parseErrorExplanation(row.last_error, "Job failed")
+    : null;
+  const statusTooltipDetail =
+    row.status === "failed" || row.status === "dead_letter"
+      ? (parsedError?.title ?? row.last_error ?? undefined)
+      : row.status === "active" && row.progress != null
+        ? `${row.progress}% complete`
+        : undefined;
 
   return (
     <>
-      <tr className="border-b last:border-0 hover:bg-muted/40 transition-colors">
-        {/* Status */}
-        <td className="py-3 pl-4 pr-2 whitespace-nowrap">
-          <JobStatusBadge status={row.status} />
+      <tr className="border-b border-border/60 last:border-0 hover:bg-muted/40 transition-colors">
+        {/* Status icon */}
+        <td className="py-3 pl-4 pr-2 w-12 text-center whitespace-nowrap">
+          <StatusIcon
+            status={row.status}
+            label={STATUS_LABELS[row.status]}
+            tooltipDetail={statusTooltipDetail}
+          />
         </td>
 
-        {/* Queue */}
-        <td className="py-3 px-2 whitespace-nowrap">
-          <Badge variant="outline" className="text-xs font-normal">
-            {queueLabel(row.queue_name)}
-          </Badge>
+        {/* Operation + queue + progress/error */}
+        <td className="py-3 px-2 max-w-[260px]">
+          <div className="space-y-1">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <Badge variant="outline" className="text-[11px] font-normal px-1.5 py-0">
+                {queueLabel(row.queue_name)}
+              </Badge>
+              <span className="text-xs text-muted-foreground tabular-nums">
+                #{row.id}
+              </span>
+            </div>
+            {row.job_type && (
+              <p className="text-xs font-medium text-foreground truncate">
+                {operationLabel(row.job_type)}
+              </p>
+            )}
+            {row.status === "active" && row.progress != null ? (
+              <div className="flex items-center gap-2 pt-0.5">
+                <Progress value={row.progress} className="w-20 h-1.5" />
+                <span className="text-[11px] text-muted-foreground tabular-nums">
+                  {row.progress}%
+                </span>
+              </div>
+            ) : (row.status === "failed" || row.status === "dead_letter") &&
+              row.last_error ? (
+              <p
+                className="text-xs text-destructive truncate max-w-[240px]"
+                title={row.last_error}
+              >
+                {parsedError?.message || row.last_error}
+              </p>
+            ) : null}
+          </div>
         </td>
 
         {/* Environment / Project */}
@@ -198,10 +234,10 @@ function ExecutionRow({ row }: { row: JobExecutionRow }) {
               >
                 {row.environment.project.name}
               </Link>
-              <p className="text-xs text-muted-foreground capitalize">
+              <p className="text-xs text-muted-foreground capitalize truncate">
                 {row.environment.type}
                 {row.environment.url && (
-                  <span className="ml-1 truncate">— {row.environment.url}</span>
+                  <span className="ml-1">— {row.environment.url}</span>
                 )}
               </p>
             </div>
@@ -216,46 +252,20 @@ function ExecutionRow({ row }: { row: JobExecutionRow }) {
         </td>
 
         {/* Started */}
-        <td className="py-3 px-2 whitespace-nowrap text-xs text-muted-foreground">
-          {row.started_at
-            ? formatDateTime(row.started_at)
-            : formatDateTime(row.created_at)}
+        <td
+          className="py-3 px-2 whitespace-nowrap text-xs text-muted-foreground tabular-nums"
+          title={fullTimestamp}
+        >
+          {formatRelativeTime(timestamp)}
         </td>
 
         {/* Duration */}
-        <td className="py-3 px-2 whitespace-nowrap text-xs text-muted-foreground">
+        <td className="py-3 px-2 whitespace-nowrap text-xs text-muted-foreground tabular-nums">
           {durationLabel(row.started_at, row.completed_at)}
         </td>
 
-        {/* Operation and useful active or failed details */}
-        <td className="py-3 px-2 whitespace-nowrap text-xs">
-          <div className="space-y-1">
-            {row.job_type && (
-              <div className="space-y-0.5">
-                <p className="font-medium text-foreground">
-                  {operationLabel(row.job_type)}
-                </p>
-                <p className="text-muted-foreground">Job #{row.id}</p>
-              </div>
-            )}
-            {row.status === "active" && row.progress != null ? (
-              <div className="flex items-center gap-2">
-                <Progress value={row.progress} className="w-16 h-1.5" />
-                <span className="text-muted-foreground tabular-nums">{row.progress}%</span>
-              </div>
-            ) : row.status === "failed" && row.last_error ? (
-              <span
-                className="text-destructive truncate max-w-[160px] block"
-                title={row.last_error}
-              >
-                {row.last_error}
-              </span>
-            ) : null}
-          </div>
-        </td>
-
         {/* Log toggle */}
-        <td className="py-3 pr-4 pl-2 text-right whitespace-nowrap">
+        <td className="py-3 pr-4 pl-2 text-right whitespace-nowrap w-12">
           <ExpandLogButton
             expanded={expanded}
             onToggle={() => setExpanded((v) => !v)}
@@ -267,8 +277,8 @@ function ExecutionRow({ row }: { row: JobExecutionRow }) {
       </tr>
 
       {/* Expandable log row */}
-      <tr hidden={!expanded} className="bg-muted/20 border-b last:border-0">
-        <td colSpan={8} className="px-4 pb-4 pt-2">
+      <tr hidden={!expanded} className="bg-muted/20 border-b border-border/60 last:border-0">
+        <td colSpan={EXECUTION_TABLE_COL_SPAN} className="px-4 pb-4 pt-2">
           <div id={logId} role="region" aria-labelledby={logButtonId}>
             {expanded && (
               <ExecutionLogPanel
@@ -413,7 +423,6 @@ export function ActivityPage() {
       <div className="flex flex-col gap-4">
         <PageHeader
           title="Activity Log"
-          description="Live and historical background job executions across all queues and environments."
           icon={<ClipboardList className="h-4 w-4" />}
           badge={
             data ? (
@@ -433,7 +442,34 @@ export function ActivityPage() {
           }
         />
 
-        {/* Filters */}
+        {/* Quick status pills & search/dropdown filters */}
+        <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Quick status filters">
+          {QUICK_STATUS_FILTERS.map(({ value, label }) => {
+            const active = statusFilter === value;
+            return (
+              <Button
+                key={value}
+                type="button"
+                size="sm"
+                variant={active ? "default" : "outline"}
+                aria-pressed={active}
+                onClick={() => updateFilter("status", value)}
+                className="h-8 gap-1.5 px-3 text-xs"
+              >
+                {value !== "all" && (
+                  <StatusIcon
+                    status={value}
+                    size="sm"
+                    showTooltip={false}
+                    iconClassName={active ? "text-primary-foreground" : undefined}
+                  />
+                )}
+                <span>{label}</span>
+              </Button>
+            );
+          })}
+        </div>
+
         <div className="flex flex-col gap-2 md:flex-row md:items-center">
           <form
             onSubmit={submitSearch}
@@ -513,7 +549,10 @@ export function ActivityPage() {
               <Badge variant="secondary">{queueLabel(queueFilter)}</Badge>
             )}
             {statusFilter !== "all" && (
-              <Badge variant="secondary">{STATUS_LABELS[statusFilter]}</Badge>
+              <Badge variant="secondary" className="gap-1.5">
+                <StatusIcon status={statusFilter} size="sm" showTooltip={false} />
+                <span>{STATUS_LABELS[statusFilter] ?? statusFilter}</span>
+              </Badge>
             )}
           </div>
           <Button
@@ -548,16 +587,16 @@ export function ActivityPage() {
       )}
 
       {/* Table */}
-      <div className="border border-border/75 rounded-xl overflow-hidden shadow-2xs bg-card">
+      <div className="border border-border rounded-xl overflow-hidden shadow-2xs bg-card">
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
-            <thead className="border-b border-border/60 bg-muted/45">
+            <thead className="border-b border-border bg-muted/40">
               <tr>
-                <th className="text-left py-2.5 pl-4 pr-2 text-xs font-semibold text-muted-foreground whitespace-nowrap">
+                <th className="text-center py-2.5 pl-4 pr-2 w-12 text-xs font-semibold text-muted-foreground whitespace-nowrap">
                   Status
                 </th>
                 <th className="text-left py-2.5 px-2 text-xs font-semibold text-muted-foreground whitespace-nowrap">
-                  Queue
+                  Operation
                 </th>
                 <th className="text-left py-2.5 px-2 text-xs font-semibold text-muted-foreground">
                   Environment / Project
@@ -571,17 +610,14 @@ export function ActivityPage() {
                 <th className="text-left py-2.5 px-2 text-xs font-semibold text-muted-foreground whitespace-nowrap">
                   Duration
                 </th>
-                <th className="text-left py-2.5 px-2 text-xs font-semibold text-muted-foreground">
-                  Details
-                </th>
-                <th className="py-2.5 pr-4 pl-2" />
+                <th className="py-2.5 pr-4 pl-2 w-12" />
               </tr>
             </thead>
 
             <tbody>
               {isError && !data ? (
                 <tr>
-                  <td colSpan={8} className="px-4 py-2">
+                  <td colSpan={EXECUTION_TABLE_COL_SPAN} className="px-4 py-2">
                     <ErrorState
                       title="Could not load activity"
                       onRetry={() => void refetch()}
@@ -591,8 +627,8 @@ export function ActivityPage() {
                 </tr>
               ) : isLoading ? (
                 Array.from({ length: 6 }).map((_, ri) => (
-                  <tr key={ri} className="border-b border-border/40 last:border-0">
-                    {Array.from({ length: 8 }).map((_, ci) => (
+                  <tr key={ri} className="border-b border-border/60 last:border-0">
+                    {Array.from({ length: EXECUTION_TABLE_COL_SPAN }).map((_, ci) => (
                       <td key={ci} className="py-3 px-3">
                         <Skeleton className="h-4 w-full" />
                       </td>
@@ -601,7 +637,7 @@ export function ActivityPage() {
                 ))
               ) : !data || data.data.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="p-4">
+                  <td colSpan={EXECUTION_TABLE_COL_SPAN} className="p-4">
                     <EmptyState
                       icon={ClipboardList}
                       title="No jobs match these filters"

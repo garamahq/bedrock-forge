@@ -7,7 +7,7 @@ import {
   ChevronRight,
   Download,
   FileText,
-  MoreHorizontal,
+  Package,
   RefreshCw,
   Send,
   Trash2,
@@ -18,15 +18,10 @@ import {
   Pagination,
   type Column,
 } from "@/components/crud";
+import { ActionIconButton } from "@/components/ui/action-icon-button";
 import { AlertDialog } from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
 import {
   Select,
   SelectContent,
@@ -36,7 +31,7 @@ import {
 } from "@/components/ui/select";
 import { toast } from "@/hooks/use-toast";
 import { useBillingSettings } from "@/hooks/useBillingSettings";
-import { getValidAccessToken } from "@/lib/api-client";
+import { downloadAuthenticatedBlob } from "@/lib/download";
 import { GenerateInvoicesDialog } from "./invoices/components/GenerateInvoicesDialog";
 import { InvoiceDetailPanel } from "./invoices/components/InvoiceDetailPanel";
 import { useInvoicesMutations, useInvoicesQueries } from "./invoices/hooks";
@@ -66,22 +61,10 @@ export function InvoicesPage() {
   const downloadInvoicePdf = async (id: number, invoiceNumber: string) => {
     setDownloadingIds((prev) => ({ ...prev, [id]: true }));
     try {
-      const token = await getValidAccessToken();
-      const res = await fetch(`/api/invoices/${id}/pdf`, {
-        headers: {
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        },
-      });
-      if (!res.ok) throw new Error("Failed to download PDF");
-      const blob = await res.blob();
-      const url = window.URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = `invoice-${invoiceNumber}.pdf`;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      window.URL.revokeObjectURL(url);
+      await downloadAuthenticatedBlob(
+        `/invoices/${id}/pdf`,
+        `invoice-${invoiceNumber}.pdf`,
+      );
     } catch {
       toast({ title: "Failed to download PDF", variant: "destructive" });
     } finally {
@@ -154,17 +137,11 @@ export function InvoicesPage() {
       ),
     },
     {
-      header: "Hosting",
-      render: (inv) => <span>{formatMoney(inv.hosting_amount)}</span>,
-    },
-    {
-      header: "Support",
-      render: (inv) => <span>{formatMoney(inv.support_amount)}</span>,
-    },
-    {
       header: "Total",
       render: (inv) => (
-        <span className="font-semibold">{formatMoney(inv.total_amount)}</span>
+        <span className="font-semibold tabular-nums">
+          {formatMoney(inv.total_amount)}
+        </span>
       ),
     },
     {
@@ -188,6 +165,12 @@ export function InvoicesPage() {
   return (
     <div className="space-y-4">
       <PageHeader title="Invoices">
+        <Button variant="outline" size="sm" asChild>
+          <Link to="/packages">
+            <Package className="h-4 w-4 mr-1.5" />
+            Packages
+          </Link>
+        </Button>
         <Button
           variant="outline"
           size="sm"
@@ -309,58 +292,47 @@ export function InvoicesPage() {
           <InvoiceDetailPanel inv={inv} formatMoney={formatMoney} />
         )}
         renderActions={(inv) => (
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button
-                variant="ghost"
-                size="icon"
-                className="h-8 w-8"
-                aria-label={`Actions for invoice ${inv.invoice_number}`}
-              >
-                <MoreHorizontal className="h-4 w-4" />
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end">
-              <DropdownMenuItem asChild>
-                <Link to={`/invoices/${inv.id}`} className="flex items-center">
-                  <FileText className="h-4 w-4 mr-2" />
-                  View Details
-                </Link>
-              </DropdownMenuItem>
-              <DropdownMenuItem
-                onClick={() =>
-                  void downloadInvoicePdf(inv.id, inv.invoice_number)
-                }
-                disabled={downloadingIds[inv.id]}
-              >
-                <Download className="h-4 w-4 mr-2" />
-                {downloadingIds[inv.id] ? "Downloading..." : "Download PDF"}
-              </DropdownMenuItem>
-              {inv.status === "draft" && (
-                <DropdownMenuItem
-                  onClick={() => markSentMutation.mutate(inv.id)}
-                >
-                  <Send className="h-4 w-4 mr-2" />
-                  Mark as Sent
-                </DropdownMenuItem>
-              )}
-              {inv.status !== "paid" && inv.status !== "cancelled" && (
-                <DropdownMenuItem
-                  onClick={() => markPaidMutation.mutate(inv.id)}
-                >
-                  <CheckCircle2 className="h-4 w-4 mr-2" />
-                  Mark as Paid
-                </DropdownMenuItem>
-              )}
-              <DropdownMenuItem
-                className="text-destructive focus:text-destructive"
-                onClick={() => setDeleteTarget(inv)}
-              >
-                <Trash2 className="h-4 w-4 mr-2" />
-                Delete
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
+          <div className="flex items-center justify-end gap-0.5">
+            <ActionIconButton
+              icon={FileText}
+              label={`View invoice ${inv.invoice_number}`}
+              tooltip="View details"
+              tone="primary"
+              to={`/invoices/${inv.id}`}
+            />
+            <ActionIconButton
+              icon={Download}
+              label={`Download PDF for invoice ${inv.invoice_number}`}
+              tooltip={downloadingIds[inv.id] ? "Downloading…" : "Download PDF"}
+              loading={Boolean(downloadingIds[inv.id])}
+              onClick={() => void downloadInvoicePdf(inv.id, inv.invoice_number)}
+            />
+            {inv.status === "draft" && (
+              <ActionIconButton
+                icon={Send}
+                label={`Mark invoice ${inv.invoice_number} as sent`}
+                tooltip="Mark as sent"
+                tone="primary"
+                onClick={() => markSentMutation.mutate(inv.id)}
+              />
+            )}
+            {inv.status !== "paid" && inv.status !== "cancelled" && (
+              <ActionIconButton
+                icon={CheckCircle2}
+                label={`Mark invoice ${inv.invoice_number} as paid`}
+                tooltip="Mark as paid"
+                tone="success"
+                onClick={() => markPaidMutation.mutate(inv.id)}
+              />
+            )}
+            <ActionIconButton
+              icon={Trash2}
+              label={`Delete invoice ${inv.invoice_number}`}
+              tooltip="Delete invoice"
+              tone="destructive"
+              onClick={() => setDeleteTarget(inv)}
+            />
+          </div>
         )}
       />
 

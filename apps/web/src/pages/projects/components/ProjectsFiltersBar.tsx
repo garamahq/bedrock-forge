@@ -1,5 +1,6 @@
 import React from "react";
 import { BookmarkPlus, LayoutGrid, List, RotateCcw, Search, Trash2, X } from "lucide-react";
+import { ActionIconButton } from "@/components/ui/action-icon-button";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -119,17 +120,13 @@ export function ProjectsFiltersBar({
           </Select>
 
           {selectedSavedViewId && (
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              className="h-9 w-9 text-muted-foreground hover:text-destructive"
-              aria-label="Delete saved view"
-              title="Delete saved view"
+            <ActionIconButton
+              icon={Trash2}
+              label="Delete saved view"
+              tooltip="Delete saved view"
+              tone="destructive"
               onClick={onDeleteSavedView}
-            >
-              <Trash2 className="h-4 w-4" />
-            </Button>
+            />
           )}
 
           <Button

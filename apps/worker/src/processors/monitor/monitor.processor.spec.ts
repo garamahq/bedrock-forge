@@ -250,7 +250,7 @@ describe("MonitorProcessor", () => {
       } as any;
       await processor.process(job);
 
-      expect(checkHttpSpy).toHaveBeenCalledTimes(2);
+      expect(checkHttpSpy).toHaveBeenCalledTimes(3);
       expect(prisma.monitorResult.create).toHaveBeenCalledWith(
         expect.objectContaining({
           data: expect.objectContaining({
@@ -301,8 +301,8 @@ describe("MonitorProcessor", () => {
     const job = { id: "j3", data: { monitorId: 1 } } as any;
     await processor.process(job);
 
-    // Must have been called twice: initial attempt + confirmation retry
-    expect(checkHttpSpy).toHaveBeenCalledTimes(2);
+    // Must have been called 3 times: initial attempt + 2 confirmation retries
+    expect(checkHttpSpy).toHaveBeenCalledTimes(3);
 
     expect(notifQueue.add).toHaveBeenCalledWith(
       expect.any(String),
@@ -440,7 +440,7 @@ describe("MonitorProcessor", () => {
     } as unknown as Parameters<MonitorProcessor["process"]>[0];
     await processor.process(job);
 
-    expect(checkHttpSpy).toHaveBeenCalledTimes(2);
+    expect(checkHttpSpy).toHaveBeenCalledTimes(3);
     expect(prisma.monitorResult.create).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({ is_up: false, status_code: 0 }),
@@ -965,7 +965,7 @@ describe("MonitorProcessor", () => {
         data: { monitorId: 1 },
       } as any);
 
-      expect(checkHttpSpy).toHaveBeenCalledTimes(2);
+      expect(checkHttpSpy).toHaveBeenCalledTimes(3);
       expect(prisma.monitorResult.create).toHaveBeenCalledWith(
         expect.objectContaining({
           data: expect.objectContaining({

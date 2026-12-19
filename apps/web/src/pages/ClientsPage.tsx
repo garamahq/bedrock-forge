@@ -7,13 +7,14 @@ import { z } from "zod";
 import {
   Pencil,
   Trash2,
-  MoreHorizontal,
+  Package,
   Tag,
   ExternalLink,
 } from "lucide-react";
 import { api } from "@/lib/api-client";
 import { toast } from "@/hooks/use-toast";
 import { useAuthStore } from "@/store/auth.store";
+import { ActionIconButton } from "@/components/ui/action-icon-button";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -32,12 +33,6 @@ import {
   DialogTitle,
   DialogFooter,
 } from "@/components/ui/dialog";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
 import { BulkActionsBar } from "@/components/ui/bulk-actions-bar";
 
 interface TagItem {
@@ -330,7 +325,24 @@ export function ClientsPage() {
         title="Clients"
         onCreate={isAdmin ? () => setCreateOpen(true) : undefined}
         createLabel="New Client"
-      />
+      >
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={() => navigate("/packages")}
+        >
+          <Package className="h-3.5 w-3.5 mr-1.5" />
+          Packages
+        </Button>
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={() => navigate("/tags")}
+        >
+          <Tag className="h-3.5 w-3.5 mr-1.5" />
+          Tags
+        </Button>
+      </PageHeader>
 
       <SearchBar
         value={searchInput}
@@ -375,41 +387,32 @@ export function ClientsPage() {
           ) : undefined
         }
         renderActions={(client) => (
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button
-                variant="ghost"
-                size="icon"
-                className="h-8 w-8"
-                aria-label={`Actions for ${client.name}`}
-              >
-                <MoreHorizontal className="h-4 w-4" />
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end">
-              <DropdownMenuItem
-                onClick={() => navigate(`/clients/${client.id}`)}
-              >
-                <ExternalLink className="h-4 w-4 mr-2" />
-                View Details
-              </DropdownMenuItem>
-              {isAdmin && (
-                <DropdownMenuItem onClick={() => setEditTarget(client)}>
-                  <Pencil className="h-4 w-4 mr-2" />
-                  Edit
-                </DropdownMenuItem>
-              )}
-              {isAdmin && (
-                <DropdownMenuItem
-                  className="text-destructive focus:text-destructive"
-                  onClick={() => setDeleteTarget(client)}
-                >
-                  <Trash2 className="h-4 w-4 mr-2" />
-                  Delete
-                </DropdownMenuItem>
-              )}
-            </DropdownMenuContent>
-          </DropdownMenu>
+          <div className="flex items-center justify-end gap-1">
+            <ActionIconButton
+              icon={ExternalLink}
+              label={`View ${client.name}`}
+              tooltip="View details"
+              tone="primary"
+              to={`/clients/${client.id}`}
+            />
+            {isAdmin && (
+              <ActionIconButton
+                icon={Pencil}
+                label={`Edit ${client.name}`}
+                tooltip="Edit client"
+                onClick={() => setEditTarget(client)}
+              />
+            )}
+            {isAdmin && (
+              <ActionIconButton
+                icon={Trash2}
+                label={`Delete ${client.name}`}
+                tooltip="Delete client"
+                tone="destructive"
+                onClick={() => setDeleteTarget(client)}
+              />
+            )}
+          </div>
         )}
       />
 

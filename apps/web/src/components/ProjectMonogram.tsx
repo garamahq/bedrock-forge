@@ -9,7 +9,7 @@ const MONOGRAM_TONES = [
 ] as const;
 
 const SIZE_CLASSES = {
-  sm: "h-7 w-7 rounded-md text-[11px]",
+  sm: "h-7 w-7 rounded-md text-xs",
   md: "h-9 w-9 rounded-lg text-xs",
   lg: "h-11 w-11 rounded-xl text-sm",
 } as const;

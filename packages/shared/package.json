@@ -6,7 +6,9 @@
   "types": "./dist/index.d.ts",
   "typesVersions": {
     "*": {
-      "ssrf": ["./dist/ssrf.d.ts"]
+      "ssrf": ["./dist/ssrf.d.ts"],
+      "remote-scripts": ["./dist/remote-scripts.d.ts"],
+      "encryption": ["./dist/encryption.d.ts"]
     }
   },
   "exports": {
@@ -19,6 +21,16 @@
       "types": "./dist/ssrf.d.ts",
       "import": "./dist/ssrf.js",
       "require": "./dist/ssrf.js"
+    },
+    "./remote-scripts": {
+      "types": "./dist/remote-scripts.d.ts",
+      "import": "./dist/remote-scripts.js",
+      "require": "./dist/remote-scripts.js"
+    },
+    "./encryption": {
+      "types": "./dist/encryption.d.ts",
+      "import": "./dist/encryption.js",
+      "require": "./dist/encryption.js"
     }
   },
   "scripts": {

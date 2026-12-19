@@ -25,7 +25,6 @@ import {
   CardContent,
   CardHeader,
   CardTitle,
-  CardDescription,
 } from "@/components/ui/card";
 import {
   Select,
@@ -603,10 +602,6 @@ export function WpCoreTab({ environments }: { environments: Environment[] }) {
                 className="text-xs"
               />
             </div>
-            <CardDescription>
-              Installed version and update availability across Bedrock &amp;
-              standard environments
-            </CardDescription>
           </CardHeader>
           <CardContent className="space-y-3">
             <div className="flex items-center gap-3">

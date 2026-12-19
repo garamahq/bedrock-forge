@@ -4,12 +4,21 @@ import { PreviewRemediationDto, ApplyRemediationDto } from "./dto/safe-remediati
 import { InjectQueue } from "@nestjs/bullmq";
 import { Queue } from "bullmq";
 import { QUEUES, JOB_TYPES } from "@bedrock-forge/shared";
+import { JobOrchestratorService } from "../job-executions/job-orchestrator.service";
+
+const REMEDIATION_ACTION_MAP: Record<string, string> = {
+  HARDEN_WP_CONFIG: "DISABLE_FILE_EDITOR",
+  DISABLE_WP_FILE_EDIT: "DISABLE_FILE_EDITOR",
+  QUARANTINE_FILE: "QUARANTINE_MALWARE",
+  ENABLE_UFW_FIREWALL: "RESTRICT_INTERNAL_PORTS",
+};
 
 @Injectable()
 export class SecurityRemediationsService {
   constructor(
     private readonly repo: SecurityRepository,
     @InjectQueue(QUEUES.SECURITY) private readonly securityQueue: Queue,
+    private readonly jobOrchestrator: JobOrchestratorService,
   ) {}
 
   async previewRemediation(dto: PreviewRemediationDto) {
@@ -92,7 +101,7 @@ export class SecurityRemediationsService {
         commands = [
           `mkdir -p /root/.bedrock-forge-backups`,
           `cp -p "${wpConfig}" "${backupPath}.bak"`,
-          `grep -q "DISALLOW_FILE_EDIT" "${wpConfig}" || sed -i "1s/^/<?php define('DISALLOW_FILE_EDIT', true); ?>\\n/" "${wpConfig}"`,
+          `grep -q "DISALLOW_FILE_EDIT" "${wpConfig}" || sed -i "0,/<\\?php/s//<?php\\ndefine('DISALLOW_FILE_EDIT', true);/" "${wpConfig}"`,
         ];
         postVerifications = [`Verify DISALLOW_FILE_EDIT is set in ${wpConfig}`];
         break;
@@ -124,33 +133,51 @@ export class SecurityRemediationsService {
   }
 
   async applyRemediation(dto: ApplyRemediationDto, userId?: number) {
+    let serverId: number | undefined;
+    let environmentId: number | undefined;
+
     if (dto.targetType === "server") {
       const server = await this.repo.findServerById(BigInt(dto.targetId));
       if (!server) throw new NotFoundException(`Server ${dto.targetId} not found`);
+      serverId = dto.targetId;
     } else {
       const env = await this.repo.findEnvironmentById(BigInt(dto.targetId));
       if (!env) throw new NotFoundException(`Environment ${dto.targetId} not found`);
+      environmentId = dto.targetId;
+      serverId = Number(env.server_id);
     }
 
-    // Queue hardening / safe remediation job
-    const job = await this.securityQueue.add(
+    const mappedAction =
+      REMEDIATION_ACTION_MAP[dto.actionType] ?? dto.actionType;
+    const jobType =
       dto.targetType === "server"
         ? JOB_TYPES.SECURITY_SERVER_HARDEN
-        : JOB_TYPES.SECURITY_ENVIRONMENT_HARDEN,
-      {
-        serverId: dto.targetType === "server" ? dto.targetId : undefined,
-        environmentId: dto.targetType === "environment" ? dto.targetId : undefined,
-        actionTypes: [dto.actionType],
+        : JOB_TYPES.SECURITY_ENVIRONMENT_HARDEN;
+
+    const result = await this.jobOrchestrator.enqueue({
+      queue: this.securityQueue,
+      queueName: QUEUES.SECURITY,
+      jobType,
+      payload: {
+        ...(dto.targetType === "server"
+          ? { serverId: dto.targetId }
+          : { environmentId: dto.targetId }),
+        actions: [mappedAction],
         findingId: dto.findingId,
         resource: dto.resource,
         userId,
       },
-    );
+      serverId,
+      environmentId,
+      jobId: `security-remediate-${dto.targetType}-${dto.targetId}-${Date.now()}`,
+    });
 
     return {
       queued: true,
-      jobId: job.id,
+      jobId: result.bullJobId,
+      jobExecutionId: result.jobExecutionId,
       actionType: dto.actionType,
+      mappedAction,
       targetType: dto.targetType,
       targetId: dto.targetId,
     };

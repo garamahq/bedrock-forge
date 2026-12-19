@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import { api } from "@/lib/api-client";
 import { useWebSocketEvent } from "@/lib/websocket";
+import { ActionIconButton } from "@/components/ui/action-icon-button";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Progress } from "@/components/ui/progress";
@@ -364,33 +365,25 @@ export function ActionCenter() {
       <button
         type="button"
         onClick={() => setOpen(true)}
-        aria-label={`Open Action Center. ${activeJobs.length} running jobs, ${failedJobs.length} failed jobs.`}
-        title="Action Center"
-        className="relative flex items-center gap-1.5 rounded-lg border border-border/75 h-9 px-2.5 text-xs font-medium bg-background/60 hover:bg-accent/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring transition-colors cursor-pointer shrink-0 whitespace-nowrap"
+        aria-label={`Activity & Queue. ${activeJobs.length} running jobs, ${failedJobs.length} failed jobs.`}
+        title={
+          failedJobs.length > 0
+            ? `Activity & Queue (${failedJobs.length} failed)`
+            : "Activity & Queue"
+        }
+        className="relative flex items-center justify-center gap-1.5 rounded-lg border border-border/75 h-9 min-w-9 px-2.5 text-xs font-medium bg-background/60 hover:bg-accent/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring transition-colors cursor-pointer shrink-0 whitespace-nowrap"
       >
         {activeJobs.length > 0 ? (
-          <Loader2 className="h-3.5 w-3.5 animate-spin text-primary" />
-        ) : failedJobs.length > 0 ? (
-          <AlertTriangle className="h-3.5 w-3.5 text-destructive" />
+          <>
+            <Loader2 className="h-3.5 w-3.5 animate-spin text-primary" />
+            <span className="tabular-nums text-primary font-semibold">
+              {activeJobs.length} running
+            </span>
+          </>
         ) : (
-          <Activity className="h-3.5 w-3.5 text-muted-foreground" />
-        )}
-        <span className="hidden md:inline">Action Center</span>
-        {activeJobs.length > 0 && (
-          <Badge
-            variant="info"
-            className="h-4.5 px-1.5 text-[11px] font-semibold min-w-4.5 flex items-center justify-center"
-          >
-            {activeJobs.length}
-          </Badge>
-        )}
-        {activeJobs.length === 0 && failedJobs.length > 0 && (
-          <Badge
-            variant="destructive"
-            className="h-4.5 px-1.5 text-[11px] font-semibold min-w-4.5 flex items-center justify-center"
-          >
-            {failedJobs.length}
-          </Badge>
+          <Activity
+            className={`h-4 w-4 ${failedJobs.length > 0 ? "text-destructive" : "text-muted-foreground"}`}
+          />
         )}
       </button>
 
@@ -399,10 +392,9 @@ export function ActionCenter() {
           <SheetHeader>
             <div className="flex items-center justify-between gap-3 pr-8">
               <div>
-                <SheetTitle>Action Center</SheetTitle>
+                <SheetTitle>Activity &amp; Queue</SheetTitle>
                 <p className="mt-1 text-xs text-muted-foreground">
-                  Live status for scans, hardening, backups, syncs, reports, and
-                  provisioning.
+                  Background jobs and recent execution logs.
                 </p>
               </div>
               <div className="flex items-center gap-2">
@@ -421,19 +413,14 @@ export function ActionCenter() {
                     <span>Recover Queues</span>
                   </Button>
                 )}
-                <Button
+                <ActionIconButton
                   variant="outline"
-                  size="icon"
-                  className="h-8 w-8"
+                  icon={RotateCw}
+                  label="Refresh jobs"
+                  tooltip="Refresh"
+                  loading={isFetching}
                   onClick={() => refetch()}
-                  disabled={isFetching}
-                  aria-label="Refresh jobs"
-                  title="Refresh"
-                >
-                  <RotateCw
-                    className={`h-3.5 w-3.5 ${isFetching ? "animate-spin" : ""}`}
-                  />
-                </Button>
+                />
               </div>
             </div>
           </SheetHeader>
@@ -498,10 +485,20 @@ export function ActionCenter() {
             )}
           </div>
 
-          <div className="border-t px-6 py-3">
-            <Button asChild variant="outline" className="w-full">
+          <div className="border-t px-6 py-3 flex items-center gap-2">
+            <Button asChild variant="outline" className="flex-1">
+              <Link to="/problems" onClick={() => setOpen(false)}>
+                Work Queue
+                {failedJobs.length > 0 && (
+                  <Badge variant="destructive" className="ml-1.5 text-xs">
+                    {failedJobs.length}
+                  </Badge>
+                )}
+              </Link>
+            </Button>
+            <Button asChild variant="outline" className="flex-1">
               <Link to="/activity" onClick={() => setOpen(false)}>
-                Open full activity log
+                Activity Log
                 <ExternalLink className="ml-2 h-3.5 w-3.5" />
               </Link>
             </Button>
@@ -535,7 +532,7 @@ export function ActionCenter() {
         {recoveryPreview && (
           <div className="space-y-4 px-6 pb-2 text-sm">
             <section aria-label="Recovery counts by queue">
-              <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+              <h3 className="mb-2 text-xs font-semibold text-muted-foreground">
                 Queue breakdown
               </h3>
               <div className="space-y-1.5">
@@ -562,7 +559,7 @@ export function ActionCenter() {
               </div>
             </section>
             <section aria-label="Inspected stale jobs">
-              <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+              <h3 className="mb-2 text-xs font-semibold text-muted-foreground">
                 Inspected jobs
               </h3>
               <div className="max-h-40 space-y-2 overflow-y-auto pr-1">

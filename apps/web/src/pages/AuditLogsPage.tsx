@@ -203,10 +203,7 @@ export function AuditLogsPage() {
 
   return (
     <div className="space-y-6">
-      <PageHeader
-        title="Audit Logs"
-        description="Track security-sensitive mutations, configuration changes, and user activity."
-      />
+      <PageHeader title="Audit Logs" />
 
       {/* Filters */}
       <div className="bg-card border border-border/75 rounded-xl p-4 space-y-4 shadow-2xs">

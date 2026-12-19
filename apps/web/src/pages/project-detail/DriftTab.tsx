@@ -20,7 +20,6 @@ import {
   CardContent,
   CardHeader,
   CardTitle,
-  CardDescription,
 } from "@/components/ui/card";
 import {
   Select,
@@ -185,11 +184,6 @@ export function DriftTab({
             <Shield className="h-4 w-4" />
             Baseline Environment
           </CardTitle>
-          <CardDescription>
-            Designate one environment as the canonical reference for plugin
-            versions and PHP settings. All other environments are compared
-            against it.
-          </CardDescription>
         </CardHeader>
         <CardContent>
           <div className="flex flex-wrap items-center gap-3">

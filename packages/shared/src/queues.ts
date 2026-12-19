@@ -17,6 +17,7 @@ export const QUEUES = {
   WP_ACTIONS: "wp-actions",
   SYSTEM_BACKUPS: "system-backups",
   SECURITY: "security",
+  SERVERS: "servers",
 } as const;
 
 export type QueueName = (typeof QUEUES)[keyof typeof QUEUES];
@@ -104,6 +105,9 @@ export const JOB_TYPES = {
   SECURITY_BASELINE_COMPARE: "security:baseline-compare",
   SECURITY_WATCH_COLLECT: "security:watch-collect",
   SECURITY_INCIDENT_CORRELATE: "security:incident-correlate",
+
+  // Servers telemetry
+  SERVER_TELEMETRY_POLL: "server:telemetry-poll",
 } as const;
 
 export type JobType = (typeof JOB_TYPES)[keyof typeof JOB_TYPES];
@@ -185,6 +189,9 @@ export const MINIMUM_ROLE_BY_JOB_TYPE: Record<JobType, Role> = {
   [JOB_TYPES.SECURITY_BASELINE_COMPARE]: ROLES.MANAGER,
   [JOB_TYPES.SECURITY_WATCH_COLLECT]: ROLES.MANAGER,
   [JOB_TYPES.SECURITY_INCIDENT_CORRELATE]: ROLES.MANAGER,
+
+  // Servers
+  [JOB_TYPES.SERVER_TELEMETRY_POLL]: ROLES.MANAGER,
 };
 
 /**
@@ -205,6 +212,7 @@ export const MINIMUM_ROLE_BY_QUEUE: Record<QueueName, Role> = {
   [QUEUES.WP_ACTIONS]: ROLES.MANAGER,
   [QUEUES.SYSTEM_BACKUPS]: ROLES.ADMIN,
   [QUEUES.SECURITY]: ROLES.MANAGER,
+  [QUEUES.SERVERS]: ROLES.MANAGER,
 };
 
 // ─── Default Job Options ──────────────────────────────────────────────────────

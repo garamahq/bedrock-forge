@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import { api } from "@/lib/api-client";
 import { toast } from "@/hooks/use-toast";
+import { ActionIconButton } from "@/components/ui/action-icon-button";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -447,16 +448,14 @@ export function MaintenanceWindowsPage() {
           }
           renderActions={(w) => {
             return (
-              <div className="flex items-center gap-1">
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  className="h-8 w-8 text-destructive hover:text-destructive hover:bg-destructive/10"
-                  aria-label={`Delete maintenance window for ${w.resource_type} #${w.resource_id}`}
+              <div className="flex items-center justify-end gap-1">
+                <ActionIconButton
+                  icon={Trash2}
+                  label={`Delete maintenance window for ${w.resource_type} #${w.resource_id}`}
+                  tooltip="Delete maintenance window"
+                  tone="destructive"
                   onClick={() => setDeleteTarget(w)}
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                </Button>
+                />
               </div>
             );
           }}

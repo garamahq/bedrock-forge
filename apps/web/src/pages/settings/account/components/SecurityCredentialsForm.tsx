@@ -11,7 +11,6 @@ import {
   CardContent,
   CardHeader,
   CardTitle,
-  CardDescription,
 } from "@/components/ui/card";
 import { useChangePasswordMutation } from "../hooks";
 
@@ -51,18 +50,11 @@ export function SecurityCredentialsForm() {
 
   return (
     <Card className="overflow-hidden">
-      <CardHeader className="bg-muted/40 pb-4">
-        <div className="flex items-center gap-3">
-          <div className="p-2 bg-primary/10 rounded-lg">
-            <Lock className="h-5 w-5 text-primary" />
-          </div>
-          <div>
-            <CardTitle className="text-lg">Security Credentials</CardTitle>
-            <CardDescription>
-              Update your password to keep your account secure.
-            </CardDescription>
-          </div>
-        </div>
+      <CardHeader className="pb-3 border-b border-border/50">
+        <CardTitle className="text-base flex items-center gap-2">
+          <Lock className="h-4 w-4 text-primary" />
+          Security Credentials
+        </CardTitle>
       </CardHeader>
       <CardContent className="pt-6">
         <form
@@ -79,7 +71,7 @@ export function SecurityCredentialsForm() {
               className="bg-muted/20"
             />
             {pwdErrors.current_password && (
-              <p className="text-[10px] font-bold text-destructive uppercase tracking-wider">
+              <p className="text-xs font-medium text-destructive">
                 {pwdErrors.current_password.message}
               </p>
             )}
@@ -95,7 +87,7 @@ export function SecurityCredentialsForm() {
                 className="bg-muted/20"
               />
               {pwdErrors.new_password && (
-                <p className="text-[10px] font-bold text-destructive uppercase tracking-wider">
+                <p className="text-xs font-medium text-destructive">
                   {pwdErrors.new_password.message}
                 </p>
               )}
@@ -110,7 +102,7 @@ export function SecurityCredentialsForm() {
                 className="bg-muted/20"
               />
               {pwdErrors.confirm_password && (
-                <p className="text-[10px] font-bold text-destructive uppercase tracking-wider">
+                <p className="text-xs font-medium text-destructive">
                   {pwdErrors.confirm_password.message}
                 </p>
               )}

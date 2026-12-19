@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import { AlertTriangle, Eye, GitCompare, Save } from "lucide-react";
 import { ErrorState } from "@/components/crud";
+import { ActionIconButton } from "@/components/ui/action-icon-button";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -148,16 +149,13 @@ export function EnvEditorPanel({
                           ={variable.masked_value}
                         </span>
                         {revealKey !== variable.key && (
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="icon"
-                            className="h-8 w-8"
-                            aria-label={`Reveal ${variable.key}`}
+                          <ActionIconButton
+                            size="xs"
+                            icon={Eye}
+                            label={`Reveal ${variable.key}`}
+                            tooltip={`Reveal ${variable.key}`}
                             onClick={() => setRevealKey(variable.key)}
-                          >
-                            <Eye className="h-3.5 w-3.5" />
-                          </Button>
+                          />
                         )}
                       </div>
                     ))}

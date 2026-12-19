@@ -1,6 +1,6 @@
-import { Processor, WorkerHost } from "@nestjs/bullmq";
-import { Logger } from "@nestjs/common";
-import { Job } from "bullmq";
+import { InjectQueue, Processor, WorkerHost } from "@nestjs/bullmq";
+import { Logger, Optional } from "@nestjs/common";
+import { Job, Queue } from "bullmq";
 import * as tls from "tls";
 import { PrismaService } from "../../prisma/prisma.service";
 import { QUEUES, JOB_TYPES } from "@bedrock-forge/shared";
@@ -8,13 +8,19 @@ import { execFile } from "child_process";
 import { promisify } from "util";
 
 const execFileAsync = promisify(execFile);
+const DOMAIN_EXPIRY_ALERT_DAYS = 30;
 
 // concurrency=2: whois lookups spawn child processes — cap to avoid fork storms.
 @Processor(QUEUES.DOMAINS, { concurrency: 2 })
 export class DomainWhoisProcessor extends WorkerHost {
   private readonly logger = new Logger(DomainWhoisProcessor.name);
 
-  constructor(private readonly prisma: PrismaService) {
+  constructor(
+    private readonly prisma: PrismaService,
+    @Optional()
+    @InjectQueue(QUEUES.NOTIFICATIONS)
+    private readonly notificationsQueue?: Queue,
+  ) {
     super();
   }
 
@@ -44,6 +50,33 @@ export class DomainWhoisProcessor extends WorkerHost {
       },
     });
     this.logger.log(`WHOIS updated for ${domain}`);
+
+    if (expiresAt && this.notificationsQueue) {
+      const daysRemaining = Math.ceil(
+        (expiresAt.getTime() - Date.now()) / (24 * 3600_000),
+      );
+      if (daysRemaining >= 0 && daysRemaining <= DOMAIN_EXPIRY_ALERT_DAYS) {
+        await this.notificationsQueue
+          .add(
+            JOB_TYPES.NOTIFICATION_SEND,
+            {
+              eventType: "domain.expiring",
+              payload: {
+                domainId,
+                domainName: domain,
+                daysRemaining,
+                expiresAt: expiresAt.toISOString().slice(0, 10),
+              },
+            },
+            { removeOnComplete: 100, removeOnFail: 100 },
+          )
+          .catch((err) => {
+            this.logger.warn(
+              `Failed to enqueue domain expiry alert for ${domain}: ${err instanceof Error ? err.message : String(err)}`,
+            );
+          });
+      }
+    }
   }
 
   private async processSsl(job: Job) {

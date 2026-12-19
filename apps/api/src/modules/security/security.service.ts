@@ -98,6 +98,15 @@ export class SecurityService {
     return this.findingsSvc.transitionFindingStatus(id, status, note, actorId);
   }
 
+  async bulkTransitionFindings(
+    ids: number[],
+    status: SecurityFindingStatus,
+    note?: string,
+    actorId?: number,
+  ): Promise<{ updatedCount: number; status: SecurityFindingStatus }> {
+    return this.findingsSvc.bulkTransitionFindings(ids, status, note, actorId);
+  }
+
   // ─── Read ────────────────────────────────────────────────────────────────────
 
   async getScanById(id: number) {

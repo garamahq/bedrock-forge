@@ -181,7 +181,8 @@ function tryMysqlCliQuery(string $dbHost, string $dbUser, string $dbPass, string
         return false;
     }
 
-    $cnfContent = "[client]\nuser=" . addcslashes($dbUser, "\n\r\\") . "\npassword=" . addcslashes($dbPass, "\n\r\\") . "\nhost=" . addcslashes($dbHost, "\n\r\\") . "\n";
+    $quoteCnf = static fn(string $val): string => '"' . str_replace(['\\', '"'], ['\\\\', '\\"'], str_replace(["\r", "\n"], '', $val)) . '"';
+    $cnfContent = "[client]\nuser=" . $quoteCnf($dbUser) . "\npassword=" . $quoteCnf($dbPass) . "\nhost=" . $quoteCnf($dbHost) . "\n";
     file_put_contents($mycnf, $cnfContent);
     chmod($mycnf, 0600);
 

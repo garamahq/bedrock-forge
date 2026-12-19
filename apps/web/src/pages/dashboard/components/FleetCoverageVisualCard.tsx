@@ -58,7 +58,7 @@ function RadialMeter({
           {valueLabel}
         </span>
       </div>
-      <span className="text-[11px] font-medium text-muted-foreground leading-tight">
+      <span className="text-xs font-medium text-muted-foreground leading-tight">
         {label}
       </span>
     </div>
@@ -161,7 +161,7 @@ export function FleetCoverageVisualCard({
                   </>
                 )}
               </div>
-              <div className="flex flex-wrap items-center gap-3 text-[11px] text-muted-foreground">
+              <div className="flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
                 <span className="inline-flex items-center gap-1.5">
                   <span className="h-2 w-2 rounded-sm bg-primary" />
                   Production ({prodCount})
@@ -186,7 +186,7 @@ export function FleetCoverageVisualCard({
                   <Cpu className="h-3.5 w-3.5 text-muted-foreground" />
                   PHP Runtime Mix
                 </span>
-                <span className="text-[11px] text-muted-foreground tabular-nums">
+                <span className="text-xs text-muted-foreground tabular-nums">
                   {phpEntries.filter(([k]) => k !== "Unscanned").reduce((s, [, c]) => s + c, 0)}/{total} detected
                 </span>
               </div>
@@ -195,7 +195,7 @@ export function FleetCoverageVisualCard({
                   <Badge
                     key={label}
                     variant={label === "Unscanned" ? "outline" : "secondary"}
-                    className="text-[11px] font-mono px-2 py-0.5 tabular-nums"
+                    className="text-xs font-mono px-2 py-0.5 tabular-nums"
                   >
                     {label} · {count}
                   </Badge>

@@ -7,7 +7,7 @@ import {
   Pencil,
   Trash2,
 } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { ActionIconButton } from "@/components/ui/action-icon-button";
 import { Badge as UiBadge } from "@/components/ui/badge";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { customPluginRepoHref } from "@/pages/project-detail/plugins/utils";
@@ -34,22 +34,22 @@ export function PluginsTable({
         <table className="w-full text-sm">
           <thead>
             <tr className="bg-muted/50 border-b">
-              <th className="text-left px-5 py-4 font-bold uppercase tracking-wider text-[10px] text-muted-foreground">
+              <th className="text-left px-5 py-3 font-medium text-xs text-muted-foreground">
                 Asset Details
               </th>
-              <th className="text-left px-5 py-4 font-bold uppercase tracking-wider text-[10px] text-muted-foreground">
+              <th className="text-left px-5 py-3 font-medium text-xs text-muted-foreground">
                 Repository
               </th>
-              <th className="text-left px-5 py-4 font-bold uppercase tracking-wider text-[10px] text-muted-foreground">
+              <th className="text-left px-5 py-3 font-medium text-xs text-muted-foreground">
                 Path
               </th>
-              <th className="text-left px-5 py-4 font-bold uppercase tracking-wider text-[10px] text-muted-foreground">
+              <th className="text-left px-5 py-3 font-medium text-xs text-muted-foreground">
                 Version Status
               </th>
-              <th className="text-center px-5 py-4 font-bold uppercase tracking-wider text-[10px] text-muted-foreground">
+              <th className="text-center px-5 py-3 font-medium text-xs text-muted-foreground">
                 Usage
               </th>
-              <th className="w-20 px-5 py-4" />
+              <th className="w-20 px-5 py-3" />
             </tr>
           </thead>
           <tbody className="divide-y">
@@ -72,7 +72,7 @@ export function PluginsTable({
                           <span className="font-bold">{p.name}</span>
                           <UiBadge
                             variant="outline"
-                            className="text-[10px] px-1.5 uppercase font-bold text-muted-foreground"
+                            className="text-xs px-1.5 capitalize font-medium text-muted-foreground"
                           >
                             {p.type}
                           </UiBadge>
@@ -102,7 +102,7 @@ export function PluginsTable({
 
                   {/* Repo path */}
                   <td className="px-5 py-4">
-                    <code className="text-[11px] bg-muted px-1.5 py-0.5 rounded text-muted-foreground">
+                    <code className="text-xs bg-muted px-1.5 py-0.5 rounded text-muted-foreground">
                       {p.repo_path}
                     </code>
                   </td>
@@ -123,9 +123,9 @@ export function PluginsTable({
                               ? `Update: ${p.latest_version}`
                               : "Update available"
                           }
-                          className="text-[10px]"
+                          className="text-xs"
                         />
-                        <p className="text-[10px] text-muted-foreground">
+                        <p className="text-xs text-muted-foreground">
                           {p.inventory_summary!.outdated} site
                           {p.inventory_summary!.outdated !== 1 ? "s" : ""}{" "}
                           behind latest
@@ -137,7 +137,7 @@ export function PluginsTable({
                         <StatusBadge
                           status="ready"
                           label={p.latest_version ?? "Up to date"}
-                          className="text-[10px]"
+                          className="text-xs"
                         />
                       </div>
                     ) : (
@@ -154,76 +154,58 @@ export function PluginsTable({
                         {p.inventory_summary?.installed ??
                           p._count.environment_plugins}
                       </span>
-                      <span className="text-[10px] font-medium">Sites</span>
+                      <span className="text-xs font-medium">Sites</span>
                     </div>
                   </td>
 
                   {/* Actions */}
                   <td className="px-5 py-4">
-                    <div className="flex items-center justify-end gap-1">
-                      <Button
-                        size="icon"
-                        variant="ghost"
-                        className="h-8 w-8 hover:bg-muted"
+                    <div className="flex items-center justify-end gap-0.5">
+                      <ActionIconButton
+                        icon={ListChecks}
+                        label={`View inventory for ${p.name}`}
+                        tooltip="View per-environment inventory"
+                        tone="primary"
                         onClick={() => onViewInventory(p)}
-                        title="View per-environment inventory"
-                        aria-label={`View inventory for ${p.name}`}
-                      >
-                        <ListChecks className="h-3.5 w-3.5" />
-                      </Button>
-                      <Button
-                        size="icon"
-                        variant="ghost"
-                        className="h-8 w-8 hover:bg-muted"
-                        onClick={() => checkVersionsMutation.mutate(p.id)}
+                      />
+                      <ActionIconButton
+                        icon={RefreshCw}
+                        label={`Check updates for ${p.name}`}
+                        tooltip="Check GitHub for latest version"
+                        loading={isCheckingThis}
                         disabled={checkVersionsMutation.isPending}
-                        title="Check GitHub for latest version"
-                        aria-label={`Check updates for ${p.name}`}
-                      >
-                        <RefreshCw
-                          className={`h-3.5 w-3.5 ${isCheckingThis ? "animate-spin" : ""}`}
-                        />
-                      </Button>
-                      <Button
-                        size="icon"
-                        variant="ghost"
-                        className="h-8 w-8 hover:bg-muted"
-                        onClick={() => updateInstalledMutation.mutate(p.id)}
+                        onClick={() => checkVersionsMutation.mutate(p.id)}
+                      />
+                      <ActionIconButton
+                        icon={RotateCcw}
+                        label={`Push update for ${p.name}`}
+                        tooltip="Push update to all installed sites"
+                        tone="primary"
                         disabled={
                           updateInstalledMutation.isPending ||
                           (p.inventory_summary?.installed ??
                             p._count.environment_plugins) === 0
                         }
-                        title="Push update to all installed sites"
-                        aria-label={`Push update for ${p.name}`}
-                      >
-                        <RotateCcw className="h-3.5 w-3.5" />
-                      </Button>
-                      <Button
-                        size="icon"
-                        variant="ghost"
-                        className="h-8 w-8 hover:bg-muted"
+                        onClick={() => updateInstalledMutation.mutate(p.id)}
+                      />
+                      <ActionIconButton
+                        icon={Pencil}
+                        label={`Edit ${p.name}`}
+                        tooltip="Edit plugin"
                         onClick={() => onEdit(p)}
-                        title="Edit plugin"
-                        aria-label={`Edit ${p.name}`}
-                      >
-                        <Pencil className="h-3.5 w-3.5" />
-                      </Button>
-                      <Button
-                        size="icon"
-                        variant="ghost"
-                        className="h-8 w-8 text-destructive hover:bg-destructive/5 hover:text-destructive"
-                        onClick={() => onDelete(p)}
-                        disabled={p._count.environment_plugins > 0}
-                        title={
+                      />
+                      <ActionIconButton
+                        icon={Trash2}
+                        label={`Delete ${p.name}`}
+                        tooltip={
                           p._count.environment_plugins > 0
                             ? "Uninstall from all environments first"
-                            : "Delete"
+                            : "Delete plugin"
                         }
-                        aria-label={`Delete ${p.name}`}
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </Button>
+                        tone="destructive"
+                        disabled={p._count.environment_plugins > 0}
+                        onClick={() => onDelete(p)}
+                      />
                     </div>
                   </td>
                 </tr>

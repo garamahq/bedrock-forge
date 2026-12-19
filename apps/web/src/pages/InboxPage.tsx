@@ -1,7 +1,7 @@
 import { useState } from "react";
-import { Link } from "react-router-dom";
 import { Bell, Check, CheckCheck, ExternalLink } from "lucide-react";
 import { PageHeader, Pagination, ErrorState } from "@/components/crud";
+import { ActionIconButton } from "@/components/ui/action-icon-button";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -35,7 +35,6 @@ export function InboxPage() {
     <div className="space-y-6">
       <PageHeader
         title="Notification Inbox"
-        description="Operational alerts and incidents assigned to your account."
         icon={<Bell className="h-4 w-4" />}
       >
         <Button
@@ -154,36 +153,31 @@ export function InboxPage() {
                   </p>
                 </div>
 
-                <div className="flex items-center gap-2 shrink-0">
+                <div className="flex items-center gap-1 shrink-0">
                   {!item.is_read && (
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      className="h-8 text-xs gap-1"
+                    <ActionIconButton
+                      icon={Check}
+                      label="Mark read"
+                      tooltip="Mark as read"
+                      tone="success"
+                      loading={markOneMutation.isPending}
                       onClick={() => markOneMutation.mutate(item.id)}
-                      disabled={markOneMutation.isPending}
-                    >
-                      <Check className="h-3.5 w-3.5" />
-                      Mark read
-                    </Button>
+                    />
                   )}
                   {item.action_url && (
-                    <Button
-                      asChild
+                    <ActionIconButton
                       variant="outline"
-                      size="sm"
-                      className="h-8 text-xs gap-1"
+                      icon={ExternalLink}
+                      label="Open"
+                      tooltip="Open notification target"
+                      tone="primary"
+                      to={item.action_url}
                       onClick={() => {
                         if (!item.is_read) {
                           markOneMutation.mutate(item.id);
                         }
                       }}
-                    >
-                      <Link to={item.action_url}>
-                        <span>Open</span>
-                        <ExternalLink className="h-3.5 w-3.5" />
-                      </Link>
-                    </Button>
+                    />
                   )}
                 </div>
               </div>

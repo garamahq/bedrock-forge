@@ -2,22 +2,15 @@ import React from "react";
 import { Link } from "react-router-dom";
 import {
   Archive,
+  ArchiveRestore,
   ExternalLink,
   HardDrive,
-  MoreHorizontal,
   Pencil,
-  RotateCcw,
   Trash2,
 } from "lucide-react";
 import { DataTable, type Column } from "@/components/crud";
+import { ActionIconButton } from "@/components/ui/action-icon-button";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { ProjectMonogram } from "@/components/ProjectMonogram";
 import type { Project } from "../types";
@@ -107,7 +100,7 @@ export function ProjectsTableView({
               {env.php_version && (
                 <Badge
                   variant="secondary"
-                  className="text-[11px] font-mono px-1.5 py-0 shrink-0"
+                  className="text-xs font-mono px-1.5 py-0 shrink-0"
                 >
                   PHP {env.php_version}
                 </Badge>
@@ -123,16 +116,13 @@ export function ProjectsTableView({
                 </span>
                 <ExternalLink className="h-3 w-3 shrink-0 opacity-65" />
               </a>
-              <Button
-                variant="ghost"
-                size="icon"
-                className="h-8 w-8 text-muted-foreground hover:text-primary shrink-0"
-                aria-label={`Backup ${env.type} environment now`}
-                title={`Backup ${env.type} now`}
+              <ActionIconButton
+                icon={HardDrive}
+                label={`Backup ${env.type} environment now`}
+                tooltip={`Backup ${env.type} now`}
+                tone="primary"
                 onClick={() => onBackupNow(env.id)}
-              >
-                <HardDrive className="h-3.5 w-3.5" />
-              </Button>
+              />
             </div>
           ))}
         </div>
@@ -180,50 +170,43 @@ export function ProjectsTableView({
       }
       emptyMessage="No projects found."
       renderActions={(project) => (
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Button
-              variant="ghost"
-              size="icon"
-              className="h-8 w-8"
-              aria-label={`Actions for ${project.name}`}
-            >
-              <MoreHorizontal className="h-4 w-4" />
-            </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end">
-            <DropdownMenuItem onClick={() => onEdit(project)}>
-              <Pencil className="h-4 w-4 mr-2" />
-              Edit
-            </DropdownMenuItem>
-            {project.status === "archived" ? (
-              <DropdownMenuItem
-                className="text-success focus:text-success font-medium"
-                onClick={() => onRestore(project)}
-              >
-                <RotateCcw className="h-4 w-4 mr-2" />
-                Restore Archive
-              </DropdownMenuItem>
-            ) : (
-              <DropdownMenuItem
-                className="text-warning focus:text-warning font-medium"
-                onClick={() => onArchive(project)}
-              >
-                <Archive className="h-4 w-4 mr-2" />
-                Archive Project
-              </DropdownMenuItem>
-            )}
-            {isAdmin && (
-              <DropdownMenuItem
-                className="text-destructive focus:text-destructive"
-                onClick={() => onDelete(project)}
-              >
-                <Trash2 className="h-4 w-4 mr-2" />
-                Delete
-              </DropdownMenuItem>
-            )}
-          </DropdownMenuContent>
-        </DropdownMenu>
+        <div
+          className="flex items-center justify-end gap-1"
+          onClick={(e) => e.stopPropagation()}
+        >
+          <ActionIconButton
+            icon={Pencil}
+            label={`Edit ${project.name}`}
+            tooltip="Edit project"
+            onClick={() => onEdit(project)}
+          />
+          {project.status === "archived" ? (
+            <ActionIconButton
+              icon={ArchiveRestore}
+              label={`Restore ${project.name}`}
+              tooltip="Restore archive"
+              tone="success"
+              onClick={() => onRestore(project)}
+            />
+          ) : (
+            <ActionIconButton
+              icon={Archive}
+              label={`Archive ${project.name}`}
+              tooltip="Archive project"
+              tone="warning"
+              onClick={() => onArchive(project)}
+            />
+          )}
+          {isAdmin && (
+            <ActionIconButton
+              icon={Trash2}
+              label={`Delete ${project.name}`}
+              tooltip="Delete project"
+              tone="destructive"
+              onClick={() => onDelete(project)}
+            />
+          )}
+        </div>
       )}
     />
   );

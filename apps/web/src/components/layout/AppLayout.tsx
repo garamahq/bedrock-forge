@@ -1,11 +1,19 @@
-import { useState, useEffect } from "react";
-import { Outlet } from "react-router-dom";
+import { useState, useEffect, useRef } from "react";
+import { Outlet, useLocation } from "react-router-dom";
 import { Sidebar } from "./Sidebar";
 import { Header } from "./Header";
 import { CommandPalette } from "@/components/CommandPalette";
 
 export function AppLayout() {
   const [cmdOpen, setCmdOpen] = useState(false);
+  const { pathname } = useLocation();
+  const mainRef = useRef<HTMLElement | null>(null);
+
+  useEffect(() => {
+    if (mainRef.current) {
+      mainRef.current.scrollTop = 0;
+    }
+  }, [pathname]);
 
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
@@ -31,6 +39,7 @@ export function AppLayout() {
       <div className="flex flex-col flex-1 min-w-0 overflow-hidden">
         <Header onOpenSearch={() => setCmdOpen(true)} />
         <main
+          ref={mainRef}
           id="main-content"
           role="main"
           className="flex-1 min-w-0 overflow-y-auto bf-scrollbar scroll-pt-16 p-4 sm:p-5 md:p-6 pb-10"

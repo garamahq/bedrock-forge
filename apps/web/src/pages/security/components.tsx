@@ -14,6 +14,7 @@ import {
 import { Textarea } from "@/components/ui/textarea";
 import { api } from "@/lib/api-client";
 import { toast } from "@/hooks/use-toast";
+import { ActionIconButton } from "@/components/ui/action-icon-button";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Label } from "@/components/ui/label";
@@ -24,6 +25,10 @@ import {
   DialogTitle,
   DialogFooter,
 } from "@/components/ui/dialog";
+import {
+  SECURITY_CATEGORY_META,
+  type SecurityFindingCategory,
+} from "@bedrock-forge/shared";
 import type {
   Severity,
   FindingStatus,
@@ -326,9 +331,27 @@ export function FindingItem({
         <div className="flex-1 min-w-0">
           <div className="flex items-center gap-2 flex-wrap">
             <SeverityBadge severity={finding.severity} />
-            <span className="text-xs text-muted-foreground">
-              {(finding.category ?? "general").replace(/_/g, " ")}
+            <span className="text-xs font-medium text-muted-foreground">
+              {SECURITY_CATEGORY_META[
+                finding.category as SecurityFindingCategory
+              ]?.label ?? (finding.category ?? "general").replace(/_/g, " ")}
             </span>
+            {typeof finding.metadata?.cve === "string" && (
+              <Badge variant="destructive" className="text-xs font-mono px-1.5 py-0">
+                {finding.metadata.cve}
+                {typeof finding.metadata.cvss === "number"
+                  ? ` · CVSS ${finding.metadata.cvss}`
+                  : ""}
+              </Badge>
+            )}
+            {typeof finding.metadata?.fixedIn === "string" && (
+              <Badge
+                variant="outline"
+                className="text-xs font-mono px-1.5 py-0 border-success/40 text-success"
+              >
+                Fix: v{finding.metadata.fixedIn}
+              </Badge>
+            )}
             {row && (
               <span className="text-xs bg-muted text-muted-foreground px-1.5 py-0.5 rounded font-mono">
                 {serverName
@@ -416,7 +439,7 @@ export function FindingItem({
           )}
           {hasMetadata && (
             <div className="bg-muted/30 rounded-lg p-3 border border-muted-foreground/10">
-              <p className="text-xs text-muted-foreground font-semibold uppercase tracking-wider mb-3">
+              <p className="text-xs text-muted-foreground font-semibold mb-3">
                 Technical Details
               </p>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -469,19 +492,15 @@ export function FindingItem({
                       : "Reviewed"}
                   </span>
                   {ackInfo && onUnAck && (
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      className="px-2.5 text-xs text-muted-foreground hover:text-destructive"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onUnAck(row);
-                      }}
-                      aria-label="Remove acknowledgement"
-                    >
-                      <X className="h-3 w-3 mr-1" aria-hidden="true" />
-                      Remove
-                    </Button>
+                    <ActionIconButton
+                      size="xs"
+                      icon={X}
+                      label="Remove acknowledgement"
+                      tooltip="Remove acknowledgement"
+                      tone="destructive"
+                      stopPropagation
+                      onClick={() => onUnAck(row)}
+                    />
                   )}
                 </>
               ) : onAck ? (

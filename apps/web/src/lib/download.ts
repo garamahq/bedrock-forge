@@ -1,4 +1,4 @@
-import { api } from "./api-client";
+import { api, apiFetchBlob } from "./api-client";
 
 /**
  * Request an opaque, single-use download ticket via the authenticated API client
@@ -22,4 +22,23 @@ export async function triggerAuthenticatedBackupDownload(
   document.body.appendChild(anchor);
   anchor.click();
   anchor.remove();
+}
+
+/**
+ * Download an authenticated binary asset (such as an invoice PDF) through
+ * `apiFetchBlob`, inheriting automatic 401 refresh handling.
+ */
+export async function downloadAuthenticatedBlob(
+  apiPath: string,
+  filename: string,
+): Promise<void> {
+  const blob = await apiFetchBlob(apiPath);
+  const url = window.URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  window.URL.revokeObjectURL(url);
 }

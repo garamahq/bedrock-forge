@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Link } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   Pencil,
@@ -21,6 +22,7 @@ import { api } from "@/lib/api-client";
 import { useWebSocketEvent, useSubscribeEnvironment } from "@/lib/websocket";
 import { toast } from "@/hooks/use-toast";
 import { showEnhancedErrorToast } from "@/lib/error-explanation";
+import { ActionIconButton } from "@/components/ui/action-icon-button";
 import { Button } from "@/components/ui/button";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
@@ -69,7 +71,7 @@ export function EnvironmentCard({
     setDetectingPhp(true);
     try {
       const info = await api.get<{ php_version?: string }>(
-        `/projects/${projectId}/environments/${env.id}/php-info`,
+        `/environments/${env.id}/php-info`,
       );
       if (info.php_version) {
         toast({ title: `Detected PHP ${info.php_version}` });
@@ -171,9 +173,12 @@ export function EnvironmentCard({
             Environment job failed
             {job.last_error ? `: ${job.last_error}` : ""}.
           </span>
-          <a href="/activity" className="shrink-0 underline whitespace-nowrap">
+          <Link
+            to="/activity"
+            className="shrink-0 underline whitespace-nowrap"
+          >
             View logs
-          </a>
+          </Link>
         </div>
       )}
       <CardHeader className="p-4 pb-3 border-b border-border/45">
@@ -194,7 +199,7 @@ export function EnvironmentCard({
                     : "Detect remote PHP version"
                 }
                 aria-label={`Detect PHP version for ${env.type}`}
-                className="inline-flex items-center gap-1 rounded-full border border-border/70 bg-muted/50 px-2 py-0.5 text-[11px] font-mono text-muted-foreground hover:text-foreground hover:border-border transition-colors cursor-pointer disabled:opacity-60"
+                className="inline-flex items-center gap-1 rounded-full border border-border/70 bg-muted/50 px-2 py-0.5 text-xs font-mono text-muted-foreground hover:text-foreground hover:border-border transition-colors cursor-pointer disabled:opacity-60"
               >
                 <span>{env.php_version ? `PHP ${env.php_version}` : "PHP — Detect"}</span>
                 <RefreshCw
@@ -215,26 +220,19 @@ export function EnvironmentCard({
             </a>
           </div>
           <div className="flex items-center gap-1 shrink-0">
-            <Button
-              variant="ghost"
-              size="icon"
-              className="h-8 w-8 text-muted-foreground hover:text-foreground"
+            <ActionIconButton
+              icon={Pencil}
+              label={`Edit ${env.type} environment`}
+              tooltip="Edit environment"
               onClick={() => onEdit(env)}
-              title="Edit environment"
-              aria-label={`Edit ${env.type} environment`}
-            >
-              <Pencil className="h-3.5 w-3.5" />
-            </Button>
-            <Button
-              variant="ghost"
-              size="icon"
-              className="h-8 w-8 text-muted-foreground hover:text-destructive"
+            />
+            <ActionIconButton
+              icon={Trash2}
+              label={`Delete ${env.type} environment`}
+              tooltip="Delete environment"
+              tone="destructive"
               onClick={() => onDelete(env)}
-              title="Delete environment"
-              aria-label={`Delete ${env.type} environment`}
-            >
-              <Trash2 className="h-3.5 w-3.5" />
-            </Button>
+            />
           </div>
         </div>
       </CardHeader>
@@ -254,21 +252,14 @@ export function EnvironmentCard({
           <code className="text-xs bg-muted px-1.5 py-0.5 rounded truncate flex-1 min-w-0">
             {env.root_path}
           </code>
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            className="h-7 w-7 shrink-0 text-muted-foreground hover:text-foreground"
+          <ActionIconButton
+            size="xs"
+            icon={copiedPath ? Check : Copy}
+            label="Copy root path"
+            tooltip={copiedPath ? "Copied!" : "Copy root path"}
+            tone={copiedPath ? "success" : "neutral"}
             onClick={copyRootPath}
-            aria-label="Copy root path"
-            title="Copy root path"
-          >
-            {copiedPath ? (
-              <Check className="h-3 w-3 text-success" />
-            ) : (
-              <Copy className="h-3 w-3" />
-            )}
-          </Button>
+          />
         </div>
 
         {env.backup_path && (

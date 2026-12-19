@@ -627,9 +627,15 @@ export async function runWpAudit(
     );
   }
 
-  // 10. WordPress core file integrity — modified files outside wp-content indicate a breach
+  // 10. WordPress core file integrity — modified files outside wp-content indicate a breach.
+  // Use a 60s grace window past version.php mtime so normal archive/Composer unpacks are not flagged.
   const { stdout: coreModified } = await exec.execute(
-    `find ${q(corePath + "/wp-includes")} ${q(corePath + "/wp-admin")} -name "*.php" -newer ${q(corePath + "/wp-includes/version.php")} -type f 2>/dev/null | head -20 || true`,
+    `VER_FILE=${q(corePath + "/wp-includes/version.php")}; ` +
+      `if [ -f "$VER_FILE" ]; then ` +
+      `CUTOFF=$(( $(stat -c %Y "$VER_FILE" 2>/dev/null || echo 0) + 60 )); ` +
+      `find ${q(corePath + "/wp-includes")} ${q(corePath + "/wp-admin")} -name "*.php" -type f -printf '%T@ %p\\n' 2>/dev/null | ` +
+      `awk -v c="$CUTOFF" '$1 > c { $1=""; sub(/^ /, ""); print }' | head -20 || true; ` +
+      `fi`,
     { timeout: 30000 },
   );
   const modifiedCore = coreModified
@@ -660,7 +666,10 @@ export async function runWpAudit(
 // ─── PROJECT_MALWARE ────────────────────────────────────────────────────────
 
 const BENIGN_PHP_STUB_RE =
-  /^(?:<\?php\s*(?:\/\/[^\r\n]*|\/\*[\s\S]*?\*\/|\s|die\s*\([^)]*\)\s*;|exit\s*\([^)]*\)\s*;)*\s*(?:\?>)?\s*)$/i;
+  /^(?:<\?php\s*(?:\/\/[^\r\n]*|\/\*[\s\S]*?\*\/|\s|die\s*\([^)]*\)\s*;|exit\s*\([^)]*\)\s*;|http_response_code\s*\(\s*(?:403|404)\s*\)\s*;|status_header\s*\(\s*(?:403|404)\s*\)\s*;|header\s*\(\s*(?:\$_SERVER\[['"]SERVER_PROTOCOL['"]\]\s*\.\s*)?['"][^'"]*(?:403|404)[^'"]*['"]\s*\)\s*;)*\s*(?:\?>)?\s*)$/i;
+
+const DANGEROUS_STUB_TOKEN_RE =
+  /\b(?:eval|assert|exec|system|passthru|shell_exec|popen|proc_open|include|include_once|require|require_once|base64_decode|gzinflate|str_rot13|file_put_contents|file_get_contents|curl_exec|move_uploaded_file)\b|\$_(?:GET|POST|REQUEST|COOKIE|FILES|ENV)/i;
 
 /**
  * Filters out harmless WordPress/plugin directory-index guards (e.g. "Silence is golden",
@@ -689,10 +698,15 @@ async function filterActionablePhpStubs(
       10,
     );
     const sample = firstNewline === -1 ? "" : stdout.slice(firstNewline + 1);
-    const isTiny = Number.isFinite(size) && size <= 160;
+    const isTiny = Number.isFinite(size) && size <= 260;
     const isLogGuard =
       filePath.endsWith("-log.php") && /^\s*<\?php\s+die\s*\(\s*\)\s*;\s*\?>/i.test(sample);
-    if ((isTiny && BENIGN_PHP_STUB_RE.test(sample)) || isLogGuard) {
+    if (
+      (isTiny &&
+        !DANGEROUS_STUB_TOKEN_RE.test(sample) &&
+        BENIGN_PHP_STUB_RE.test(sample)) ||
+      isLogGuard
+    ) {
       continue;
     }
     actionable.push(filePath);
@@ -752,8 +766,9 @@ export async function runProjectMalware(
       severity: "critical",
     },
     {
-      name: "c99/r57 webshell",
-      pattern: "FilesMan\\|c99shell\\|r57shell",
+      name: "c99/r57/php2shell webshell",
+      pattern:
+        "FilesMan\\|c99shell\\|r57shell\\|WSOset\\|php2shell\\|AlfaTeam\\|b374k\\|p0wny@shell\\|AnonymousFox",
       severity: "critical",
     },
     {
@@ -770,7 +785,7 @@ export async function runProjectMalware(
 
   for (const { name, pattern, severity } of patterns) {
     const { stdout } = await exec.execute(
-      `grep -rl "${pattern}" ${q(rootPath)} --include="*.php" 2>/dev/null | head -20 || true`,
+      `grep -rl --exclude-dir=node_modules --exclude-dir=vendor --exclude-dir=.git --exclude-dir=cache --exclude-dir=.cache "${pattern}" ${q(rootPath)} --include="*.php" 2>/dev/null | head -20 || true`,
       { timeout: 60000 },
     );
     const matched = stdout
@@ -830,9 +845,12 @@ export async function runProjectMalware(
     );
   }
 
-  // 4. .htaccess injection scoped to this environment
+  // 4. .htaccess injection scoped to this environment (ignore benign same-host HTTPS redirects)
   const { stdout: htaccessMatches } = await exec.execute(
-    `find ${q(rootPath)} -name ".htaccess" -exec grep -lE "eval|base64_decode|RewriteRule.*https?://" {} \\; 2>/dev/null | head -10 || true`,
+    `find ${q(rootPath)} -name ".htaccess" -type f 2>/dev/null | head -50 | while IFS= read -r f; do ` +
+      `if grep -qiE "eval|base64_decode" "$f" 2>/dev/null; then printf '%s\\n' "$f"; ` +
+      `elif grep -iE "^\\s*RewriteRule.*https?://" "$f" 2>/dev/null | grep -qviE "https?://%\\{(HTTP_HOST|SERVER_NAME)\\}"; then printf '%s\\n' "$f"; fi; ` +
+      `done | head -10 || true`,
     { timeout: 30000 },
   );
   const htFiles = htaccessMatches
@@ -855,9 +873,13 @@ export async function runProjectMalware(
     );
   }
 
-  // 5. PHP files in non-standard image directories (excluding benign directory guards)
+  // 5. PHP files in non-standard image directories (excluding benign stubs, plugin/theme code, and backups)
   const { stdout: phpInImgDirs } = await exec.execute(
-    `find ${q(rootPath)} -type f -name "*.php" \\( -path "*/images/*" -o -path "*/img/*" -o -path "*/thumbnails/*" \\) 2>/dev/null | head -15 || true`,
+    `find ${q(rootPath)} -type f -name "*.php" \\( -path "*/images/*" -o -path "*/img/*" -o -path "*/thumbnails/*" \\) ` +
+      `-not -path "*/wp-includes/*" -not -path "*/wp-admin/*" -not -path "*/imagify-backup/*" ` +
+      `-not -path "*/plugins/*/src/images/*" -not -path "*/plugins/*/assets/*" ` +
+      `-not -path "*/themes/*/inc/*/images/*" -not -path "*/themes/*/assets/*" ` +
+      `2>/dev/null | head -15 || true`,
     { timeout: 20000 },
   );
   const imgPhpFiles = await filterActionablePhpStubs(
@@ -890,7 +912,7 @@ export async function runProjectMalware(
   ];
   for (const { name, pattern } of reverseShellPatterns) {
     const { stdout: rsMatches } = await exec.execute(
-      `grep -rl "${pattern}" ${q(rootPath)} --include="*.php" 2>/dev/null | head -10 || true`,
+      `grep -rl --exclude-dir=node_modules --exclude-dir=vendor --exclude-dir=.git "${pattern}" ${q(rootPath)} --include="*.php" 2>/dev/null | head -10 || true`,
       { timeout: 30000 },
     );
     const rsFiles = rsMatches
@@ -930,6 +952,7 @@ export async function runBackdoorSearch(
   // 1. Search for suspicious file names in the entire root (common backdoor names)
   const suspiciousNames = [
     "shell.php",
+    "php2shell.php",
     "cmd.php",
     "wp-log.php",
     "database.php", // common in uploads
@@ -938,11 +961,16 @@ export async function runBackdoorSearch(
     ".htaccess.bak",
     "uploader.php",
     "wso.php",
+    "alfa.php",
+    "b374k.php",
+    "marijuana.php",
+    "p0wny.php",
+    "anonfox.php",
     "c99.php",
     "r57.php",
   ];
   const { stdout: foundSuspicious } = await exec.execute(
-    `find ${q(rootPath)} -type f \\( ${suspiciousNames.map((n) => `-name "${n}"`).join(" -o ")} \\) -not -path "*/wp-includes/Text/Diff/Engine/shell.php" 2>/dev/null | head -50 || true`,
+    `find ${q(rootPath)} \\( -path "*/node_modules/*" -o -path "*/vendor/*" -o -path "*/.git/*" \\) -prune -o -type f \\( ${suspiciousNames.map((n) => `-name "${n}"`).join(" -o ")} \\) -not -path "*/wp-includes/Text/Diff/Engine/shell.php" -print 2>/dev/null | head -50 || true`,
     { timeout: 30000 },
   );
   const suspiciousFiles = foundSuspicious
@@ -994,26 +1022,44 @@ export async function runBackdoorSearch(
     );
   }
 
-  // 3. Advanced pattern matching (signatures of modern backdoors)
+  // 3. Advanced pattern matching (signatures of modern backdoors & php2shell obfuscation)
   const advancedPatterns = [
     {
-      name: "Dynamic function call",
-      pattern: "\\$\\w+\\s*\\(\\s*\\$_(POST|GET|REQUEST|COOKIE)",
+      name: "Webshell family signature (php2shell/WSO/Alfa/b374k/p0wny/AnonymousFox)",
+      pattern:
+        "php2shell|WSOset|AlfaTeam|alfacgiapi|b374k|p0wny@shell|Marijuana|AnonymousFox|Leaf PHPMailer",
       severity: "critical" as const,
     },
     {
+      name: "Dynamic function call",
+      pattern: "\\$[[:alpha:]_][[:alnum:]_]*[[:space:]]*\\([[:space:]]*\\$_(POST|GET|REQUEST|COOKIE)",
+      severity: "critical" as const,
+    },
+    {
+      name: "Indirect callback execution with superglobal",
+      pattern:
+        "(call_user_func|call_user_func_array|array_map|array_filter|usort|register_shutdown_function|create_function)[[:space:]]*\\([^;]{0,120}\\$_(POST|GET|REQUEST|COOKIE)",
+      severity: "critical" as const,
+    },
+    {
+      name: "Character-code / hex pack obfuscation chain",
+      pattern:
+        "(chr[[:space:]]*\\([[:space:]]*[0-9]+[[:space:]]*\\)[[:space:]]*\\.){4,}|pack[[:space:]]*\\([[:space:]]*['\"]H\\*['\"]|preg_replace[[:space:]]*\\([[:space:]]*['\"][^'\"]*/[a-z]*e",
+      severity: "high" as const,
+    },
+    {
       name: "Obfuscated eval (gzuncompress)",
-      pattern: "eval\\s*\\(\\s*gzuncompress\\s*\\(",
+      pattern: "eval[[:space:]]*\\([[:space:]]*gzuncompress[[:space:]]*\\(",
       severity: "critical" as const,
     },
     {
       name: "Obfuscated eval (str_rot13)",
-      pattern: "eval\\s*\\(\\s*str_rot13\\s*\\(",
+      pattern: "eval[[:space:]]*\\([[:space:]]*str_rot13[[:space:]]*\\(",
       severity: "critical" as const,
     },
     {
       name: "Payload extraction",
-      pattern: "extract\\s*\\(\\s*\\$_(POST|GET|REQUEST|COOKIE)",
+      pattern: "extract[[:space:]]*\\([[:space:]]*\\$_(POST|GET|REQUEST|COOKIE)",
       severity: "high" as const,
     },
     {
@@ -1025,7 +1071,7 @@ export async function runBackdoorSearch(
 
   for (const { name, pattern, severity } of advancedPatterns) {
     const { stdout } = await exec.execute(
-      `grep -rlE "${pattern}" ${q(rootPath)} --include="*.php" --exclude-dir=node_modules --exclude-dir=vendor 2>/dev/null | head -20 || true`,
+      `grep -rlE "${pattern}" ${q(rootPath)} --include="*.php" --exclude-dir=node_modules --exclude-dir=vendor --exclude-dir=.git --exclude-dir=cache --exclude-dir=.cache 2>/dev/null | head -20 || true`,
       { timeout: 60000 },
     );
     const matched = stdout
@@ -1046,6 +1092,85 @@ export async function runBackdoorSearch(
         ),
       );
     }
+  }
+
+  // 3b. Polyglot PHP hidden inside uploaded media (.ico/.png/.jpg/.gif) & rogue .htaccess/.user.ini handler hijacks
+  const { stdout: polyglotRaw } = await exec.execute(
+    `find ${q(rootPath)} -path "*/uploads/*" -type f \\( -name "*.ico" -o -name "*.png" -o -name "*.jpg" -o -name "*.jpeg" -o -name "*.gif" \\) -exec grep -l "<?php" {} + 2>/dev/null | head -20 || true`,
+    { timeout: 30000 },
+  );
+  const polyglotMedia = polyglotRaw
+    .split("\n")
+    .map((l) => l.trim())
+    .filter(Boolean);
+  if (polyglotMedia.length > 0) {
+    findings.push(
+      makeFinding(
+        "critical",
+        "MALWARE",
+        `Polyglot PHP backdoor embedded in ${polyglotMedia.length} uploaded image/icon file(s)`,
+        "Image or .ico files inside uploads/ contain embedded <?php code — a stealth backdoor technique paired with include() or .htaccess handler hijacks.",
+        {
+          remediation:
+            "Delete the infected media files immediately and check wp-config.php / index.php / .htaccess for unauthorized include or AddType directives.",
+          metadata: { files: polyglotMedia },
+        },
+      ),
+    );
+  }
+
+  const { stdout: handlerOverrideRaw } = await exec.execute(
+    `find ${q(rootPath)} \\( -path "*/node_modules/*" -o -path "*/vendor/*" \\) -prune -o -type f \\( -name ".htaccess" -o -name ".user.ini" \\) -exec grep -lE "AddType[[:space:]]+application/x-httpd-php|AddHandler[[:space:]]+application/x-httpd-php|SetHandler[[:space:]]+application/x-httpd-php|auto_prepend_file|auto_append_file" {} + 2>/dev/null | head -20 || true`,
+    { timeout: 30000 },
+  );
+  const handlerOverrides = handlerOverrideRaw
+    .split("\n")
+    .map((l) => l.trim())
+    .filter((f) => Boolean(f) && !f.includes("wordfence-waf.php"));
+  if (handlerOverrides.length > 0) {
+    findings.push(
+      makeFinding(
+        "critical",
+        "HTACCESS",
+        `PHP handler override or auto_prepend_file in ${handlerOverrides.length} config file(s)`,
+        "Unauthorized AddType/SetHandler application/x-httpd-php or auto_prepend_file allows stealth webshells disguised as static files to execute on every request.",
+        {
+          remediation:
+            "Inspect the flagged .htaccess / .user.ini files and remove unauthorized PHP handler mappings or auto_prepend_file rules.",
+          metadata: { files: handlerOverrides },
+        },
+      ),
+    );
+  }
+
+  // 3c. Must-Use Plugins (mu-plugins) stealth persistence check
+  const { stdout: suspiciousMuRaw } = await exec.execute(
+    `find ${q(rootPath)} -path "*/mu-plugins/*.php" -type f -exec grep -lE "eval[[:space:]]*\\(|base64_decode[[:space:]]*\\(|gzinflate[[:space:]]*\\(|shell_exec[[:space:]]*\\(|passthru[[:space:]]*\\(|\\$_(POST|GET|REQUEST)\\[" {} + 2>/dev/null | head -20 || true`,
+    { timeout: 20000 },
+  );
+  const suspiciousMuFiles = suspiciousMuRaw
+    .split("\n")
+    .map((l) => l.trim())
+    .filter(
+      (f) =>
+        Boolean(f) &&
+        !f.endsWith("/bedrock-autoloader.php") &&
+        !f.includes("forge-secure-guard"),
+    );
+  if (suspiciousMuFiles.length > 0) {
+    findings.push(
+      makeFinding(
+        "high",
+        "SUSPICIOUS_FILES",
+        `Suspicious execution or superglobal dispatch in ${suspiciousMuFiles.length} mu-plugin(s)`,
+        "Must-use plugins run automatically on every WordPress request and cannot be deactivated from wp-admin, making them a prime persistence vector.",
+        {
+          remediation:
+            "Audit each flagged file in mu-plugins/ against your repository and delete any unauthorized drop-in.",
+          metadata: { files: suspiciousMuFiles },
+        },
+      ),
+    );
   }
 
   // 4. WP Core Integrity check (Deep)

@@ -248,7 +248,7 @@ export function IncidentsTab({ servers }: { servers: ServerSummary[] }) {
                     </Badge>
                     <Badge
                       variant="outline"
-                      className={`text-xs font-semibold uppercase tracking-wide ${statusStyle}`}
+                      className={`text-xs font-semibold capitalize ${statusStyle}`}
                     >
                       {incident.status}
                     </Badge>

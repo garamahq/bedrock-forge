@@ -25,6 +25,7 @@ import {
 } from "lucide-react";
 import { api } from "@/lib/api-client";
 import { toast } from "@/hooks/use-toast";
+import { ActionIconButton } from "@/components/ui/action-icon-button";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
@@ -256,26 +257,22 @@ export function WpCliConsoleCard({
                     ? `${output.durationMs}ms`
                     : `${(output.durationMs / 1000).toFixed(1)}s`}
                 </span>
-                <button
-                  type="button"
+                <ActionIconButton
+                  size="xs"
+                  icon={copied ? Check : Copy}
+                  label="Copy output"
+                  tooltip={copied ? "Copied!" : "Copy output"}
+                  tone={copied ? "success" : "neutral"}
                   onClick={handleCopy}
-                  className="text-muted-foreground hover:text-foreground transition-colors p-1"
-                  title="Copy output"
-                >
-                  {copied ? (
-                    <Check className="h-3.5 w-3.5 text-success" />
-                  ) : (
-                    <Copy className="h-3.5 w-3.5" />
-                  )}
-                </button>
-                <button
-                  type="button"
+                />
+                <ActionIconButton
+                  size="xs"
+                  icon={Trash2}
+                  label="Clear output"
+                  tooltip="Clear output"
+                  tone="destructive"
                   onClick={() => setOutput(null)}
-                  className="text-muted-foreground hover:text-foreground transition-colors p-1"
-                  title="Clear output"
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                </button>
+                />
               </div>
             )}
           </div>

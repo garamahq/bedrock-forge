@@ -16,7 +16,6 @@ import {
   CardContent,
   CardHeader,
   CardTitle,
-  CardDescription,
 } from "@/components/ui/card";
 import { CleanupScheduleData } from "../types";
 import { DEFAULT_SCHEDULE } from "../utils";
@@ -69,9 +68,6 @@ export function CleanupScheduleCard({
           <CalendarClock className="h-4 w-4" />
           Cleanup Schedule
         </CardTitle>
-        <CardDescription>
-          Automatically run database cleanup on a recurring schedule
-        </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
         {scheduleLoading ? (

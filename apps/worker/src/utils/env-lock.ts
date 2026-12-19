@@ -124,3 +124,65 @@ export async function acquireEnvLockOrDefer(
     `Environment ${environmentId} is currently locked by another active operation`,
   );
 }
+
+export interface AcquireServerScanLockOptions {
+  queue?: Pick<Queue, "client">;
+  job: Pick<Job, "id" | "name" | "token" | "moveToDelayed">;
+  serverId: number;
+  ownerToken?: string;
+  logger?: Pick<Logger, "warn">;
+  ttlMs?: number;
+  deferMs?: number;
+}
+
+/**
+ * Serializes heavy SSH security scans per physical server (`forge:sec-server-lock:<serverId>`)
+ * so multiple WordPress environments on the same host never saturate CPU or disk I/O concurrently.
+ */
+export async function acquireServerScanLockOrDefer(
+  opts: AcquireServerScanLockOptions,
+): Promise<EnvLockHandle | null> {
+  const {
+    queue,
+    job,
+    serverId,
+    ownerToken = `${job.name}:${String(job.id ?? "unknown")}`,
+    logger,
+    ttlMs = 180_000,
+    deferMs = 20_000 + Math.floor(Math.random() * 15_000),
+  } = opts;
+
+  if (!queue?.client) return null;
+  const redis = (await queue.client) as unknown as RedisLockClient | null;
+  if (typeof redis?.set !== "function") return null;
+
+  const key = `forge:sec-server-lock:${serverId}`;
+  const acquired = await redis.set(key, ownerToken, "NX", "PX", ttlMs);
+  if (acquired) {
+    const renewIntervalMs = Math.max(5_000, Math.floor(ttlMs / 3));
+    const renewTimer = setInterval(() => {
+      void redis.eval(RENEW_LOCK_LUA, 1, key, ownerToken, ttlMs).catch(() => {});
+    }, renewIntervalMs);
+    renewTimer.unref?.();
+
+    let released = false;
+    return {
+      key,
+      release: async () => {
+        if (released) return;
+        released = true;
+        clearInterval(renewTimer);
+        await redis.eval(RELEASE_LOCK_LUA, 1, key, ownerToken).catch(() => {});
+      },
+    };
+  }
+
+  logger?.warn(
+    `[${String(job.id)}] Deferring ${job.name} by ${Math.round(deferMs / 1000)}s — another scan is active on server #${serverId}`,
+  );
+  if (typeof job.moveToDelayed === "function") {
+    await job.moveToDelayed(Date.now() + deferMs, job.token);
+    throw new DelayedError();
+  }
+  return null;
+}

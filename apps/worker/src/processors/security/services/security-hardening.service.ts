@@ -86,7 +86,10 @@ export class SecurityHardeningService {
 
       let malwareFiles: string[] = [];
       if (actions.includes("QUARANTINE_MALWARE")) {
-        malwareFiles = await this.getMalwareFilesForServer(serverId);
+        const resource = (payload as { resource?: string }).resource;
+        malwareFiles = resource
+          ? [resource]
+          : await this.getMalwareFilesForServer(serverId);
       }
 
       const results = await applyServerHardeningActions(executor, actions, trustedCidrs, malwareFiles);

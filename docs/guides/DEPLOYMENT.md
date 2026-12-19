@@ -233,6 +233,11 @@ required to decrypt all stored credentials.
 scp root@your-server:/home/forge/.env ./forge.env.backup
 ```
 
+For automated `forge-system-bundle-v1` Google Drive backups and one-command
+restoration onto a new VPS (supporting both hardware crash recovery and
+security-breach key rotation), follow the
+[Disaster Recovery Runbook](../runbooks/disaster-recovery.md) (`./restore.sh`).
+
 ---
 
 ## Scaling Considerations

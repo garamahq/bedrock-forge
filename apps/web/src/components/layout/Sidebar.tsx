@@ -71,14 +71,14 @@ const NAV_ICONS: Record<NavigationIcon, React.ElementType> = {
 
 const NAV_GROUPS = NAVIGATION_SECTIONS.map((label) => ({
   label,
-  items: NAVIGATION_PAGES.filter((page) => page.section === label).map(
-    (page) => ({
-      to: page.path,
-      label: page.label,
-      minRole: page.minRole,
-      icon: NAV_ICONS[page.icon],
-    }),
-  ),
+  items: NAVIGATION_PAGES.filter(
+    (page) => page.section === label && page.sidebar !== false,
+  ).map((page) => ({
+    to: page.path,
+    label: page.label,
+    minRole: page.minRole,
+    icon: NAV_ICONS[page.icon],
+  })),
 }));
 
 function isRouteActive(pathname: string, to: string): boolean {
@@ -243,7 +243,7 @@ export function SidebarInner({
         {/* Logo */}
         <div
           className={cn(
-            "h-14 flex items-center border-b border-border/75 shrink-0",
+            "h-14 flex items-center border-b border-border shrink-0",
             collapsed ? "justify-center px-0" : "px-5",
           )}
         >
@@ -358,7 +358,7 @@ export function Sidebar() {
   return (
     <aside
       className={cn(
-        "bg-card border-r border-border/75 flex flex-col shrink-0 transition-[width] duration-200 hidden lg:flex",
+        "bg-card border-r border-border flex flex-col shrink-0 transition-[width] duration-200 hidden lg:flex",
         collapsed ? "w-16" : "w-60",
       )}
     >

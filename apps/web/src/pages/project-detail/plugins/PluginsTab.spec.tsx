@@ -239,4 +239,70 @@ describe("PluginsTab GitHub Release workflow", () => {
     expect(toastPayload).not.toContain("Some deletions might have failed.");
     expect(toastPayload).toContain("woocommerce");
   });
+
+  it("focuses Installed plugins by default on populated sites and opens GitHub Catalog directly at the top when selected", async () => {
+    const user = userEvent.setup();
+    apiMocks.get.mockImplementation(async (path: string) => {
+      if (path.startsWith("/plugin-scans/environment/5?limit=1")) {
+        return {
+          items: [
+            {
+              id: 271,
+              scanned_at: "2026-12-08T10:00:00Z",
+              plugins: {
+                is_bedrock: true,
+                plugins: [
+                  {
+                    slug: "akismet",
+                    name: "Akismet",
+                    version: "5.3.5",
+                    latest_version: null,
+                    update_available: false,
+                    author: "Automattic",
+                    plugin_uri: null,
+                    description: "Anti-spam",
+                    managed_by_composer: true,
+                    composer_constraint: "^5.3",
+                    managed_by_monorepo: false,
+                    status: "active",
+                  },
+                ],
+              },
+            },
+          ],
+        };
+      }
+      if (path === "/custom-plugins") return [];
+      if (path === "/plugin-scans/environment/5/custom-plugins") return [];
+      if (path === "/settings/github/status") return { configured: true };
+      if (path.includes("plugin-update-schedule")) return null;
+      return {};
+    });
+
+    renderWithProviders(
+      <PluginsTab
+        projectId={5}
+        hideEnvSelector
+        environments={[
+          { id: 5, type: "staging", server: { name: "Lamah Staging" } },
+        ]}
+      />,
+    );
+
+    expect(await screen.findByText("Akismet")).toBeVisible();
+    expect(screen.queryByRole("combobox")).not.toBeInTheDocument();
+
+    const sectionsGroup = screen.getByRole("group", {
+      name: /Plugin workspace sections/i,
+    });
+    const githubBtn = within(sectionsGroup).getByRole("button", {
+      name: /GitHub Catalog/i,
+    });
+    await user.click(githubBtn);
+
+    expect(
+      await screen.findByRole("button", { name: /Register GitHub Plugin/i }),
+    ).toBeVisible();
+    expect(screen.queryByText("Akismet")).not.toBeInTheDocument();
+  });
 });

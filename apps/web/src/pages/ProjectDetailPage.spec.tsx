@@ -1,4 +1,4 @@
-import { screen } from "@testing-library/react";
+import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { renderWithProviders } from "@/test/render-with-providers";
@@ -117,17 +117,17 @@ describe("ProjectDetailPage", () => {
     });
   });
 
-  it("hides EnvironmentQuickBar on project-wide tabs (environments, sync) and shows it on single-env tabs (deploy)", async () => {
+  it("hides EnvironmentQuickBar on project-wide tabs (environments, sync) and shows it on single-env sub-views (deploy)", async () => {
     renderWithProviders(<ProjectDetailPage />);
 
     expect(await screen.findByText("Misaha (Roots Bedrock)")).toBeVisible();
     expect(screen.queryByText("Active environment")).not.toBeInTheDocument();
 
-    await userEvent.click(screen.getByRole("tab", { name: /Git & Deploy/i }));
+    await userEvent.click(screen.getByRole("tab", { name: /Deploy & Sync/i }));
     expect(await screen.findByText("Active environment")).toBeVisible();
     expect(screen.getAllByText("Latest Release").length).toBeGreaterThan(0);
 
-    await userEvent.click(screen.getByRole("tab", { name: /^Sync$/i }));
+    await userEvent.click(screen.getByRole("button", { name: /^Sync$/i }));
     expect(screen.queryByText("Active environment")).not.toBeInTheDocument();
   });
 
@@ -198,10 +198,11 @@ describe("ProjectDetailPage", () => {
     expect(prodPill).toHaveTextContent("alnosd.org");
     await user.click(prodPill);
 
-    // TabsList uses single-row flex-nowrap overflow-x-auto instead of multi-line wrap
+    // Consolidated 6-workspace TabsList uses single-row flex-nowrap overflow-x-auto
     const tablist = screen.getByRole("tablist", { name: /Project pages/i });
     expect(tablist.className).toContain("flex-nowrap");
     expect(tablist.className).toContain("overflow-x-auto");
+    expect(within(tablist).getAllByRole("tab")).toHaveLength(6);
 
     // Monogram emblem + PHP version visible cleanly + PHP Detect button for unscanned env
     expect(screen.getByText("MR")).toBeVisible();

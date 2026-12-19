@@ -12,7 +12,6 @@ import {
   CardContent,
   CardHeader,
   CardTitle,
-  CardDescription,
 } from "@/components/ui/card";
 
 interface AdvancedAutomationProps {
@@ -30,18 +29,11 @@ export function AdvancedAutomation({
 }: AdvancedAutomationProps) {
   return (
     <Card className="overflow-hidden">
-      <CardHeader className="bg-muted/40 pb-4">
-        <div className="flex items-center gap-3">
-          <div className="p-2 bg-warning/10 rounded-lg">
-            <Zap className="h-5 w-5 text-warning" />
-          </div>
-          <div>
-            <CardTitle className="text-lg">Advanced Automation</CardTitle>
-            <CardDescription>
-              Intelligent background tasks to keep your systems updated.
-            </CardDescription>
-          </div>
-        </div>
+      <CardHeader className="pb-3 border-b border-border/50">
+        <CardTitle className="text-base flex items-center gap-2">
+          <Zap className="h-4 w-4 text-primary" />
+          Advanced Automation
+        </CardTitle>
       </CardHeader>
       <CardContent className="pt-6 space-y-4">
         <div className="flex items-center justify-between gap-6 border rounded-xl p-5 bg-muted/20">
@@ -77,7 +69,7 @@ export function AdvancedAutomation({
 
         <div className="mt-2 flex items-start gap-3 p-3 rounded-lg bg-warning/10 border border-warning/20">
           <AlertCircle className="h-4 w-4 text-warning mt-0.5" />
-          <p className="text-[11px] text-warning">
+          <p className="text-xs text-warning">
             <strong>Note:</strong> Auto-updates are only attempted for plugins
             maintained by Bedrock Forge to ensure stability.
           </p>

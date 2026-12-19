@@ -9,7 +9,6 @@ import {
   CardContent,
   CardHeader,
   CardTitle,
-  CardDescription,
 } from "@/components/ui/card";
 import { WP_FIX_ACTIONS } from "../utils";
 import { toolsApi } from "../api";
@@ -46,9 +45,6 @@ export function QuickFixActionsCard({
           <TerminalSquare className="h-4 w-4" />
           Quick Fix Actions
         </CardTitle>
-        <CardDescription>
-          Run one-click WordPress maintenance actions remotely
-        </CardDescription>
       </CardHeader>
       <CardContent>
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">

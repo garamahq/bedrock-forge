@@ -1,7 +1,7 @@
 import React, { useState } from "react";
 import { Download, FileText, RefreshCw, ScrollText } from "lucide-react";
 import { EmptyState, ErrorState } from "@/components/crud";
-import { Button } from "@/components/ui/button";
+import { ActionIconButton } from "@/components/ui/action-icon-button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
 import {
@@ -48,12 +48,11 @@ export function LogsViewerPanel({ envId }: LogsViewerPanelProps): React.ReactEle
         <CardHeader className="pb-3">
           <div className="flex items-center justify-between gap-2">
             <CardTitle className="text-base">Log Files</CardTitle>
-            <Button
-              type="button"
+            <ActionIconButton
               variant="outline"
-              size="icon"
-              className="h-8 w-8"
-              aria-label="Refresh log list"
+              icon={RefreshCw}
+              label="Refresh log list"
+              tooltip="Refresh log list"
               onClick={() => {
                 if (logsRootPath) {
                   void logsDirQuery.refetch();
@@ -61,9 +60,7 @@ export function LogsViewerPanel({ envId }: LogsViewerPanelProps): React.ReactEle
                   void rootFilesQuery.refetch();
                 }
               }}
-            >
-              <RefreshCw className="h-4 w-4" />
-            </Button>
+            />
           </div>
           {logsRootPath && (
             <p className="truncate font-mono text-xs text-muted-foreground" title={logsRootPath}>
@@ -152,32 +149,26 @@ export function LogsViewerPanel({ envId }: LogsViewerPanelProps): React.ReactEle
                 </Select>
               </div>
 
-              <Button
-                type="button"
+              <ActionIconButton
                 variant="outline"
-                size="icon"
-                className="h-8 w-8"
-                aria-label="Refresh log tail"
-                onClick={() => void tailQuery.refetch()}
+                icon={RefreshCw}
+                label="Refresh log tail"
+                tooltip="Refresh log tail"
+                loading={tailQuery.isFetching}
                 disabled={!selectedLogPath || tailQuery.isFetching}
-              >
-                <RefreshCw
-                  className={`h-4 w-4 ${tailQuery.isFetching ? "animate-spin" : ""}`}
-                />
-              </Button>
+                onClick={() => void tailQuery.refetch()}
+              />
 
               {selectedLogPath && (
-                <Button
-                  type="button"
+                <ActionIconButton
                   variant="outline"
-                  size="icon"
-                  className="h-8 w-8"
-                  aria-label="Download active log"
+                  icon={Download}
+                  label="Download active log"
+                  tooltip="Download log"
+                  tone="primary"
+                  loading={downloadMutation.isPending}
                   onClick={() => downloadMutation.mutate(selectedLogPath)}
-                  disabled={downloadMutation.isPending}
-                >
-                  <Download className="h-4 w-4" />
-                </Button>
+                />
               )}
             </div>
           </div>

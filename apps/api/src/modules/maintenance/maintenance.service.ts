@@ -1,4 +1,9 @@
-import { Injectable, Logger, OnApplicationBootstrap } from "@nestjs/common";
+import {
+  Injectable,
+  Logger,
+  OnApplicationBootstrap,
+  Optional,
+} from "@nestjs/common";
 import { Cron, CronExpression } from "@nestjs/schedule";
 import { InjectQueue } from "@nestjs/bullmq";
 import { Queue } from "bullmq";
@@ -9,9 +14,12 @@ import { CleanupSchedulesRepository } from "../cleanup-schedules/cleanup-schedul
 import { WpActionsService } from "../wp-actions/wp-actions.service";
 import {
   collectSchedulerEntries,
+  DEFAULT_JOB_OPTIONS,
   extractSchedulerNumericId,
+  JOB_TYPES,
   QUEUES,
   removeBullScheduler,
+  syncBullScheduler,
 } from "@bedrock-forge/shared";
 
 const STAGING_DIR = "/tmp/forge-backups";
@@ -38,12 +46,17 @@ export class MaintenanceService implements OnApplicationBootstrap {
     private readonly wpActions: WpActionsService,
     @InjectQueue(QUEUES.MONITORS) private readonly monitorsQueue: Queue,
     @InjectQueue(QUEUES.BACKUPS) private readonly backupsQueue: Queue,
-    @InjectQueue(QUEUES.PLUGIN_UPDATES) private readonly pluginUpdatesQueue: Queue,
+    @InjectQueue(QUEUES.PLUGIN_UPDATES)
+    private readonly pluginUpdatesQueue: Queue,
+    @Optional()
+    @InjectQueue(QUEUES.SYSTEM_BACKUPS)
+    private readonly systemBackupsQueue?: Queue,
   ) {}
 
   async onApplicationBootstrap(): Promise<void> {
     await this.recoverInterruptedJobs();
     await this.sweepOrphanedStagingDirs();
+    await this.rehydrateRepeatableJobs();
     await this.syncOrphanedRepeatableJobs();
   }
 
@@ -173,6 +186,160 @@ export class MaintenanceService implements OnApplicationBootstrap {
   }
 
   /**
+   * Re-registers all enabled database schedules into BullMQ/Redis on startup.
+   * Ensures disaster recovery onto an empty Redis instance restores every
+   * active monitor, site backup schedule, system backup schedule, and plugin
+   * update schedule automatically.
+   */
+  async rehydrateRepeatableJobs(): Promise<void> {
+    let monitorsCount = 0;
+    let backupSchedulesCount = 0;
+    let pluginSchedulesCount = 0;
+    let systemSchedulesCount = 0;
+
+    if (typeof this.repo.findActiveMonitors === "function") {
+      try {
+        const monitors = await this.repo.findActiveMonitors();
+        for (const m of monitors) {
+          await syncBullScheduler({
+            queue: this.monitorsQueue,
+            schedulerId: `monitor-${m.id}`,
+            enabled: true,
+            every: m.interval_seconds * 1000,
+            jobName: JOB_TYPES.MONITOR_CHECK,
+            data: { monitorId: Number(m.id) },
+            jobOpts: DEFAULT_JOB_OPTIONS,
+          });
+          monitorsCount++;
+        }
+      } catch (err) {
+        this.logger.error("Failed to rehydrate monitor schedulers", err);
+      }
+    }
+
+    if (typeof this.repo.findActiveBackupSchedules === "function") {
+      try {
+        const schedules = await this.repo.findActiveBackupSchedules();
+        for (const s of schedules) {
+          const pattern = this.buildScheduleCronPattern(s, false);
+          if (!pattern) continue;
+          await syncBullScheduler({
+            queue: this.backupsQueue,
+            schedulerId: `backup-schedule-${s.id}`,
+            enabled: true,
+            pattern,
+            jobName: JOB_TYPES.BACKUP_SCHEDULED,
+            data: {
+              scheduleId: Number(s.id),
+              environmentId: Number(s.environment_id),
+              type: s.type,
+            },
+            jobOpts: {
+              removeOnComplete: 10,
+              removeOnFail: 5,
+            },
+          });
+          backupSchedulesCount++;
+        }
+      } catch (err) {
+        this.logger.error("Failed to rehydrate backup schedulers", err);
+      }
+    }
+
+    if (typeof this.repo.findActivePluginUpdateSchedules === "function") {
+      try {
+        const schedules = await this.repo.findActivePluginUpdateSchedules();
+        for (const s of schedules) {
+          const pattern = this.buildScheduleCronPattern(s, false);
+          if (!pattern) continue;
+          await syncBullScheduler({
+            queue: this.pluginUpdatesQueue,
+            schedulerId: `plugin-update-schedule-${s.id}`,
+            enabled: true,
+            pattern,
+            jobName: JOB_TYPES.PLUGIN_SCHEDULED_UPDATE,
+            data: {
+              scheduleId: Number(s.id),
+              environmentId: Number(s.environment_id),
+            },
+            jobOpts: {
+              removeOnComplete: 10,
+              removeOnFail: 5,
+            },
+          });
+          pluginSchedulesCount++;
+        }
+      } catch (err) {
+        this.logger.error("Failed to rehydrate plugin update schedulers", err);
+      }
+    }
+
+    if (
+      this.systemBackupsQueue &&
+      typeof this.repo.findActiveSystemBackupSchedules === "function"
+    ) {
+      try {
+        const schedules = await this.repo.findActiveSystemBackupSchedules();
+        for (const s of schedules) {
+          const pattern = this.buildScheduleCronPattern(s, true);
+          if (!pattern) continue;
+          await syncBullScheduler({
+            queue: this.systemBackupsQueue,
+            schedulerId: `system-backup-schedule-${s.id}`,
+            enabled: true,
+            pattern,
+            jobName: JOB_TYPES.SYSTEM_BACKUP_SCHEDULED,
+            data: { scheduleId: Number(s.id) },
+            jobOpts: {
+              removeOnComplete: 10,
+              removeOnFail: 5,
+            },
+          });
+          systemSchedulesCount++;
+        }
+      } catch (err) {
+        this.logger.error("Failed to rehydrate system backup schedulers", err);
+      }
+    }
+
+    if (
+      monitorsCount +
+        backupSchedulesCount +
+        pluginSchedulesCount +
+        systemSchedulesCount >
+      0
+    ) {
+      this.logger.log(
+        `Rehydrated repeatable schedulers (monitors=${monitorsCount}, backups=${backupSchedulesCount}, pluginUpdates=${pluginSchedulesCount}, systemBackups=${systemSchedulesCount})`,
+      );
+    }
+  }
+
+  private buildScheduleCronPattern(
+    schedule: {
+      frequency: string;
+      hour: number;
+      minute: number;
+      day_of_week: number | null;
+      day_of_month: number | null;
+    },
+    allowHourly: boolean,
+  ): string | null {
+    switch (schedule.frequency) {
+      case "hourly":
+        return allowHourly ? `${schedule.minute} * * * *` : null;
+      case "daily":
+        return `${schedule.minute} ${schedule.hour} * * *`;
+      case "weekly":
+        return `${schedule.minute} ${schedule.hour} * * ${schedule.day_of_week ?? 0}`;
+      case "monthly":
+        return `${schedule.minute} ${schedule.hour} ${schedule.day_of_month ?? 1} * *`;
+      default:
+        return null;
+    }
+  }
+
+  /**
    * Audit/cleanup utility that identifies and removes repeatable jobs and BullMQ
    * v5 job schedulers that do not exist, are disabled, or belong to archived projects.
    */
@@ -199,6 +366,18 @@ export class MaintenanceService implements OnApplicationBootstrap {
       label: "plugin update schedule",
       findRecord: (id) => this.repo.findPluginUpdateSchedule(id),
     });
+
+    if (
+      this.systemBackupsQueue &&
+      typeof this.repo.findSystemBackupSchedule === "function"
+    ) {
+      await this.auditQueueRepeatables({
+        queue: this.systemBackupsQueue,
+        prefix: "system-backup-schedule-",
+        label: "system backup schedule",
+        findRecord: (id) => this.repo.findSystemBackupSchedule(id),
+      });
+    }
 
     this.logger.log("Completed audit/cleanup of repeatable jobs");
   }

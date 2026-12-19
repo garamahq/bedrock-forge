@@ -36,6 +36,9 @@ export class NotificationsRepository {
     google_chat_webhook_url_enc?: string | null;
     webhook_url_enc?: string | null;
     webhook_secret_enc?: string | null;
+    telegram_bot_token_enc?: string | null;
+    telegram_chat_id?: string | null;
+    telegram_thread_id?: string | null;
     events: string[];
     active?: boolean;
   }) {
@@ -48,6 +51,9 @@ export class NotificationsRepository {
         google_chat_webhook_url_enc: data.google_chat_webhook_url_enc ?? null,
         webhook_url_enc: data.webhook_url_enc ?? null,
         webhook_secret_enc: data.webhook_secret_enc ?? null,
+        telegram_bot_token_enc: data.telegram_bot_token_enc ?? null,
+        telegram_chat_id: data.telegram_chat_id ?? null,
+        telegram_thread_id: data.telegram_thread_id ?? null,
         events: data.events,
         active: data.active ?? true,
       },
@@ -65,6 +71,9 @@ export class NotificationsRepository {
       google_chat_webhook_url_enc?: string | null;
       webhook_url_enc?: string | null;
       webhook_secret_enc?: string | null;
+      telegram_bot_token_enc?: string | null;
+      telegram_chat_id?: string | null;
+      telegram_thread_id?: string | null;
       events?: string[];
       active?: boolean;
     },
@@ -91,6 +100,33 @@ export class NotificationsRepository {
       },
       orderBy: { created_at: "desc" },
       take: limit,
+    });
+  }
+
+  async findChannelLogsSince(since: Date) {
+    return this.prisma.notificationLog.findMany({
+      where: { created_at: { gte: since } },
+      select: {
+        channel_id: true,
+        status: true,
+        error: true,
+        created_at: true,
+      },
+      orderBy: { created_at: "desc" },
+      take: 2000,
+    });
+  }
+
+  async getAppSetting(key: string): Promise<string | null> {
+    const row = await this.prisma.appSetting.findUnique({ where: { key } });
+    return row?.value ?? null;
+  }
+
+  async setAppSetting(key: string, value: string): Promise<void> {
+    await this.prisma.appSetting.upsert({
+      where: { key },
+      update: { value },
+      create: { key, value },
     });
   }
 

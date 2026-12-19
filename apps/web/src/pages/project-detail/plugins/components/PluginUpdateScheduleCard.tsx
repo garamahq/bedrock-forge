@@ -6,6 +6,7 @@ import {
   useDeletePluginUpdateSchedule,
 } from "../hooks";
 import { toast } from "@/hooks/use-toast";
+import { ActionIconButton } from "@/components/ui/action-icon-button";
 import { Button } from "@/components/ui/button";
 import { ErrorState } from "@/components/crud";
 import { Input } from "@/components/ui/input";
@@ -233,18 +234,15 @@ export function PluginUpdateScheduleCard({ envId }: { envId: number }) {
                 )}
               </Button>
               {schedule && (
-                <Button
-                  size="sm"
-                  variant="destructive"
+                <ActionIconButton
+                  variant="outline"
+                  icon={Trash2}
+                  label="Delete update schedule"
+                  tooltip="Delete update schedule"
+                  tone="destructive"
+                  loading={deleteMutation.isPending}
                   onClick={() => deleteMutation.mutate()}
-                  disabled={deleteMutation.isPending}
-                >
-                  {deleteMutation.isPending ? (
-                    <Loader2 className="h-3 w-3 animate-spin" />
-                  ) : (
-                    <Trash2 className="h-3 w-3" />
-                  )}
-                </Button>
+                />
               )}
             </div>
           </div>

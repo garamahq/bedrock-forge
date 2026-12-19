@@ -1,8 +1,9 @@
-import { Injectable, Logger } from "@nestjs/common";
+import { Injectable, Logger, Optional } from "@nestjs/common";
 import { InjectQueue } from "@nestjs/bullmq";
 import { Queue } from "bullmq";
 import { PrismaService } from "../../../prisma/prisma.service";
 import { QUEUES, JOB_TYPES, DEFAULT_JOB_OPTIONS } from "@bedrock-forge/shared";
+import { SecurityVulnerabilityScannerService } from "./security-vulnerability-scanner.service";
 
 @Injectable()
 export class SecuritySchedulerService {
@@ -11,9 +12,12 @@ export class SecuritySchedulerService {
   constructor(
     private readonly prisma: PrismaService,
     @InjectQueue(QUEUES.SECURITY) private readonly securityQueue: Queue,
+    @Optional()
+    private readonly vulnScanner?: SecurityVulnerabilityScannerService,
   ) {}
 
   async processScheduleTick() {
+    await this.vulnScanner?.evaluateWpscanKeyLifecycle();
     const now = new Date();
     const schedules = await this.prisma.securityScanSchedule.findMany({
       where: { enabled: true },

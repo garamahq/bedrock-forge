@@ -276,7 +276,7 @@ export function UpdatesSyncPanel({
       <div className="rounded-xl border border-border/75 bg-card/60 p-4 sm:p-5 space-y-4 shadow-2xs">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2">
-            <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-primary/10 text-primary text-[11px] font-bold tabular-nums">
+            <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-primary/10 text-primary text-xs font-bold tabular-nums">
               2
             </span>
             <h4 className="text-sm font-semibold">
@@ -525,7 +525,7 @@ export function UpdatesSyncPanel({
 
               <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
                 <div className="flex items-center gap-2">
-                  <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-primary/10 text-primary text-[11px] font-bold tabular-nums">
+                  <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-primary/10 text-primary text-xs font-bold tabular-nums">
                     3
                   </span>
                   <div className="text-xs">

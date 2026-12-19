@@ -268,11 +268,10 @@ export function ReportsPage() {
   // ─── Render ───────────────────────────────────────────────────────────────
 
   return (
-    <div className="space-y-6 max-w-5xl">
+    <div className="space-y-6">
       {/* Header */}
       <PageHeader
         title="Reports"
-        description="Generate operational status digests and schedule automated delivery to notification channels."
         icon={<FileBarChart className="h-4 w-4" />}
       />
 

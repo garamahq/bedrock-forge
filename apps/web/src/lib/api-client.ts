@@ -95,18 +95,14 @@ export async function getValidAccessToken(): Promise<string | null> {
   return accessToken;
 }
 
-export async function apiFetch<T>(
+async function executeAuthorizedFetch(
   path: string,
   init: RequestInit = {},
-): Promise<T> {
+): Promise<Response> {
   let { accessToken } = useAuthStore.getState();
 
   const basePath = path.split("?")[0];
 
-  // Pre-flight: if we have an access token that is already expired, attempt a
-  // silent refresh before the first network call to avoid an unnecessary 401
-  // round-trip. Skip this entirely for auth login/refresh/logout calls or when
-  // no access token exists on the client.
   if (
     !NO_REFRESH_AUTH_PATHS.has(basePath) &&
     accessToken !== null &&
@@ -129,7 +125,7 @@ export async function apiFetch<T>(
       ...init,
       credentials: "include",
       headers: {
-        "Content-Type": "application/json",
+        ...(init.body !== undefined ? { "Content-Type": "application/json" } : {}),
         ...(token ? { Authorization: `Bearer ${token}` } : {}),
         ...(init.headers ?? {}),
       },
@@ -175,10 +171,26 @@ export async function apiFetch<T>(
     });
   }
 
+  return res;
+}
+
+export async function apiFetch<T>(
+  path: string,
+  init: RequestInit = {},
+): Promise<T> {
+  const res = await executeAuthorizedFetch(path, init);
   if (res.status === 204) return undefined as T;
   const body = await res.text();
   if (body.trim() === "") return null as T;
   return JSON.parse(body) as T;
+}
+
+export async function apiFetchBlob(
+  path: string,
+  init: RequestInit = {},
+): Promise<Blob> {
+  const res = await executeAuthorizedFetch(path, init);
+  return res.blob();
 }
 
 // Convenience helpers

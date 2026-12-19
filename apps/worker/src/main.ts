@@ -3,6 +3,10 @@ import { NestFactory } from "@nestjs/core";
 import { WorkerModule } from "./worker.module";
 import { Logger } from "@nestjs/common";
 import { sshPoolManager } from "@bedrock-forge/remote-executor";
+import { getQueueToken } from "@nestjs/bullmq";
+import { QUEUES } from "@bedrock-forge/shared";
+import type { Queue } from "bullmq";
+import { PrismaService } from "./prisma/prisma.service";
 import { createServer, type Server } from "http";
 
 // Prisma returns BigInt IDs; ensure they serialize properly in any JSON context.
@@ -64,6 +68,9 @@ async function bootstrap() {
 
   const healthPort = parseInt(process.env.WORKER_HEALTH_PORT ?? "3001", 10);
   if (!Number.isNaN(healthPort) && healthPort > 0) {
+    const prisma = app.get(PrismaService);
+    const backupsQueue = app.get<Queue>(getQueueToken(QUEUES.BACKUPS));
+
     healthServer = createServer((req, res) => {
       if (req.url !== "/health" && req.url !== "/worker/health") {
         res.writeHead(404, { "Content-Type": "application/json" });
@@ -71,15 +78,41 @@ async function bootstrap() {
         return;
       }
 
-      res.writeHead(200, { "Content-Type": "application/json" });
-      res.end(
-        JSON.stringify({
-          status: "ok",
-          service: "worker",
-          startedAt: startedAt.toISOString(),
-          uptimeSeconds: Math.round(process.uptime()),
-        }),
-      );
+      void (async () => {
+        let dbOk = false;
+        let redisOk = false;
+        try {
+          await prisma.$queryRawUnsafe("SELECT 1");
+          dbOk = true;
+        } catch {
+          dbOk = false;
+        }
+        try {
+          const client = (await backupsQueue.client) as unknown as {
+            ping?: () => Promise<string>;
+          };
+          const pong =
+            typeof client.ping === "function" ? await client.ping() : "PONG";
+          redisOk = pong === "PONG";
+        } catch {
+          redisOk = false;
+        }
+
+        const healthy = dbOk && redisOk;
+        res.writeHead(healthy ? 200 : 503, {
+          "Content-Type": "application/json",
+        });
+        res.end(
+          JSON.stringify({
+            status: healthy ? "ok" : "degraded",
+            service: "worker",
+            db: dbOk ? "ok" : "error",
+            redis: redisOk ? "ok" : "error",
+            startedAt: startedAt.toISOString(),
+            uptimeSeconds: Math.round(process.uptime()),
+          }),
+        );
+      })();
     });
     healthServer.listen(healthPort, () => {
       logger.log(`Worker health endpoint listening on port ${healthPort}`);

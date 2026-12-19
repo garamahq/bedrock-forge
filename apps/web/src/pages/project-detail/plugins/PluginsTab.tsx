@@ -15,6 +15,7 @@ import {
   Pencil,
   Code2,
   GitBranch,
+  Power,
   Search,
   ChevronDown,
   ChevronUp,
@@ -23,6 +24,7 @@ import {
 } from "lucide-react";
 
 import { toast } from "@/hooks/use-toast";
+import { ActionIconButton } from "@/components/ui/action-icon-button";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
@@ -50,7 +52,11 @@ import {
 } from "@/components/ui/dialog";
 
 import { Environment, Plugin, CustomCatalogRow } from "./types";
-import { parseScanPlugins } from "./utils";
+import {
+  parseScanPlugins,
+  resolvePluginConfirmMeta,
+  type PluginConfirmAction,
+} from "./utils";
 import {
   usePluginScans,
   useJobExecutionLog,
@@ -86,9 +92,11 @@ import {
 
 export function PluginsTab({
   environments,
+  hideEnvSelector = false,
 }: {
   projectId: number;
   environments: Environment[];
+  hideEnvSelector?: boolean;
 }) {
   const qc = useQueryClient();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -161,22 +169,25 @@ export function PluginsTab({
   const [registerGithubOpen, setRegisterGithubOpen] = useState(false);
   const [linkGithubInitial, setLinkGithubInitial] =
     useState<CustomPluginFormData | null>(null);
+  const [userSectionView, setUserSectionView] = useState<
+    "all" | "installed" | "github" | "mu" | null
+  >(() => {
+    const param = searchParams.get("section");
+    if (
+      param === "all" ||
+      param === "installed" ||
+      param === "github" ||
+      param === "mu"
+    ) {
+      return param;
+    }
+    return null;
+  });
   const createCustomPluginMutation = useCreateCustomPluginMutation();
   const { data: githubReadiness } = useGithubReadiness();
   const [actionDialogState, setActionDialogState] = useState<{
     open: boolean;
-    action:
-      | "update"
-      | "remove"
-      | "updateAll"
-      | "activate"
-      | "deactivate"
-      | "migrate"
-      | "bulk-activate"
-      | "bulk-deactivate"
-      | "bulk-update"
-      | "bulk-remove"
-      | null;
+    action: PluginConfirmAction | null;
     slug: string | null;
   }>({ open: false, action: null, slug: null });
   const [editConstraintPlugin, setEditConstraintPlugin] =
@@ -763,28 +774,93 @@ export function PluginsTab({
     scanMutation.mutate();
   };
 
+  const sectionView: "all" | "installed" | "github" | "mu" =
+    userSectionView ??
+    (plugins.length === 0 && !isLoading && !scanning ? "all" : "installed");
+
+  const handleSelectSection = (
+    nextSection: "all" | "installed" | "github" | "mu",
+  ) => {
+    setUserSectionView(nextSection);
+    setSearchParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        next.set("section", nextSection);
+        return next;
+      },
+      { replace: true },
+    );
+  };
+
   return (
     <div className="space-y-4">
-      {/* Top action bar */}
-      <div className="flex flex-wrap items-center gap-3">
-        <Select
-          value={selectedEnvId?.toString()}
-          onValueChange={(v) => handleSelectEnv(Number(v))}
+      {/* Top action bar + Section switcher */}
+      <div className="flex flex-wrap items-center gap-2.5">
+        {!hideEnvSelector && (
+          <Select
+            value={selectedEnvId?.toString()}
+            onValueChange={(v) => handleSelectEnv(Number(v))}
+          >
+            <SelectTrigger className="w-56">
+              <SelectValue placeholder="Select environment…" />
+            </SelectTrigger>
+            <SelectContent>
+              {environments.map((e) => (
+                <SelectItem key={e.id} value={e.id.toString()}>
+                  <span className="capitalize">{e.type}</span>
+                  <span className="text-muted-foreground ml-1.5 text-xs">
+                    ({e.server.name})
+                  </span>
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        )}
+
+        <div
+          role="group"
+          aria-label="Plugin workspace sections"
+          className="inline-flex flex-wrap items-center gap-1 rounded-lg border border-border/60 bg-muted/40 p-1"
         >
-          <SelectTrigger className="w-56">
-            <SelectValue placeholder="Select environment…" />
-          </SelectTrigger>
-          <SelectContent>
-            {environments.map((e) => (
-              <SelectItem key={e.id} value={e.id.toString()}>
-                <span className="capitalize">{e.type}</span>
-                <span className="text-muted-foreground ml-1.5 text-xs">
-                  ({e.server.name})
-                </span>
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+          {(
+            [
+              ["installed", `Installed (${plugins.length})`, null],
+              [
+                "github",
+                `GitHub Catalog (${customCatalogRows.length})`,
+                <GitBranch key="gh-icon" className="h-3.5 w-3.5" />,
+              ],
+              ...(muPlugins.length > 0
+                ? [["mu", `MU-Plugins (${muPlugins.length})`, null] as const]
+                : []),
+              ["all", "All", null],
+            ] as ReadonlyArray<
+              readonly [
+                "all" | "installed" | "github" | "mu",
+                string,
+                React.ReactNode,
+              ]
+            >
+          ).map(([id, label, icon]) => {
+            const active = sectionView === id;
+            return (
+              <button
+                key={id}
+                type="button"
+                aria-pressed={active}
+                onClick={() => handleSelectSection(id)}
+                className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer ${
+                  active
+                    ? "bg-background text-primary shadow-2xs border border-border/60"
+                    : "text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                {icon}
+                <span>{label}</span>
+              </button>
+            );
+          })}
+        </div>
 
         <Button
           size="sm"
@@ -878,6 +954,9 @@ export function PluginsTab({
           onResetAndRefresh={handleResetAndRefresh}
         />
       )}
+
+      {(sectionView === "all" || sectionView === "installed") && (
+        <>
 
       {/* Bedrock indicator */}
       {isBedrock && (
@@ -980,7 +1059,7 @@ export function PluginsTab({
           <div className="flex flex-wrap items-center gap-4 bg-muted/20 p-2.5 rounded-lg border border-border/40">
             {isBedrock && (
               <div className="flex flex-wrap items-center gap-1 border-r pr-4 border-border/60">
-                <span className="text-xs font-semibold text-muted-foreground mr-2 uppercase tracking-wider">
+                <span className="text-xs font-semibold text-muted-foreground mr-2">
                   Source:
                 </span>
                 {(
@@ -1009,7 +1088,7 @@ export function PluginsTab({
             )}
 
             <div className="flex flex-wrap items-center gap-1 border-r pr-4 border-border/60">
-              <span className="text-xs font-semibold text-muted-foreground mr-2 uppercase tracking-wider">
+              <span className="text-xs font-semibold text-muted-foreground mr-2">
                 Status:
               </span>
               {(
@@ -1044,7 +1123,7 @@ export function PluginsTab({
             </div>
 
             <div className="flex flex-wrap items-center gap-1">
-              <span className="text-xs font-semibold text-muted-foreground mr-2 uppercase tracking-wider">
+              <span className="text-xs font-semibold text-muted-foreground mr-2">
                 Updates:
               </span>
               {(
@@ -1090,16 +1169,14 @@ export function PluginsTab({
                   Bulk {bulkOutcome.actionLabel}: {bulkOutcome.succeeded.length} succeeded,{" "}
                   {bulkOutcome.failed.length} failed
                 </p>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon"
-                  className="h-8 w-8 text-destructive hover:bg-destructive/10"
-                  aria-label="Dismiss bulk operation summary"
+                <ActionIconButton
+                  size="xs"
+                  icon={X}
+                  label="Dismiss bulk operation summary"
+                  tooltip="Dismiss"
+                  tone="destructive"
                   onClick={clearBulkOutcome}
-                >
-                  <X className="h-3.5 w-3.5" />
-                </Button>
+                />
               </div>
               <ul className="list-disc list-inside space-y-0.5 text-foreground">
                 {bulkOutcome.failed.map((failure) => (
@@ -1144,7 +1221,7 @@ export function PluginsTab({
                   {isBedrock && (
                     <th className="text-left px-4 py-3 font-medium">Source</th>
                   )}
-                  <th className="w-48 px-4 py-3 font-medium text-right">
+                  <th className="w-36 px-4 py-3 font-medium text-right">
                     Actions
                   </th>
                 </tr>
@@ -1185,11 +1262,12 @@ export function PluginsTab({
                           />
                         </td>
                         <td className="px-0 py-3 text-center">
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            className="h-8 w-8 text-muted-foreground hover:bg-muted"
-                            aria-label={`${isExpanded ? "Collapse" : "Expand"} details for ${p.name}`}
+                          <ActionIconButton
+                            size="xs"
+                            icon={isExpanded ? ChevronUp : ChevronDown}
+                            label={`${isExpanded ? "Collapse" : "Expand"} details for ${p.name}`}
+                            tooltip={isExpanded ? "Hide details" : "Show details"}
+                            tone={isExpanded ? "primary" : "neutral"}
                             onClick={() => {
                               setExpandedSlugs((prev) => {
                                 const next = new Set(prev);
@@ -1201,13 +1279,7 @@ export function PluginsTab({
                                 return next;
                               });
                             }}
-                          >
-                            {isExpanded ? (
-                              <ChevronUp className="h-4 w-4 text-primary" />
-                            ) : (
-                              <ChevronDown className="h-4 w-4" />
-                            )}
-                          </Button>
+                          />
                         </td>
                         <td
                           className="px-4 py-3 cursor-pointer"
@@ -1310,13 +1382,15 @@ export function PluginsTab({
                           </td>
                         )}
                         <td className="px-4 py-3 text-right">
-                          <div className="flex items-center justify-end gap-1.5">
+                          <div className="flex items-center justify-end gap-0.5">
                             {/* Activation Toggle */}
                             {p.status === "active" ? (
-                              <Button
-                                size="sm"
-                                variant="ghost"
-                                className="px-2.5 text-xs text-muted-foreground hover:bg-muted"
+                              <ActionIconButton
+                                size="xs"
+                                icon={Power}
+                                label={`Deactivate ${p.name}`}
+                                tooltip="Deactivate plugin"
+                                tone="warning"
                                 disabled={isManaging}
                                 onClick={() =>
                                   setActionDialogState({
@@ -1325,14 +1399,14 @@ export function PluginsTab({
                                     slug: p.slug,
                                   })
                                 }
-                              >
-                                Deactivate
-                              </Button>
+                              />
                             ) : (
-                              <Button
-                                size="sm"
-                                variant="ghost"
-                                className="px-2.5 text-xs text-primary font-medium hover:bg-primary/5"
+                              <ActionIconButton
+                                size="xs"
+                                icon={Power}
+                                label={`Activate ${p.name}`}
+                                tooltip="Activate plugin"
+                                tone="success"
                                 disabled={isManaging}
                                 onClick={() =>
                                   setActionDialogState({
@@ -1341,26 +1415,21 @@ export function PluginsTab({
                                     slug: p.slug,
                                   })
                                 }
-                              >
-                                Activate
-                              </Button>
+                              />
                             )}
 
                             {/* Composer Constraint Editing */}
                             {isBedrock && p.managed_by_composer && (
-                              <Button
-                                size="sm"
-                                variant="ghost"
-                                className="px-2.5 text-xs text-muted-foreground hover:bg-muted"
+                              <ActionIconButton
+                                size="xs"
+                                icon={Pencil}
+                                label={`Edit constraint for ${p.name}`}
+                                tooltip="Edit version constraint"
                                 disabled={isManaging}
                                 onClick={() => {
                                   setEditConstraintPlugin(p);
                                 }}
-                                title="Edit version constraint"
-                              >
-                                <Pencil className="h-3 w-3 mr-1" />
-                                Constraint
-                              </Button>
+                              />
                             )}
 
                             {/* Migrate Manual to Composer */}
@@ -1368,10 +1437,12 @@ export function PluginsTab({
                               !p.managed_by_composer &&
                               !p.managed_by_monorepo &&
                               p.latest_version !== null && (
-                                <Button
-                                  size="sm"
-                                  variant="ghost"
-                                  className="px-2.5 text-xs text-primary hover:text-primary hover:bg-primary/10"
+                                <ActionIconButton
+                                  size="xs"
+                                  icon={ArrowUpCircle}
+                                  label={`Migrate ${p.name} to Composer`}
+                                  tooltip="Migrate manual plugin to Composer dependency"
+                                  tone="primary"
                                   disabled={isManaging}
                                   onClick={() =>
                                     setActionDialogState({
@@ -1380,11 +1451,7 @@ export function PluginsTab({
                                       slug: p.slug,
                                     })
                                   }
-                                  title="Migrate manual plugin to Composer dependency"
-                                >
-                                  <ArrowUpCircle className="h-3 w-3 mr-1 inline" />{" "}
-                                  Migrate
-                                </Button>
+                                />
                               )}
 
                             {/* Link manual plugin to GitHub Release */}
@@ -1392,10 +1459,12 @@ export function PluginsTab({
                               !p.managed_by_monorepo &&
                               !p.is_mu_plugin &&
                               !customPlugin && (
-                                <Button
-                                  size="sm"
-                                  variant="ghost"
-                                  className="px-2.5 text-xs text-primary hover:text-primary hover:bg-primary/10"
+                                <ActionIconButton
+                                  size="xs"
+                                  icon={GitBranch}
+                                  label={`Link GitHub for ${p.name}`}
+                                  tooltip="Link this manual plugin to a GitHub repository"
+                                  tone="primary"
                                   disabled={isManaging}
                                   onClick={() =>
                                     setLinkGithubInitial({
@@ -1407,19 +1476,21 @@ export function PluginsTab({
                                       type: "plugin",
                                     })
                                   }
-                                  title="Link this manual plugin to a GitHub repository to track and deploy releases"
-                                >
-                                  <GitBranch className="h-3 w-3 mr-1" />
-                                  Link GitHub
-                                </Button>
+                                />
                               )}
 
                             {/* Public plugin updates */}
                             {updateAvailable && !p.managed_by_monorepo && (
-                              <Button
-                                size="sm"
-                                variant="ghost"
-                                className="px-2.5 text-xs hover:bg-muted"
+                              <ActionIconButton
+                                size="xs"
+                                icon={RotateCcw}
+                                label={`Update ${p.name}`}
+                                tooltip={
+                                  p.managed_by_composer
+                                    ? "Update via Composer"
+                                    : "Update via WP-CLI"
+                                }
+                                tone="primary"
                                 disabled={isManaging}
                                 onClick={() =>
                                   setActionDialogState({
@@ -1428,25 +1499,19 @@ export function PluginsTab({
                                     slug: p.slug,
                                   })
                                 }
-                                title={
-                                  p.managed_by_composer
-                                    ? "Update via Composer"
-                                    : "Update via WP-CLI"
-                                }
-                              >
-                                <RotateCcw className="h-3 w-3 mr-1" />
-                                Update
-                              </Button>
+                              />
                             )}
 
                             {/* GitHub custom plugin updates */}
                             {isBedrock &&
                               p.managed_by_monorepo &&
                               customUpdateAvailable && (
-                                <Button
-                                  size="sm"
-                                  variant="ghost"
-                                  className="px-2.5 text-xs text-warning hover:text-warning hover:bg-warning/10"
+                                <ActionIconButton
+                                  size="xs"
+                                  icon={RotateCcw}
+                                  label={`Update custom plugin ${p.name}`}
+                                  tooltip="Update custom plugin"
+                                  tone="warning"
                                   disabled={
                                     isManaging || updateCustomMutation.isPending
                                   }
@@ -1464,19 +1529,17 @@ export function PluginsTab({
                                       });
                                     }
                                   }}
-                                  title="Update custom plugin"
-                                >
-                                  <RotateCcw className="h-3 w-3 mr-1" />
-                                  Update
-                                </Button>
+                                />
                               )}
 
                             {/* Delete Action */}
                             {p.managed_by_monorepo ? (
-                              <Button
-                                size="sm"
-                                variant="ghost"
-                                className="px-2.5 text-xs text-destructive hover:text-destructive hover:bg-destructive/5"
+                              <ActionIconButton
+                                size="xs"
+                                icon={Trash2}
+                                label={`Remove ${p.name}`}
+                                tooltip="Remove custom plugin"
+                                tone="destructive"
                                 disabled={isManaging}
                                 onClick={() => {
                                   if (customPlugin) {
@@ -1492,16 +1555,18 @@ export function PluginsTab({
                                     });
                                   }
                                 }}
-                                title="Remove custom plugin"
-                              >
-                                <Trash2 className="h-3 w-3 mr-1" />
-                                Remove
-                              </Button>
+                              />
                             ) : (
-                              <Button
-                                size="sm"
-                                variant="ghost"
-                                className="px-2.5 text-xs text-destructive hover:text-destructive hover:bg-destructive/5"
+                              <ActionIconButton
+                                size="xs"
+                                icon={Trash2}
+                                label={`Remove ${p.name}`}
+                                tooltip={
+                                  p.managed_by_composer
+                                    ? "Remove via Composer"
+                                    : "Delete plugin files"
+                                }
+                                tone="destructive"
                                 disabled={isManaging}
                                 onClick={() =>
                                   setActionDialogState({
@@ -1510,15 +1575,7 @@ export function PluginsTab({
                                     slug: p.slug,
                                   })
                                 }
-                                title={
-                                  p.managed_by_composer
-                                    ? "Remove via Composer"
-                                    : "Delete plugin files"
-                                }
-                              >
-                                <Trash2 className="h-3 w-3 mr-1" />
-                                Remove
-                              </Button>
+                              />
                             )}
                           </div>
                         </td>
@@ -1529,9 +1586,9 @@ export function PluginsTab({
                             colSpan={isBedrock ? 9 : 8}
                             className="px-6 py-4 border-t-0"
                           >
-                            <div className="grid grid-cols-1 md:grid-cols-2 gap-6 text-xs max-w-5xl">
+                            <div className="grid grid-cols-1 md:grid-cols-2 gap-6 text-xs">
                               <div className="space-y-2">
-                                <h4 className="font-semibold text-foreground text-xs uppercase tracking-wider text-muted-foreground/80">
+                                <h4 className="font-semibold text-xs text-muted-foreground">
                                   Description
                                 </h4>
                                 <p className="text-muted-foreground leading-relaxed text-sm">
@@ -1553,7 +1610,7 @@ export function PluginsTab({
                                 )}
                               </div>
                               <div className="space-y-2 md:border-l md:pl-6 border-border/40">
-                                <h4 className="font-semibold text-foreground text-xs uppercase tracking-wider text-muted-foreground/80">
+                                <h4 className="font-semibold text-xs text-muted-foreground">
                                   Metadata
                                 </h4>
                                 <div className="grid grid-cols-2 gap-y-2 gap-x-4 text-xs">
@@ -1653,45 +1710,52 @@ export function PluginsTab({
           </div>
         </>
       )}
-
-      {/* GitHub catalog management */}
-      {customCatalogError && (
-        <ErrorState
-          title="Could not load the custom plugin catalog"
-          onRetry={() => void refetchCustomCatalog()}
-          className="py-8"
-        />
-      )}
-      {envCustomPluginsError && (
-        <ErrorState
-          title="Could not load custom plugin status for this environment"
-          onRetry={() => void refetchEnvCustomPlugins()}
-          className="py-8"
-        />
-      )}
-      {!customCatalogError && !envCustomPluginsError && (
-        <GithubCatalogCard
-          rows={customCatalogRows}
-          githubTokenConfigured={githubReadiness?.configured}
-          selectedEnvId={selectedEnvId}
-          isManaging={isManaging}
-          isCheckingVersions={checkVersionsMutation.isPending}
-          isInstalling={installCustomMutation.isPending}
-          isUpdating={updateCustomMutation.isPending}
-          isUninstalling={uninstallCustomMutation.isPending}
-          onOpenRegister={() => setRegisterGithubOpen(true)}
-          onCheckVersions={() => checkVersionsMutation.mutate()}
-          onInstall={(id) => installCustomMutation.mutate(id)}
-          onUpdate={(id) => updateCustomMutation.mutate(id)}
-          onUninstall={(id) => uninstallCustomMutation.mutate(id)}
-          onTogglePlugin={(slug, action) =>
-            setActionDialogState({ open: true, action, slug })
-          }
-        />
+        </>
       )}
 
-      {/* Must-Use Plugins section */}
-      <MustUsePluginsCard plugins={muPlugins} />
+      {(sectionView === "all" || sectionView === "github") && (
+        <>
+          {/* GitHub catalog management */}
+          {customCatalogError && (
+            <ErrorState
+              title="Could not load the custom plugin catalog"
+              onRetry={() => void refetchCustomCatalog()}
+              className="py-8"
+            />
+          )}
+          {envCustomPluginsError && (
+            <ErrorState
+              title="Could not load custom plugin status for this environment"
+              onRetry={() => void refetchEnvCustomPlugins()}
+              className="py-8"
+            />
+          )}
+          {!customCatalogError && !envCustomPluginsError && (
+            <GithubCatalogCard
+              rows={customCatalogRows}
+              githubTokenConfigured={githubReadiness?.configured}
+              selectedEnvId={selectedEnvId}
+              isManaging={isManaging}
+              isCheckingVersions={checkVersionsMutation.isPending}
+              isInstalling={installCustomMutation.isPending}
+              isUpdating={updateCustomMutation.isPending}
+              isUninstalling={uninstallCustomMutation.isPending}
+              onOpenRegister={() => setRegisterGithubOpen(true)}
+              onCheckVersions={() => checkVersionsMutation.mutate()}
+              onInstall={(id) => installCustomMutation.mutate(id)}
+              onUpdate={(id) => updateCustomMutation.mutate(id)}
+              onUninstall={(id) => uninstallCustomMutation.mutate(id)}
+              onTogglePlugin={(slug, action) =>
+                setActionDialogState({ open: true, action, slug })
+              }
+            />
+          )}
+        </>
+      )}
+
+      {(sectionView === "all" || sectionView === "mu") && (
+        <MustUsePluginsCard plugins={muPlugins} />
+      )}
 
       {/* Composer.json viewer dialog */}
       <ComposerJsonDialog
@@ -1732,139 +1796,86 @@ export function PluginsTab({
         <PluginUpdateScheduleCard envId={selectedEnvId} />
       )}
 
-      {selectedEnvId && actionDialogState.open && (
-        <ConfirmPluginActionDialog
-          open={actionDialogState.open}
-          onClose={() =>
-            setActionDialogState({ open: false, action: null, slug: null })
-          }
-          title={
-            actionDialogState.action === "updateAll"
-              ? "Update All Composer Plugins"
-              : actionDialogState.action === "bulk-activate"
-                ? `Bulk Activate Plugins (${selectedSlugs.size})`
-                : actionDialogState.action === "bulk-deactivate"
-                  ? `Bulk Deactivate Plugins (${selectedSlugs.size})`
-                  : actionDialogState.action === "bulk-update"
-                    ? `Bulk Update Plugins (${selectedSlugs.size})`
-                    : actionDialogState.action === "bulk-remove"
-                      ? `Bulk Delete Plugins (${selectedSlugs.size})`
-                      : actionDialogState.action === "update"
-                        ? `Update Plugin: ${actionDialogState.slug}`
-                        : actionDialogState.action === "remove"
-                          ? `Remove Plugin: ${actionDialogState.slug}`
-                          : actionDialogState.action === "activate"
-                            ? `Activate Plugin: ${actionDialogState.slug}`
-                            : actionDialogState.action === "deactivate"
-                              ? `Deactivate Plugin: ${actionDialogState.slug}`
-                              : `Migrate to Composer: ${actionDialogState.slug}`
-          }
-          description={
-            actionDialogState.action === "updateAll"
-              ? "This will run `composer update` to update all plugins to their latest versions according to your composer.json constraints."
-              : actionDialogState.action === "bulk-activate"
-                ? `This will activate ${selectedSlugs.size} selected plugins in your WordPress installation.`
-                : actionDialogState.action === "bulk-deactivate"
-                  ? `This will deactivate ${selectedSlugs.size} selected plugins in your WordPress installation.`
-                  : actionDialogState.action === "bulk-update"
-                    ? `This will update the selected plugins that have available updates according to your composer.json constraints.`
-                    : actionDialogState.action === "bulk-remove"
-                      ? `This will permanently delete the selected ${selectedSlugs.size} plugins from your environment.`
-                      : actionDialogState.action === "update"
-                        ? `This will update ${actionDialogState.slug} to the latest available version for its source.`
-                        : actionDialogState.action === "remove"
-                          ? `This will permanently delete ${actionDialogState.slug} files and remove it from your environment.`
-                          : actionDialogState.action === "activate"
-                            ? `This will activate the plugin ${actionDialogState.slug} in your WordPress installation.`
-                            : actionDialogState.action === "deactivate"
-                              ? `This will deactivate the plugin ${actionDialogState.slug} in your WordPress installation.`
-                              : `This will convert ${actionDialogState.slug} into a composer-managed dependency. A backup of the directory will be kept during the process.`
-          }
-          isPending={
-            actionDialogState.action === "updateAll"
-              ? updateAllMutation.isPending
-              : actionDialogState.action === "update"
-                ? updatePluginMutation.isPending
-                : actionDialogState.action === "remove"
-                  ? removePluginMutation.isPending
-                  : actionDialogState.action === "activate" ||
-                      actionDialogState.action === "deactivate"
-                    ? toggleStatusMutation.isPending
-                    : migrateToComposerMutation.isPending
-          }
-          onConfirm={(skipSafetyBackup) => {
-            if (actionDialogState.action === "updateAll") {
-              updateAllMutation.mutate(skipSafetyBackup);
-            } else if (actionDialogState.action === "bulk-activate") {
-              runBulkToggleStatus(
-                Array.from(selectedSlugs),
-                true,
-                skipSafetyBackup,
-              );
-            } else if (actionDialogState.action === "bulk-deactivate") {
-              runBulkToggleStatus(
-                Array.from(selectedSlugs),
-                false,
-                skipSafetyBackup,
-              );
-            } else if (actionDialogState.action === "bulk-update") {
-              runBulkUpdate(
-                Array.from(selectedSlugs).filter((slug) => {
-                  const p = scanPluginBySlug.get(slug);
-                  return p?.update_available && !p?.managed_by_monorepo;
-                }),
-                skipSafetyBackup,
-              );
-            } else if (actionDialogState.action === "bulk-remove") {
-              runBulkDelete(
-                Array.from(selectedSlugs).filter((slug) => {
-                  const p = scanPluginBySlug.get(slug);
-                  return p && !p.managed_by_monorepo;
-                }),
-                skipSafetyBackup,
-              );
-            } else if (
-              actionDialogState.action === "update" &&
-              actionDialogState.slug
-            ) {
-              updatePluginMutation.mutate({
-                slug: actionDialogState.slug,
-                skipSafetyBackup,
-              });
-            } else if (
-              actionDialogState.action === "remove" &&
-              actionDialogState.slug
-            ) {
-              removePluginMutation.mutate({
-                slug: actionDialogState.slug,
-                skipSafetyBackup,
-              });
-            } else if (
-              (actionDialogState.action === "activate" ||
-                actionDialogState.action === "deactivate") &&
-              actionDialogState.slug
-            ) {
-              toggleStatusMutation.mutate({
-                slug: actionDialogState.slug,
-                status:
-                  actionDialogState.action === "activate"
-                    ? "active"
-                    : "inactive",
-                skipSafetyBackup,
-              });
-            } else if (
-              actionDialogState.action === "migrate" &&
-              actionDialogState.slug
-            ) {
-              migrateToComposerMutation.mutate({
-                slug: actionDialogState.slug,
-                skipSafetyBackup,
-              });
+      {selectedEnvId && actionDialogState.open && (() => {
+        const confirmMeta = resolvePluginConfirmMeta(
+          actionDialogState.action,
+          actionDialogState.slug,
+          selectedSlugs.size,
+        );
+        const isPending =
+          (actionDialogState.action === "updateAll" && updateAllMutation.isPending) ||
+          (actionDialogState.action === "update" && updatePluginMutation.isPending) ||
+          (actionDialogState.action === "remove" && removePluginMutation.isPending) ||
+          ((actionDialogState.action === "activate" ||
+            actionDialogState.action === "deactivate") &&
+            toggleStatusMutation.isPending) ||
+          (actionDialogState.action === "migrate" &&
+            migrateToComposerMutation.isPending);
+
+        return (
+          <ConfirmPluginActionDialog
+            open={actionDialogState.open}
+            onClose={() =>
+              setActionDialogState({ open: false, action: null, slug: null })
             }
-            setActionDialogState({ open: false, action: null, slug: null });
-          }}
-        />
-      )}
+            title={confirmMeta.title}
+            description={confirmMeta.description}
+            isPending={isPending}
+            onConfirm={(skipSafetyBackup) => {
+              const { action, slug } = actionDialogState;
+              switch (action) {
+                case "updateAll":
+                  updateAllMutation.mutate(skipSafetyBackup);
+                  break;
+                case "bulk-activate":
+                  runBulkToggleStatus(Array.from(selectedSlugs), true, skipSafetyBackup);
+                  break;
+                case "bulk-deactivate":
+                  runBulkToggleStatus(Array.from(selectedSlugs), false, skipSafetyBackup);
+                  break;
+                case "bulk-update":
+                  runBulkUpdate(
+                    Array.from(selectedSlugs).filter((s) => {
+                      const p = scanPluginBySlug.get(s);
+                      return p?.update_available && !p?.managed_by_monorepo;
+                    }),
+                    skipSafetyBackup,
+                  );
+                  break;
+                case "bulk-remove":
+                  runBulkDelete(
+                    Array.from(selectedSlugs).filter((s) => {
+                      const p = scanPluginBySlug.get(s);
+                      return p && !p.managed_by_monorepo;
+                    }),
+                    skipSafetyBackup,
+                  );
+                  break;
+                case "update":
+                  if (slug) updatePluginMutation.mutate({ slug, skipSafetyBackup });
+                  break;
+                case "remove":
+                  if (slug) removePluginMutation.mutate({ slug, skipSafetyBackup });
+                  break;
+                case "activate":
+                case "deactivate":
+                  if (slug) {
+                    toggleStatusMutation.mutate({
+                      slug,
+                      status: action === "activate" ? "active" : "inactive",
+                      skipSafetyBackup,
+                    });
+                  }
+                  break;
+                case "migrate":
+                  if (slug) migrateToComposerMutation.mutate({ slug, skipSafetyBackup });
+                  break;
+              }
+              setActionDialogState({ open: false, action: null, slug: null });
+            }}
+          />
+        );
+      })()}
 
       {selectedSlugs.size > 0 && (
         <BulkActionsBar

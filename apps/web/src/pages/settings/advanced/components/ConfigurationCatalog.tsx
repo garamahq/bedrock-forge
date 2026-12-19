@@ -3,20 +3,14 @@ import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { Check, Pencil, Trash2, X, Settings2, Info } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { ActionIconButton } from "@/components/ui/action-icon-button";
 import { Input } from "@/components/ui/input";
 import { AlertDialog } from "@/components/ui/alert-dialog";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from "@/components/ui/tooltip";
 import {
   Card,
   CardContent,
   CardHeader,
   CardTitle,
-  CardDescription,
 } from "@/components/ui/card";
 import {
   useAdvancedSettings,
@@ -56,7 +50,7 @@ export function ConfigurationCatalog() {
             </div>
             <div className="flex items-center gap-1.5 px-2 py-1 rounded-md bg-muted text-muted-foreground">
               <Info className="h-3 w-3" />
-              <span className="text-[10px] font-bold uppercase tracking-tight">
+              <span className="text-xs font-medium">
                 Read-Write
               </span>
             </div>
@@ -98,25 +92,23 @@ export function ConfigurationCatalog() {
                           className="flex-1 h-9 text-sm bg-background border-primary/30 focus-visible:ring-primary/20"
                           autoFocus
                         />
-                        <Button
+                        <ActionIconButton
                           type="submit"
-                          size="icon"
-                          className="h-9 w-9 shrink-0"
-                          aria-label={`Save ${key}`}
-                          disabled={updateMutation.isPending}
-                        >
-                          <Check className="h-4 w-4" />
-                        </Button>
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="icon"
-                          className="h-9 w-9 shrink-0"
-                          aria-label={`Cancel editing ${key}`}
+                          size="md"
+                          variant="outline"
+                          icon={Check}
+                          label={`Save ${key}`}
+                          tooltip="Save value"
+                          tone="success"
+                          loading={updateMutation.isPending}
+                        />
+                        <ActionIconButton
+                          size="md"
+                          icon={X}
+                          label={`Cancel editing ${key}`}
+                          tooltip="Cancel"
                           onClick={() => setEditKey(null)}
-                        >
-                          <X className="h-4 w-4" />
-                        </Button>
+                        />
                       </form>
                     ) : (
                       <p className="text-sm text-foreground mt-1 truncate max-w-md opacity-80">
@@ -126,38 +118,22 @@ export function ConfigurationCatalog() {
                   </div>
                   {editKey !== key && (
                     <div className="flex items-center gap-1 shrink-0">
-                      <Tooltip>
-                        <TooltipTrigger asChild>
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            className="h-8 w-8 hover:bg-muted"
-                            aria-label={`Edit ${key}`}
-                            onClick={() => {
-                              resetEdit({ value });
-                              setEditKey(key);
-                            }}
-                          >
-                            <Pencil className="h-3.5 w-3.5" />
-                          </Button>
-                        </TooltipTrigger>
-                        <TooltipContent>Edit value</TooltipContent>
-                      </Tooltip>
-
-                      <Tooltip>
-                        <TooltipTrigger asChild>
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            className="h-8 w-8 text-destructive hover:bg-destructive/5 hover:text-destructive"
-                            aria-label={`Delete ${key}`}
-                            onClick={() => setDeleteTarget(key)}
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </Button>
-                        </TooltipTrigger>
-                        <TooltipContent>Delete key</TooltipContent>
-                      </Tooltip>
+                      <ActionIconButton
+                        icon={Pencil}
+                        label={`Edit ${key}`}
+                        tooltip="Edit value"
+                        onClick={() => {
+                          resetEdit({ value });
+                          setEditKey(key);
+                        }}
+                      />
+                      <ActionIconButton
+                        icon={Trash2}
+                        label={`Delete ${key}`}
+                        tooltip="Delete key"
+                        tone="destructive"
+                        onClick={() => setDeleteTarget(key)}
+                      />
                     </div>
                   )}
                 </div>

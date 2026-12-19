@@ -5,15 +5,10 @@ import {
   CardContent,
   CardHeader,
   CardTitle,
-  CardDescription,
 } from "@/components/ui/card";
+import { ActionIconButton } from "@/components/ui/action-icon-button";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from "@/components/ui/tooltip";
 import {
   useSessionsQuery,
   useRevokeSessionMutation,
@@ -92,21 +87,14 @@ function SessionRow({
         </div>
       </div>
       {!isCurrent && (
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <Button
-              variant="ghost"
-              size="icon"
-              className="h-8 w-8 text-muted-foreground hover:text-destructive"
-              onClick={() => revoke.mutate(session.id)}
-              disabled={revoke.isPending}
-              aria-label="Revoke this session"
-            >
-              <Trash2 className="h-4 w-4" />
-            </Button>
-          </TooltipTrigger>
-          <TooltipContent>Revoke session</TooltipContent>
-        </Tooltip>
+        <ActionIconButton
+          icon={Trash2}
+          label="Revoke this session"
+          tooltip="Revoke session"
+          tone="destructive"
+          loading={revoke.isPending}
+          onClick={() => revoke.mutate(session.id)}
+        />
       )}
     </div>
   );
@@ -128,18 +116,11 @@ export function ActiveSessionsPanel() {
 
   return (
     <Card className="overflow-hidden">
-      <CardHeader className="bg-muted/40 pb-4">
+      <CardHeader className="pb-4">
         <div className="flex items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <div className="p-2 bg-primary/10 rounded-lg">
-              <Monitor className="h-5 w-5 text-primary" />
-            </div>
-            <div>
-              <CardTitle className="text-lg">Active Sessions</CardTitle>
-              <CardDescription>
-                Devices currently signed in to your account.
-              </CardDescription>
-            </div>
+          <div className="flex items-center gap-2.5">
+            <Monitor className="h-4 w-4 text-primary" />
+            <CardTitle className="text-base">Active Sessions</CardTitle>
           </div>
           {otherSessions.length > 0 && (
             <Button

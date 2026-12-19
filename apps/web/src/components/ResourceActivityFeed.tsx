@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Clock, User, Info } from "lucide-react";
 import { api } from "@/lib/api-client";
 import { Badge } from "@/components/ui/badge";
+import { StatusIcon } from "@/components/ui/status-icon";
 
 interface AuditLogEntry {
   id: number;
@@ -162,12 +163,9 @@ export function ResourceActivityFeed({
                   </span>
                 </div>
                 {outcome && (
-                  <Badge
-                    variant="outline"
-                    className={`mt-1 text-xs capitalize ${outcome === "failure" ? "text-destructive border-destructive/30" : "text-success border-success/30"}`}
-                  >
-                    {outcome}
-                  </Badge>
+                  <div className="mt-1 flex items-center">
+                    <StatusIcon status={outcome} size="sm" />
+                  </div>
                 )}
                 {details.length > 0 && (
                   <details className="mt-1 text-xs text-muted-foreground">

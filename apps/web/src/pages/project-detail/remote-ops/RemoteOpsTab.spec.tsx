@@ -196,10 +196,15 @@ describe("RemoteOpsTab sub-tabs and unsaved .env guard", () => {
       />,
     );
 
-    expect(screen.getByRole("tab", { name: /Files/i })).toBeVisible();
-    expect(screen.getByRole("tab", { name: /\.env Editor/i })).toBeVisible();
-    expect(screen.getByRole("tab", { name: /Logs/i })).toBeVisible();
-    expect(screen.getByRole("tab", { name: /Notes/i })).toBeVisible();
+    const sectionsGroup = screen.getByRole("group", {
+      name: /Files and config sections/i,
+    });
+    expect(within(sectionsGroup).getByRole("button", { name: /^Files$/i })).toBeVisible();
+    expect(
+      within(sectionsGroup).getByRole("button", { name: /^\.env Editor$/i }),
+    ).toBeVisible();
+    expect(within(sectionsGroup).getByRole("button", { name: /^Logs$/i })).toBeVisible();
+    expect(within(sectionsGroup).getByRole("button", { name: /^Notes$/i })).toBeVisible();
 
     expect(await screen.findByText("wp-config.php")).toBeVisible();
     await user.click(screen.getByText("wp-config.php"));
@@ -207,19 +212,19 @@ describe("RemoteOpsTab sub-tabs and unsaved .env guard", () => {
       await screen.findByDisplayValue("<?php // production config"),
     ).toBeVisible();
 
-    await user.click(screen.getByRole("tab", { name: /\.env Editor/i }));
+    await user.click(screen.getByRole("button", { name: /\.env Editor/i }));
     const envTextarea = await screen.findByLabelText(".env file content");
     expect(envTextarea).toHaveValue("WP_ENV=production\nDB_NAME=shop_prod");
     expect(screen.getByText(/Compare Environments/i)).toBeVisible();
 
-    await user.click(screen.getByRole("tab", { name: /Logs/i }));
+    await user.click(screen.getByRole("button", { name: /Logs/i }));
     expect(await screen.findByText("debug.log")).toBeVisible();
     await user.click(screen.getByText("debug.log"));
     expect(
       await screen.findByText(/PHP Notice: Tail line 1/),
     ).toBeVisible();
 
-    await user.click(screen.getByRole("tab", { name: /Notes/i }));
+    await user.click(screen.getByRole("button", { name: /Notes/i }));
     expect(await screen.findByText("Rotate salts after release")).toBeVisible();
     await user.type(
       screen.getByPlaceholderText(/Add a project note/i),
@@ -248,7 +253,7 @@ describe("RemoteOpsTab sub-tabs and unsaved .env guard", () => {
       />,
     );
 
-    await user.click(screen.getByRole("tab", { name: /\.env Editor/i }));
+    await user.click(screen.getByRole("button", { name: /\.env Editor/i }));
     const envTextarea = await screen.findByLabelText(".env file content");
     expect(envTextarea).toHaveValue("WP_ENV=production\nDB_NAME=shop_prod");
 
@@ -256,7 +261,7 @@ describe("RemoteOpsTab sub-tabs and unsaved .env guard", () => {
     await user.type(envTextarea, "WP_ENV=production{enter}DEBUG_FLAG=1");
 
     // Attempt switching sub-tab -> shows AlertDialog, cancel keeps draft intact
-    await user.click(screen.getByRole("tab", { name: /Files/i }));
+    await user.click(screen.getByRole("button", { name: /^Files$/i }));
     const dialog = await screen.findByRole("dialog");
     expect(within(dialog).getByText(/Unsaved .env changes/i)).toBeVisible();
 

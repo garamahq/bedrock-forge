@@ -2,9 +2,9 @@ import { Processor, WorkerHost, InjectQueue } from "@nestjs/bullmq";
 import { Logger, Optional } from "@nestjs/common";
 import { Job, Queue, UnrecoverableError } from "bullmq";
 import { execFile } from "child_process";
-import { randomUUID } from "crypto";
+import { createHash, randomUUID } from "crypto";
 import { promisify } from "util";
-import { mkdir, stat, rm, writeFile } from "fs/promises";
+import { mkdir, readFile, stat, rm, writeFile } from "fs/promises";
 import { join } from "path";
 import {
   QUEUES,
@@ -14,6 +14,7 @@ import {
 } from "@bedrock-forge/shared";
 import { PrismaService } from "../../prisma/prisma.service";
 import { RcloneService } from "../../services/rclone.service";
+import { EncryptionService } from "../../encryption/encryption.service";
 import { buildPgDumpConnection } from "../../utils/pg-dump.utils";
 
 const execFileAsync = promisify(execFile);
@@ -48,6 +49,8 @@ export class SystemBackupProcessor extends WorkerHost {
     @Optional()
     @InjectQueue(QUEUES.SYSTEM_BACKUPS)
     private readonly systemBackupsQueue?: Queue,
+    @Optional()
+    private readonly encryption?: EncryptionService,
   ) {
     super();
   }
@@ -271,8 +274,9 @@ export class SystemBackupProcessor extends WorkerHost {
   // ── Shared backup logic ────────────────────────────────────────────────────
 
   /**
-   * Runs pg_dump + rclone upload.
-   * `onTmpPath` is called with the local path so callers can clean up.
+   * Runs pg_dump + encrypted rclone.conf + key fingerprint manifest, packages
+   * them into a compressed tar.gz bundle, and uploads via rclone.
+   * `onTmpPath` is called with the local bundle path so callers can clean up.
    * Returns the remote path (gdrive:{folderId}/{filename}).
    */
   private async runBackup(
@@ -287,35 +291,94 @@ export class SystemBackupProcessor extends WorkerHost {
 
     await mkdir(STAGING_DIR, { recursive: true, mode: 0o700 });
     const timestamp = formatTimestamp(startedAt);
-    const filename = `forge-system-${timestamp}_${randomUUID().slice(0, 8)}.dump`;
-    const tmpPath = join(STAGING_DIR, filename);
-    onTmpPath(tmpPath);
+    const baseName = `forge-system-${timestamp}_${randomUUID().slice(0, 8)}`;
+    const bundleDir = join(STAGING_DIR, `${baseName}_work`);
+    const dumpPath = join(bundleDir, "db.dump");
+    const bundleFilename = `${baseName}.tar.gz`;
+    const bundlePath = join(STAGING_DIR, bundleFilename);
+    onTmpPath(bundlePath);
 
-    this.logger.log(`Running pg_dump → ${tmpPath}`);
+    await mkdir(bundleDir, { recursive: true, mode: 0o700 });
 
-    const pgpassFilename = `.${filename}.pgpass`;
+    this.logger.log(`Running pg_dump → ${dumpPath}`);
+
+    const pgpassFilename = `.${baseName}.pgpass`;
     const pgpassPath = join(STAGING_DIR, pgpassFilename);
     await writeFile(pgpassPath, conn.pgpassLine, { mode: 0o600 });
 
     try {
       await execFileAsync(
         "pg_dump",
-        ["-d", conn.connectionUri, "-Fc", "-f", tmpPath],
+        ["-d", conn.connectionUri, "-Fc", "-f", dumpPath],
         { env: { ...process.env, PGPASSFILE: pgpassPath } },
+      );
+
+      const normalizedFolderId = normalizeGoogleDriveFolderId(folderId);
+      this.logger.log(`Uploading to GDrive folder ${normalizedFolderId}`);
+      const configWritten = await this.rclone.writeConfig();
+      if (!configWritten) {
+        throw new Error(
+          "Google Drive is not configured or rclone config could not be prepared",
+        );
+      }
+
+      const rawKey = process.env.ENCRYPTION_KEY;
+      const keyFingerprint = rawKey
+        ? createHash("sha256").update(rawKey).digest("hex").slice(0, 16)
+        : null;
+
+      let includesRcloneConfig = false;
+      const rcloneConfigPath =
+        typeof this.rclone.getConfigPath === "function"
+          ? this.rclone.getConfigPath()
+          : (process.env.RCLONE_CONFIG_PATH ??
+            "/home/node/.config/rclone/rclone.conf");
+
+      if (this.encryption && rcloneConfigPath) {
+        try {
+          const rcloneContent = await readFile(rcloneConfigPath, "utf-8");
+          if (rcloneContent.trim().length > 0) {
+            const encryptedRclone = this.encryption.encrypt(rcloneContent);
+            await writeFile(
+              join(bundleDir, "rclone.conf.enc"),
+              encryptedRclone,
+              { mode: 0o600 },
+            );
+            includesRcloneConfig = true;
+          }
+        } catch (err) {
+          this.logger.warn(
+            `Could not bundle encrypted rclone.conf: ${err instanceof Error ? err.message : String(err)}`,
+          );
+        }
+      }
+
+      const manifest = {
+        format: "forge-system-bundle-v1",
+        createdAt: startedAt.toISOString(),
+        imageTag: process.env.IMAGE_TAG ?? null,
+        encryptionKeyFingerprint: keyFingerprint,
+        includesRcloneConfig,
+      };
+      await writeFile(
+        join(bundleDir, "manifest.json"),
+        JSON.stringify(manifest, null, 2),
+        { mode: 0o600 },
+      );
+
+      await execFileAsync("tar", ["-czf", bundlePath, "-C", bundleDir, "."]);
+
+      return await this.rclone.upload(
+        bundlePath,
+        normalizedFolderId,
+        bundleFilename,
       );
     } finally {
       await rm(pgpassPath, { force: true }).catch(() => undefined);
-    }
-
-    const normalizedFolderId = normalizeGoogleDriveFolderId(folderId);
-    this.logger.log(`Uploading to GDrive folder ${normalizedFolderId}`);
-    const configWritten = await this.rclone.writeConfig();
-    if (!configWritten) {
-      throw new Error(
-        "Google Drive is not configured or rclone config could not be prepared",
+      await rm(bundleDir, { recursive: true, force: true }).catch(
+        () => undefined,
       );
     }
-    return this.rclone.upload(tmpPath, normalizedFolderId, filename);
   }
 
   private async getFileSize(tmpPath: string): Promise<bigint | undefined> {

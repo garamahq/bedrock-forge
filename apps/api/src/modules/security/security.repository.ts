@@ -694,7 +694,15 @@ export class SecurityRepository {
       }
     }
     if (filter.category) {
-      where.category = filter.category;
+      const categories = filter.category
+        .split(",")
+        .map((c) => c.trim().toUpperCase())
+        .filter(Boolean);
+      if (categories.length === 1) {
+        where.category = categories[0];
+      } else if (categories.length > 1) {
+        where.category = { in: categories };
+      }
     }
     if (filter.search) {
       const q = filter.search.trim();
@@ -788,6 +796,48 @@ export class SecurityRepository {
     ]);
 
     return updated;
+  }
+
+  async bulkUpdateFindingStatus(
+    ids: bigint[],
+    status: SecurityFindingStatus,
+    note?: string,
+    actorId?: bigint,
+  ): Promise<{ updatedCount: number }> {
+    const existingRows = await this.prisma.securityFinding.findMany({
+      where: { id: { in: ids } },
+      select: { id: true, status: true },
+    });
+    if (existingRows.length === 0) {
+      return { updatedCount: 0 };
+    }
+
+    const isResolving =
+      status === "resolved" ||
+      status === "remediated" ||
+      status === "false_positive";
+    const resolvedAt = isResolving ? new Date() : null;
+
+    await this.prisma.$transaction([
+      this.prisma.securityFinding.updateMany({
+        where: { id: { in: existingRows.map((r) => r.id) } },
+        data: {
+          status,
+          resolved_at: resolvedAt,
+        },
+      }),
+      this.prisma.securityFindingTransition.createMany({
+        data: existingRows.map((row) => ({
+          finding_id: row.id,
+          from_status: row.status,
+          to_status: status,
+          note: note ?? "Bulk status triage",
+          actor_id: actorId ?? null,
+        })),
+      }),
+    ]);
+
+    return { updatedCount: existingRows.length };
   }
 
   // ─── Baseline & Drift ────────────────────────────────────────────────────────
@@ -998,6 +1048,48 @@ export class SecurityRepository {
   deleteAlertRule(id: bigint) {
     return this.prisma.securityAlertRule.delete({
       where: { id },
+    });
+  }
+
+  // ─── Security Watcher ──────────────────────────────────────────────────────
+
+  listSecurityWatchers() {
+    return this.prisma.securityWatcher.findMany({
+      orderBy: { server_id: "asc" },
+    });
+  }
+
+  upsertSecurityWatcherHeartbeat(
+    serverId: bigint,
+    data: {
+      hasSuspiciousActivity?: boolean;
+      collectorVersion?: string;
+    },
+  ) {
+    const now = new Date();
+    return this.prisma.securityWatcher.upsert({
+      where: { server_id: serverId },
+      create: {
+        server_id: serverId,
+        enabled: true,
+        mode: "agent",
+        status: "online",
+        last_heartbeat: now,
+        last_event_at: data.hasSuspiciousActivity ? now : null,
+        collector_version: data.collectorVersion ?? null,
+        watcher_errors: [],
+      },
+      update: {
+        enabled: true,
+        mode: "agent",
+        status: "online",
+        last_heartbeat: now,
+        ...(data.hasSuspiciousActivity ? { last_event_at: now } : {}),
+        ...(data.collectorVersion
+          ? { collector_version: data.collectorVersion }
+          : {}),
+        watcher_errors: [],
+      },
     });
   }
 }

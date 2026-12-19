@@ -1,17 +1,20 @@
 import { useState, useMemo } from "react";
-import { useParams, useNavigate } from "react-router-dom";
+import { Link, useParams, useNavigate } from "react-router-dom";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { isMonitorWorking } from "@bedrock-forge/shared";
+import { formatRelativeTime } from "@/lib/utils";
 import {
   ArrowLeft,
   Activity,
   Clock,
+  Pause,
+  Pencil,
+  Play,
   TrendingUp,
   Wifi,
   WifiOff,
   Shield,
   Globe,
-  Type,
   RefreshCw,
 } from "lucide-react";
 import {
@@ -25,13 +28,23 @@ import {
 } from "recharts";
 import { api } from "@/lib/api-client";
 import { toast } from "@/hooks/use-toast";
+import { ActionIconButton } from "@/components/ui/action-icon-button";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { StatusIcon } from "@/components/ui/status-icon";
 import { ErrorState, Pagination } from "@/components/crud";
 import { ChartTooltip } from "@/components/charts/ChartTooltip";
 import { usePrefersReducedMotion } from "@/hooks/usePrefersReducedMotion";
+import {
+  DnsBadge,
+  KeywordBadge,
+  StatusDot,
+} from "./monitors/components/MonitorBadges";
+import { EditMonitorDialog } from "./monitors/components/MonitorDialogs";
+import { monitorsApi } from "./monitors/api";
+import type { MonitorForm } from "./monitors/types";
 
 // ── Types ────────────────────────────────────────────────────────────────────
 
@@ -104,28 +117,6 @@ function formatDuration(seconds: number | null): string {
   const h = Math.floor(seconds / 3600);
   const m = Math.floor((seconds % 3600) / 60);
   return `${h}h ${m}m`;
-}
-
-function StatusDot({
-  statusCode,
-  isUp,
-}: {
-  statusCode: number | null;
-  isUp?: boolean | null;
-}) {
-  if (statusCode === null && (isUp === null || isUp === undefined))
-    return (
-      <span className="inline-block w-2.5 h-2.5 rounded-full bg-muted shrink-0" />
-    );
-  return (
-    <span
-      className={`inline-block w-2.5 h-2.5 rounded-full shrink-0 ${
-        isMonitorWorking({ last_status: statusCode, last_is_up: isUp })
-          ? "bg-success"
-          : "bg-destructive"
-      }`}
-    />
-  );
 }
 
 // ── Response Time Chart ───────────────────────────────────────────────────────
@@ -204,7 +195,7 @@ function ResponseTimeChart({ results }: { results: MonitorResult[] }) {
             fillOpacity={1}
             fill="url(#colorResponse)"
             isAnimationActive={!reducedMotion}
-            animationDuration={1500}
+            animationDuration={300}
           />
         </AreaChart>
       </ResponsiveContainer>
@@ -274,10 +265,17 @@ function IncidentLog({ logs }: { logs: MonitorLog[] }) {
                 {log.message}
               </p>
             )}
-            <p className="text-xs text-muted-foreground mt-0.5">
-              {new Date(log.occurred_at).toLocaleString()}
+            <p
+              className="text-xs text-muted-foreground mt-0.5 tabular-nums"
+              title={
+                log.resolved_at
+                  ? `${new Date(log.occurred_at).toLocaleString()} — resolved ${new Date(log.resolved_at).toLocaleString()}`
+                  : new Date(log.occurred_at).toLocaleString()
+              }
+            >
+              {formatRelativeTime(log.occurred_at)}
               {log.resolved_at && (
-                <> — resolved {new Date(log.resolved_at).toLocaleString()}</>
+                <> · resolved {formatRelativeTime(log.resolved_at)}</>
               )}
             </p>
           </div>
@@ -301,6 +299,8 @@ export function MonitorDetailPage() {
   const validMonitorId = Number.isInteger(monitorId) && monitorId > 0;
   const [logPage, setLogPage] = useState(1);
   const [resultsPage, setResultsPage] = useState(1);
+  const [historyView, setHistoryView] = useState<"incidents" | "checks">("incidents");
+  const [editOpen, setEditOpen] = useState(false);
 
   const {
     data: monitor,
@@ -372,6 +372,31 @@ export function MonitorDetailPage() {
         variant: "destructive",
       });
     },
+  });
+
+  const toggleMutation = useMutation({
+    mutationFn: (enabled: boolean) =>
+      monitorsApi.toggleMonitor(monitorId, enabled),
+    onSuccess: (_, wasEnabled) => {
+      void qc.invalidateQueries({ queryKey: ["monitor", monitorId] });
+      void qc.invalidateQueries({ queryKey: ["monitors"] });
+      toast({ title: wasEnabled ? "Monitor paused" : "Monitor resumed" });
+    },
+    onError: () =>
+      toast({ title: "Failed to update monitor state", variant: "destructive" }),
+  });
+
+  const editMutation = useMutation({
+    mutationFn: ({ id: targetId, ...rest }: { id: number } & Partial<MonitorForm>) =>
+      monitorsApi.editMonitor(targetId, rest),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["monitor", monitorId] });
+      void qc.invalidateQueries({ queryKey: ["monitors"] });
+      setEditOpen(false);
+      toast({ title: "Monitor updated" });
+    },
+    onError: () =>
+      toast({ title: "Failed to update monitor", variant: "destructive" }),
   });
 
   if (!validMonitorId) {
@@ -446,28 +471,29 @@ export function MonitorDetailPage() {
   return (
     <div className="space-y-5">
       {/* Header */}
-      <div className="flex items-start justify-between gap-3">
-        <div className="flex items-start gap-3 flex-1 min-w-0">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+        <div className="flex items-start gap-2.5 flex-1 min-w-0">
           <Button
             variant="ghost"
             size="icon"
-            className="h-8 w-8 mt-0.5 shrink-0"
-            aria-label="Back to monitors"
-            onClick={() => navigate("/monitors")}
+            className="h-8 w-8 shrink-0 mt-0.5 text-muted-foreground hover:text-foreground"
+            asChild
           >
-            <ArrowLeft className="h-4 w-4" />
+            <Link to="/monitors" aria-label="Back to monitors" title="Back to monitors">
+              <ArrowLeft className="h-4 w-4" />
+            </Link>
           </Button>
           <div className="flex-1 min-w-0">
             <div className="flex items-center gap-2 flex-wrap">
               <StatusDot
-                statusCode={monitor.last_status}
+                status={monitor.last_status}
                 isUp={monitor.last_is_up}
               />
               <a
                 href={monitor.environment.url}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="font-mono text-sm text-primary hover:underline truncate"
+                className="font-mono text-sm font-medium text-primary hover:underline truncate"
               >
                 {monitor.environment.url}
               </a>
@@ -480,27 +506,52 @@ export function MonitorDetailPage() {
                 </Badge>
               )}
             </div>
-            <p className="text-xs text-muted-foreground mt-1">
+            <p
+              className="text-xs text-muted-foreground mt-1 tabular-nums"
+              title={
+                monitor.last_checked_at
+                  ? new Date(monitor.last_checked_at).toLocaleString()
+                  : undefined
+              }
+            >
               Checks every {monitor.interval_seconds}s ·{" "}
               {monitor.last_checked_at
-                ? `Last checked ${new Date(monitor.last_checked_at).toLocaleString()}`
+                ? `Last checked ${formatRelativeTime(monitor.last_checked_at)}`
                 : "Never checked"}
             </p>
           </div>
         </div>
 
-        <Button
-          variant="outline"
-          size="sm"
-          className="flex items-center gap-1.5 shrink-0"
-          onClick={() => triggerMutation.mutate()}
-          disabled={triggerMutation.isPending}
-        >
-          <RefreshCw
-            className={`h-4 w-4 ${triggerMutation.isPending ? "animate-spin" : ""}`}
+        <div className="flex items-center gap-1.5 shrink-0">
+          <ActionIconButton
+            variant="outline"
+            icon={monitor.enabled ? Pause : Play}
+            label={monitor.enabled ? "Pause" : "Resume"}
+            tooltip={monitor.enabled ? "Pause monitor" : "Resume monitor"}
+            tone={monitor.enabled ? "warning" : "success"}
+            disabled={toggleMutation.isPending}
+            onClick={() => toggleMutation.mutate(monitor.enabled)}
           />
-          {triggerMutation.isPending ? "Checking..." : "Ping Now"}
-        </Button>
+          <ActionIconButton
+            variant="outline"
+            icon={Pencil}
+            label="Edit monitor"
+            tooltip="Edit monitor"
+            onClick={() => setEditOpen(true)}
+          />
+          <Button
+            variant="outline"
+            size="sm"
+            className="gap-1.5 h-8"
+            onClick={() => triggerMutation.mutate()}
+            disabled={triggerMutation.isPending}
+          >
+            <RefreshCw
+              className={`h-3.5 w-3.5 ${triggerMutation.isPending ? "animate-spin" : ""}`}
+            />
+            {triggerMutation.isPending ? "Checking..." : "Ping Now"}
+          </Button>
+        </div>
       </div>
 
       {/* Stat cards */}
@@ -583,115 +634,58 @@ export function MonitorDetailPage() {
 
         <Card>
           <CardHeader className="pb-1 pt-3 px-4">
-            <CardTitle className="text-xs text-muted-foreground font-normal flex items-center gap-1">
-              <Activity className="h-3 w-3" /> Log entries
+            <CardTitle className="text-xs text-muted-foreground font-normal flex items-center gap-1.5">
+              {monitor.check_ssl ? (
+                <>
+                  <Shield className="h-3.5 w-3.5" /> SSL &amp; Checks
+                </>
+              ) : (
+                <>
+                  <Globe className="h-3.5 w-3.5" /> Checks
+                </>
+              )}
             </CardTitle>
           </CardHeader>
-          <CardContent className="px-4 pb-3">
-            <p className="text-xl font-semibold">{logsData?.total ?? "—"}</p>
-            <p className="text-xs text-muted-foreground">Monitor history</p>
+          <CardContent className="px-4 pb-3 space-y-1">
+            {monitor.check_ssl ? (
+              monitor.ssl_days_remaining !== null ? (
+                <>
+                  <p
+                    className={`text-xl font-semibold font-mono tabular-nums ${
+                      monitor.ssl_days_remaining <= 7
+                        ? "text-destructive"
+                        : monitor.ssl_days_remaining <= 30
+                          ? "text-warning"
+                          : "text-success"
+                    }`}
+                  >
+                    {monitor.ssl_days_remaining}d SSL
+                  </p>
+                  <p className="text-xs text-muted-foreground truncate">
+                    {monitor.ssl_issuer ?? "Valid cert"}
+                    {monitor.ssl_expires_at &&
+                      ` · ${new Date(monitor.ssl_expires_at).toLocaleDateString()}`}
+                  </p>
+                </>
+              ) : (
+                <p className="text-xl font-semibold text-muted-foreground">
+                  SSL pending
+                </p>
+              )
+            ) : (
+              <p className="text-xl font-semibold tabular-nums">
+                {monitor.interval_seconds}s
+              </p>
+            )}
+            {(monitor.check_dns || (monitor.check_keyword && monitor.keyword)) && (
+              <div className="flex items-center gap-2.5 pt-1">
+                <DnsBadge monitor={monitor} />
+                <KeywordBadge monitor={monitor} />
+              </div>
+            )}
           </CardContent>
         </Card>
       </div>
-
-      {/* Advanced checks stat cards */}
-      {(monitor.check_ssl || monitor.check_dns || monitor.check_keyword) && (
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-          {monitor.check_ssl && (
-            <Card>
-              <CardHeader className="pb-1 pt-3 px-4">
-                <CardTitle className="text-xs text-muted-foreground font-normal flex items-center gap-1">
-                  <Shield className="h-3 w-3" /> SSL Certificate
-                </CardTitle>
-              </CardHeader>
-              <CardContent className="px-4 pb-3">
-                {monitor.ssl_days_remaining !== null ? (
-                  <>
-                    <p
-                      className={`text-xl font-semibold font-mono tabular-nums ${
-                        monitor.ssl_days_remaining <= 7
-                          ? "text-destructive"
-                          : monitor.ssl_days_remaining <= 30
-                            ? "text-warning"
-                            : "text-success"
-                      }`}
-                    >
-                      {monitor.ssl_days_remaining}d
-                    </p>
-                    <p className="text-xs text-muted-foreground truncate">
-                      {monitor.ssl_issuer ?? "Unknown issuer"}
-                      {monitor.ssl_expires_at &&
-                        ` · Expires ${new Date(monitor.ssl_expires_at).toLocaleDateString()}`}
-                    </p>
-                  </>
-                ) : (
-                  <p className="text-xl font-semibold text-muted-foreground">
-                    Pending
-                  </p>
-                )}
-              </CardContent>
-            </Card>
-          )}
-          {monitor.check_dns && (
-            <Card>
-              <CardHeader className="pb-1 pt-3 px-4">
-                <CardTitle className="text-xs text-muted-foreground font-normal flex items-center gap-1">
-                  <Globe className="h-3 w-3" /> DNS
-                </CardTitle>
-              </CardHeader>
-              <CardContent className="px-4 pb-3">
-                <p
-                  className={`text-xl font-semibold ${
-                    monitor.dns_resolves === null
-                      ? "text-muted-foreground"
-                      : monitor.dns_resolves
-                        ? "text-success"
-                        : "text-destructive"
-                  }`}
-                >
-                  {monitor.dns_resolves === null
-                    ? "Pending"
-                    : monitor.dns_resolves
-                      ? "Resolves"
-                      : "FAILED"}
-                </p>
-                <p className="text-xs text-muted-foreground">
-                  DNS A record lookup
-                </p>
-              </CardContent>
-            </Card>
-          )}
-          {monitor.check_keyword && monitor.keyword && (
-            <Card>
-              <CardHeader className="pb-1 pt-3 px-4">
-                <CardTitle className="text-xs text-muted-foreground font-normal flex items-center gap-1">
-                  <Type className="h-3 w-3" /> Keyword
-                </CardTitle>
-              </CardHeader>
-              <CardContent className="px-4 pb-3">
-                <p
-                  className={`text-xl font-semibold ${
-                    monitor.keyword_found === null
-                      ? "text-muted-foreground"
-                      : monitor.keyword_found
-                        ? "text-success"
-                        : "text-destructive"
-                  }`}
-                >
-                  {monitor.keyword_found === null
-                    ? "Pending"
-                    : monitor.keyword_found
-                      ? "Found"
-                      : "Missing"}
-                </p>
-                <p className="text-xs text-muted-foreground font-mono truncate">
-                  "{monitor.keyword}"
-                </p>
-              </CardContent>
-            </Card>
-          )}
-        </div>
-      )}
 
       {/* Response time chart */}
       <Card>
@@ -711,188 +705,243 @@ export function MonitorDetailPage() {
         </CardContent>
       </Card>
 
-      {/* Incident history */}
+      {/* Incident History / Recent Checks */}
       <Card>
-        <CardHeader className="pb-2">
-          <CardTitle className="text-sm">Incident History</CardTitle>
-        </CardHeader>
-        <CardContent className="px-4 pb-4">
-          {logsError ? (
-            <ErrorState
-              title="Could not load monitor history"
-              onRetry={() => void refetchLogs()}
-              className="py-8"
-            />
-          ) : logsLoading ? (
-            <div className="space-y-3">
-              {[1, 2, 3].map((i) => (
-                <Skeleton key={i} className="h-12 w-full" />
-              ))}
-            </div>
-          ) : (
-            <>
-              <IncidentLog logs={logs} />
-              {logsData && logsData.total > 10 && (
-                <div className="mt-4">
-                  <Pagination
-                    page={logPage}
-                    totalPages={Math.ceil(logsData.total / 10)}
-                    onPageChange={setLogPage}
-                  />
-                </div>
+        <CardHeader className="pb-3 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+          <div
+            className="inline-flex items-center gap-1 rounded-lg border border-border/70 bg-muted/40 p-1 w-fit"
+            role="tablist"
+            aria-label="Monitor activity views"
+          >
+            <Button
+              type="button"
+              role="tab"
+              aria-selected={historyView === "incidents"}
+              size="sm"
+              variant={historyView === "incidents" ? "default" : "ghost"}
+              onClick={() => setHistoryView("incidents")}
+              className="h-7 gap-1.5 px-3 text-xs"
+            >
+              <span>Incident History</span>
+              {logsData && (
+                <Badge
+                  variant={historyView === "incidents" ? "secondary" : "outline"}
+                  className="h-4 px-1.5 text-[10px] tabular-nums"
+                >
+                  {logsData.total}
+                </Badge>
               )}
-            </>
-          )}
-        </CardContent>
+            </Button>
+            <Button
+              type="button"
+              role="tab"
+              aria-selected={historyView === "checks"}
+              size="sm"
+              variant={historyView === "checks" ? "default" : "ghost"}
+              onClick={() => setHistoryView("checks")}
+              className="h-7 gap-1.5 px-3 text-xs"
+            >
+              <span>Recent Checks</span>
+              {resultsData && (
+                <Badge
+                  variant={historyView === "checks" ? "secondary" : "outline"}
+                  className="h-4 px-1.5 text-[10px] tabular-nums"
+                >
+                  {resultsData.total}
+                </Badge>
+              )}
+            </Button>
+          </div>
+        </CardHeader>
+
+        {historyView === "incidents" ? (
+          <CardContent className="px-4 pb-4">
+            {logsError ? (
+              <ErrorState
+                title="Could not load monitor history"
+                onRetry={() => void refetchLogs()}
+                className="py-8"
+              />
+            ) : logsLoading ? (
+              <div className="space-y-3">
+                {[1, 2, 3].map((i) => (
+                  <Skeleton key={i} className="h-12 w-full" />
+                ))}
+              </div>
+            ) : (
+              <>
+                <IncidentLog logs={logs} />
+                {logsData && logsData.total > 10 && (
+                  <div className="mt-4">
+                    <Pagination
+                      page={logPage}
+                      totalPages={Math.ceil(logsData.total / 10)}
+                      onPageChange={setLogPage}
+                    />
+                  </div>
+                )}
+              </>
+            )}
+          </CardContent>
+        ) : (
+          <CardContent className="p-0 pb-4">
+            <div className="overflow-x-auto">
+              <table className="w-full text-xs">
+                <thead>
+                  <tr className="border-b bg-muted/50">
+                    <th className="px-4 py-2.5 text-left font-medium text-muted-foreground">
+                      Time
+                    </th>
+                    <th className="px-4 py-2.5 text-center font-medium text-muted-foreground w-16">
+                      Status
+                    </th>
+                    <th className="px-4 py-2.5 text-left font-medium text-muted-foreground">
+                      HTTP Code
+                    </th>
+                    <th className="px-4 py-2.5 text-right font-medium text-muted-foreground">
+                      Response
+                    </th>
+                    {monitor.check_ssl && (
+                      <th className="px-4 py-2.5 text-right font-medium text-muted-foreground">
+                        SSL days
+                      </th>
+                    )}
+                    {monitor.check_dns && (
+                      <th className="px-4 py-2.5 text-center font-medium text-muted-foreground">
+                        DNS
+                      </th>
+                    )}
+                    {monitor.check_keyword && (
+                      <th className="px-4 py-2.5 text-center font-medium text-muted-foreground">
+                        Keyword
+                      </th>
+                    )}
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-border">
+                  {resultsError ? (
+                    <tr>
+                      <td
+                        colSpan={
+                          4 +
+                          Number(monitor.check_ssl) +
+                          Number(monitor.check_dns) +
+                          Number(monitor.check_keyword)
+                        }
+                        className="px-4 py-6"
+                      >
+                        <ErrorState
+                          title="Could not load recent checks"
+                          onRetry={() => void refetchResults()}
+                          className="py-4"
+                        />
+                      </td>
+                    </tr>
+                  ) : results.length === 0 ? (
+                    <tr>
+                      <td
+                        colSpan={
+                          4 +
+                          Number(monitor.check_ssl) +
+                          Number(monitor.check_dns) +
+                          Number(monitor.check_keyword)
+                        }
+                        className="px-4 py-6 text-center text-muted-foreground"
+                      >
+                        No checks have been recorded yet.
+                      </td>
+                    </tr>
+                  ) : (
+                    results.map((r) => (
+                      <tr
+                        key={r.id}
+                        className="hover:bg-muted/30 transition-colors"
+                      >
+                        <td
+                          className="px-4 py-2 text-muted-foreground font-mono tabular-nums"
+                          title={new Date(r.checked_at).toLocaleString()}
+                        >
+                          {formatRelativeTime(r.checked_at)}
+                        </td>
+                        <td className="px-4 py-2 text-center">
+                          <StatusIcon
+                            status={r.is_up ? "up" : "down"}
+                            size="sm"
+                            tooltipDetail={
+                              r.status_code ? `HTTP ${r.status_code}` : undefined
+                            }
+                          />
+                        </td>
+                        <td className="px-4 py-2 font-mono text-muted-foreground tabular-nums">
+                          {r.status_code || "—"}
+                        </td>
+                        <td className="px-4 py-2 text-right font-mono tabular-nums">
+                          {r.response_ms}ms
+                        </td>
+                        {monitor.check_ssl && (
+                          <td className="px-4 py-2 text-right font-mono text-muted-foreground tabular-nums">
+                            {r.ssl_days_remaining != null
+                              ? `${r.ssl_days_remaining}d`
+                              : "—"}
+                          </td>
+                        )}
+                        {monitor.check_dns && (
+                          <td className="px-4 py-2 text-center">
+                            {r.dns_resolves == null ? (
+                              <span className="text-muted-foreground">—</span>
+                            ) : (
+                              <StatusIcon
+                                status={r.dns_resolves ? "ok" : "failed"}
+                                label={r.dns_resolves ? "DNS OK" : "DNS Failed"}
+                                size="sm"
+                              />
+                            )}
+                          </td>
+                        )}
+                        {monitor.check_keyword && (
+                          <td className="px-4 py-2 text-center">
+                            {r.keyword_found == null ? (
+                              <span className="text-muted-foreground">—</span>
+                            ) : (
+                              <StatusIcon
+                                status={r.keyword_found ? "found" : "missing"}
+                                label={
+                                  r.keyword_found
+                                    ? "Keyword Found"
+                                    : "Keyword Missing"
+                                }
+                                size="sm"
+                              />
+                            )}
+                          </td>
+                        )}
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+            {resultsData && resultsData.total > 10 && (
+              <div className="mt-4 px-4">
+                <Pagination
+                  page={resultsPage}
+                  totalPages={Math.ceil(resultsData.total / 10)}
+                  onPageChange={setResultsPage}
+                />
+              </div>
+            )}
+          </CardContent>
+        )}
       </Card>
 
-      {/* Raw check results table */}
-      <Card>
-        <CardHeader className="pb-2">
-          <CardTitle className="text-sm">Recent Checks</CardTitle>
-        </CardHeader>
-        <CardContent className="p-0 pb-4">
-          <div className="overflow-x-auto">
-            <table className="w-full text-xs">
-              <thead>
-                <tr className="border-b bg-muted/50">
-                  <th className="px-4 py-2.5 text-left font-medium text-muted-foreground">
-                    Time
-                  </th>
-                  <th className="px-4 py-2.5 text-left font-medium text-muted-foreground">
-                    Status
-                  </th>
-                  <th className="px-4 py-2.5 text-left font-medium text-muted-foreground">
-                    HTTP Code
-                  </th>
-                  <th className="px-4 py-2.5 text-right font-medium text-muted-foreground">
-                    Response
-                  </th>
-                  {monitor.check_ssl && (
-                    <th className="px-4 py-2.5 text-right font-medium text-muted-foreground">
-                      SSL days
-                    </th>
-                  )}
-                  {monitor.check_dns && (
-                    <th className="px-4 py-2.5 text-center font-medium text-muted-foreground">
-                      DNS
-                    </th>
-                  )}
-                  {monitor.check_keyword && (
-                    <th className="px-4 py-2.5 text-center font-medium text-muted-foreground">
-                      Keyword
-                    </th>
-                  )}
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-border">
-                {resultsError ? (
-                  <tr>
-                    <td
-                      colSpan={
-                        4 +
-                        Number(monitor.check_ssl) +
-                        Number(monitor.check_dns) +
-                        Number(monitor.check_keyword)
-                      }
-                      className="px-4 py-6"
-                    >
-                      <ErrorState
-                        title="Could not load recent checks"
-                        onRetry={() => void refetchResults()}
-                        className="py-4"
-                      />
-                    </td>
-                  </tr>
-                ) : results.length === 0 ? (
-                  <tr>
-                    <td
-                      colSpan={
-                        4 +
-                        Number(monitor.check_ssl) +
-                        Number(monitor.check_dns) +
-                        Number(monitor.check_keyword)
-                      }
-                      className="px-4 py-6 text-center text-muted-foreground"
-                    >
-                      No checks have been recorded yet.
-                    </td>
-                  </tr>
-                ) : (
-                  results.map((r) => (
-                    <tr
-                      key={r.id}
-                      className="hover:bg-muted/30 transition-colors"
-                    >
-                      <td className="px-4 py-2 text-muted-foreground font-mono">
-                        {new Date(r.checked_at).toLocaleString()}
-                      </td>
-                      <td className="px-4 py-2">
-                        <div className="flex items-center gap-1.5">
-                          <StatusDot statusCode={r.status_code} />
-                          <span
-                            className={
-                              r.is_up
-                                ? "text-success font-medium"
-                                : "text-destructive font-medium"
-                            }
-                          >
-                            {r.is_up ? "UP" : "DOWN"}
-                          </span>
-                        </div>
-                      </td>
-                      <td className="px-4 py-2 font-mono text-muted-foreground">
-                        {r.status_code || "—"}
-                      </td>
-                      <td className="px-4 py-2 text-right font-mono">
-                        {r.response_ms}ms
-                      </td>
-                      {monitor.check_ssl && (
-                        <td className="px-4 py-2 text-right font-mono text-muted-foreground">
-                          {r.ssl_days_remaining != null
-                            ? `${r.ssl_days_remaining}d`
-                            : "—"}
-                        </td>
-                      )}
-                      {monitor.check_dns && (
-                        <td className="px-4 py-2 text-center">
-                          {r.dns_resolves == null ? (
-                            <span className="text-muted-foreground">—</span>
-                          ) : r.dns_resolves ? (
-                            <Globe className="h-3 w-3 text-success mx-auto" />
-                          ) : (
-                            <Globe className="h-3 w-3 text-destructive mx-auto" />
-                          )}
-                        </td>
-                      )}
-                      {monitor.check_keyword && (
-                        <td className="px-4 py-2 text-center">
-                          {r.keyword_found == null ? (
-                            <span className="text-muted-foreground">—</span>
-                          ) : r.keyword_found ? (
-                            <Type className="h-3 w-3 text-success mx-auto" />
-                          ) : (
-                            <Type className="h-3 w-3 text-destructive mx-auto" />
-                          )}
-                        </td>
-                      )}
-                    </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
-          </div>
-          {resultsData && resultsData.total > 10 && (
-            <div className="mt-4 px-4">
-              <Pagination
-                page={resultsPage}
-                totalPages={Math.ceil(resultsData.total / 10)}
-                onPageChange={setResultsPage}
-              />
-            </div>
-          )}
-        </CardContent>
-      </Card>
+      <EditMonitorDialog
+        key={editOpen ? monitor.id : "closed"}
+        monitor={editOpen ? monitor : null}
+        onOpenChange={(open) => !open && setEditOpen(false)}
+        onSave={(targetId, payload) =>
+          editMutation.mutate({ id: targetId, ...payload })
+        }
+      />
     </div>
   );
 }

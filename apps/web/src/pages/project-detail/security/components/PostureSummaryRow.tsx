@@ -88,8 +88,8 @@ export function PostureSummaryRow({
               <span className="text-3xl font-extrabold tracking-tight">
                 {score !== null ? score : "—"}
               </span>
-              <span className="text-xs font-bold uppercase tracking-wider opacity-80 mt-0.5">
-                SCORE
+              <span className="text-xs font-medium opacity-80 mt-0.5">
+                Score
               </span>
             </div>
 
@@ -183,10 +183,10 @@ export function PostureSummaryRow({
         </CardContent>
       </Card>
 
-      <Card className="border-border/50 bg-gradient-to-br from-background to-muted/20 flex flex-col justify-between">
+      <Card className="border-border/50 flex flex-col justify-between">
         <CardHeader className="pb-2">
           <div className="flex items-center justify-between">
-            <CardTitle className="text-xs font-bold uppercase tracking-widest text-primary flex items-center gap-1.5">
+            <CardTitle className="text-sm font-semibold text-primary flex items-center gap-1.5">
               <ShieldCheck className="h-4 w-4" />
               Secure Guard Integration
             </CardTitle>
@@ -200,9 +200,6 @@ export function PostureSummaryRow({
               <ExternalLink className="h-3 w-3" />
             </a>
           </div>
-          <CardDescription className="text-xs">
-            Official default security plugin for Bedrock Forge environments
-          </CardDescription>
         </CardHeader>
         <CardContent className="space-y-3 pt-1 text-xs">
           <div className="rounded-lg bg-muted/40 p-3 border border-border/50 space-y-2">

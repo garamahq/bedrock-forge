@@ -361,7 +361,7 @@ if [[ ! -f .env ]] || [[ "${FORCE_INSTALL}" == "true" ]]; then
   docker compose pull postgres redis || true
   if ! docker compose up -d --remove-orphans; then
     echo "ERROR: docker compose up failed. Forge logs:"
-    docker compose logs --tail=100 forge
+    docker compose logs --tail=100 forge-api forge-worker
     exit 1
   fi
 
@@ -389,7 +389,7 @@ else
       _PG_USER=\$(grep "^POSTGRES_USER=" .env | cut -d= -f2- | tr -d '"' || echo "forge")
       _PG_DB=\$(grep  "^POSTGRES_DB="   .env | cut -d= -f2- | tr -d '"' || echo "bedrock_forge")
 
-      if docker compose exec -T postgres pg_dump -U "\${_PG_USER:-forge}" "\${_PG_DB:-bedrock_forge}" > "\$BACKUP_FILE" 2>/dev/null; then
+      if docker compose exec -T postgres pg_dump -U "\${_PG_USER:-forge}" "\${_PG_DB:-bedrock_forge}" </dev/null > "\$BACKUP_FILE" 2>/dev/null; then
         echo "Pre-deployment database snapshot written to \$BACKUP_FILE"
       else
         # Non-zero exit on backup failure. If you intentionally want to skip the
@@ -408,28 +408,48 @@ else
   # Ensure infra services are running (no-op if already healthy)
   docker compose up -d postgres redis
 
-  # Restart forge and web with the new image (no build — images are already loaded)
-  if ! docker compose up -d --force-recreate --no-deps forge web; then
+  # Run database migrations pre-cutover before swapping API/Worker/Web containers
+  echo ">>> Running pre-cutover database migrations..."
+  if ! docker compose run --rm -T -e RUN_MIGRATIONS_ONLY=true forge-api </dev/null; then
+    echo "ERROR: Pre-cutover database migrations failed. Aborting container swap."
+    mv .env.bak .env
+    exit 1
+  fi
+
+  # Stop and remove any legacy single-container forge service before starting
+  # forge-api, otherwise host port 127.0.0.1:3001 stays bound.
+  COMPOSE_PROJECT=\$(docker inspect --format '{{index .Config.Labels "com.docker.compose.project"}}' "\$(docker compose ps -q postgres 2>/dev/null || true)" 2>/dev/null || basename "\$PWD")
+  LEGACY_FORGE_IDS=\$(docker ps -aq --filter "label=com.docker.compose.project=\${COMPOSE_PROJECT}" --filter "label=com.docker.compose.service=forge" || true)
+  if [[ -n "\$LEGACY_FORGE_IDS" ]]; then
+    echo ">>> Stopping legacy single-container forge service before cutover..."
+    docker stop \$LEGACY_FORGE_IDS >/dev/null 2>&1 || true
+    docker rm \$LEGACY_FORGE_IDS >/dev/null 2>&1 || true
+  fi
+
+  # Restart forge-api, forge-worker, and web with the new image (no build — images are already loaded)
+  if ! docker compose up -d --force-recreate --no-deps --remove-orphans forge-api forge-worker web; then
     echo "ERROR: services failed to start. Logs:"
-    docker compose logs --tail=100 forge web
+    docker compose logs --tail=100 forge-api forge-worker web
     echo "Restoring previous configuration..."
     mv .env.bak .env
     exit 1
   fi
   if ! docker compose up -d --remove-orphans; then
     echo "ERROR: docker compose up (all services) failed. Forge logs:"
-    docker compose logs --tail=100 forge
+    docker compose logs --tail=100 forge-api forge-worker
     echo "Restoring previous configuration..."
     mv .env.bak .env
     exit 1
   fi
 fi
 
-# ── Wait for the API to report healthy ────────────────────────────────────────
-echo "Waiting for Forge API to become healthy (up to 3 min)…"
+# ── Wait for API, Worker, and Web to report healthy ──────────────────────────
+echo "Waiting for Forge API, Worker, and Web to become healthy (up to 3 min)…"
 RETRIES=60
 HEALTHY=false
-until curl -sf http://localhost:3001/health > /dev/null 2>&1; do
+until curl -sf http://localhost:3001/health > /dev/null 2>&1 \
+   && curl -sf http://localhost:3002/ > /dev/null 2>&1 \
+   && docker compose exec -T forge-worker node -e "const http=require('http'); const req=http.get('http://localhost:3001/worker/health',r=>{r.resume();process.exit(r.statusCode>=200&&r.statusCode<300?0:1);}); req.setTimeout(3000,()=>{req.destroy();process.exit(1);}); req.on('error',()=>process.exit(1));" </dev/null > /dev/null 2>&1; do
   RETRIES=\$((RETRIES - 1))
   if [ "\${RETRIES}" -le 0 ]; then
     break
@@ -437,28 +457,31 @@ until curl -sf http://localhost:3001/health > /dev/null 2>&1; do
   sleep 3
 done
 
-if curl -sf http://localhost:3001/health > /dev/null 2>&1; then
+if curl -sf http://localhost:3001/health > /dev/null 2>&1 \
+   && curl -sf http://localhost:3002/ > /dev/null 2>&1 \
+   && docker compose exec -T forge-worker node -e "const http=require('http'); const req=http.get('http://localhost:3001/worker/health',r=>{r.resume();process.exit(r.statusCode>=200&&r.statusCode<300?0:1);}); req.setTimeout(3000,()=>{req.destroy();process.exit(1);}); req.on('error',()=>process.exit(1));" </dev/null > /dev/null 2>&1; then
   HEALTHY=true
 fi
 
 if [ "\$HEALTHY" = false ]; then
-  echo "ERROR: Forge API did not become healthy in time."
-  echo "=== forge container logs (last 80 lines) ==="
-  docker compose logs --tail=80 forge
-  echo "=== forge container status ==="
-  docker compose ps forge
+  echo "ERROR: Forge services did not become healthy in time."
+  echo "=== forge-api / forge-worker logs (last 80 lines) ==="
+  docker compose logs --tail=80 forge-api forge-worker
+  echo "=== container status ==="
+  docker compose ps forge-api forge-worker web
 
   if [[ -f .env.bak && -n "\${PREV_TAG:-}" && "\$PREV_TAG" != "\$IMAGE_TAG" ]]; then
     echo ">>> ROLLING BACK to last known healthy tag: \$PREV_TAG"
     mv .env.bak .env
-    docker compose up -d --force-recreate --no-deps forge
+    docker compose up -d --force-recreate --no-deps forge-api forge-worker web
     docker compose up -d --remove-orphans
-    echo "Rollback complete. Verifying health of rolled-back container..."
+    echo "Rollback complete. Verifying health of rolled-back containers..."
     RETRIES=60
-    until curl -sf http://localhost:3001/health > /dev/null 2>&1; do
+    until curl -sf http://localhost:3001/health > /dev/null 2>&1 \
+       && curl -sf http://localhost:3002/ > /dev/null 2>&1; do
       RETRIES=\$((RETRIES - 1))
       if [ "\${RETRIES}" -le 0 ]; then
-        echo "CRITICAL ERROR: Rolled back container also failed health checks!"
+        echo "CRITICAL ERROR: Rolled back containers also failed health checks!"
         exit 1
       fi
       sleep 3
@@ -473,7 +496,7 @@ echo "Deployment complete."
 echo "   API  → http://localhost:3001  (proxied via nginx as ${DOMAIN}/api)"
 echo "   Web  → http://localhost:3002  (proxied via nginx as ${DOMAIN})"
 echo ""
-echo "   Live logs : docker compose logs -f forge"
+echo "   Live logs : docker compose logs -f forge-api forge-worker"
 ENDSSH
 
 # ── Step 6: Remote cleanup (dangling images from prior deploys) ───────────────

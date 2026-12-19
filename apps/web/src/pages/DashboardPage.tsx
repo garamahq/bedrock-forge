@@ -274,7 +274,6 @@ export function DashboardPage(): React.ReactElement {
       {/* Header + Single Unified Operational Pulse */}
       <PageHeader
         title="Dashboard"
-        description="Real-time fleet overview of servers, WordPress sites, and automated jobs."
         className="border-b border-border/50 pb-5"
         badge={
           isLoading ? (

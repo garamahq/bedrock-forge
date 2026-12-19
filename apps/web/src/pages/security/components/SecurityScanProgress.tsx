@@ -109,7 +109,7 @@ export function SecurityScanProgress() {
                   </div>
                   <Progress value={job.progress} className="h-1.5" />
                   {job.step && (
-                    <p className="text-xs text-muted-foreground mt-1.5 uppercase tracking-wider font-medium">
+                    <p className="text-xs text-muted-foreground mt-1.5 font-medium">
                       Current step:{" "}
                       <span className="text-foreground">{job.step}</span>
                     </p>

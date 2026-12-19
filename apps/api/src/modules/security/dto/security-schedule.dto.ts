@@ -7,23 +7,22 @@ import {
   Max,
   ArrayMinSize,
   IsOptional,
-  IsEnum,
 } from "class-validator";
-import type { SecurityScanType } from "@bedrock-forge/shared";
+import {
+  ENVIRONMENT_SCAN_TYPES,
+  SERVER_SCAN_TYPES,
+  type SecurityScanType,
+} from "@bedrock-forge/shared";
+
+const ALL_SECURITY_SCAN_TYPES: SecurityScanType[] = [
+  ...SERVER_SCAN_TYPES,
+  ...ENVIRONMENT_SCAN_TYPES,
+];
 
 export class UpsertSecurityScheduleDto {
   @IsArray()
   @ArrayMinSize(1)
-  @IsEnum(
-    [
-      "SSH_AUDIT",
-      "SERVER_HARDENING",
-      "MALWARE_SCAN",
-      "WP_AUDIT",
-      "PROJECT_MALWARE",
-    ],
-    { each: true },
-  )
+  @IsIn(ALL_SECURITY_SCAN_TYPES, { each: true })
   scan_types!: SecurityScanType[];
 
   @IsIn(["daily", "weekly", "monthly"])

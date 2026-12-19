@@ -14,6 +14,7 @@ const SENSITIVE_KEYS = new Set([
   "GITHUB_API_TOKEN",
   "cloudflare_api_token",
   "pagespeed_api_key",
+  "wpscan_api_token",
 ]);
 
 @Injectable()

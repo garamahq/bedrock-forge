@@ -11,6 +11,7 @@ import {
   Undo2,
 } from "lucide-react";
 import { ErrorState, EmptyState } from "@/components/crud";
+import { ActionIconButton } from "@/components/ui/action-icon-button";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -129,56 +130,43 @@ export function FileBrowserPanel({
           <div className="flex flex-wrap items-center justify-between gap-2">
             <CardTitle className="text-base">Remote Files</CardTitle>
             <div className="flex items-center gap-1.5">
-              <Button
-                type="button"
+              <ActionIconButton
                 variant="outline"
-                size="icon"
-                className="h-8 w-8"
-                aria-label="Refresh files"
+                icon={RefreshCw}
+                label="Refresh files"
+                tooltip="Refresh files"
+                loading={filesQuery.isFetching}
                 onClick={() => void filesQuery.refetch()}
-                disabled={filesQuery.isFetching}
-              >
-                <RefreshCw
-                  className={`h-4 w-4 ${filesQuery.isFetching ? "animate-spin" : ""}`}
-                />
-              </Button>
-              <Button
-                type="button"
+              />
+              <ActionIconButton
                 variant="outline"
-                size="icon"
-                className="h-8 w-8"
-                aria-label="Create new file"
+                icon={FilePlus}
+                label="Create new file"
+                tooltip="New file"
                 onClick={() => {
                   setTouchMode("file");
                   setNewItemName("");
                 }}
-              >
-                <FilePlus className="h-4 w-4" />
-              </Button>
-              <Button
-                type="button"
+              />
+              <ActionIconButton
                 variant="outline"
-                size="icon"
-                className="h-8 w-8"
-                aria-label="Create new directory"
+                icon={FolderPlus}
+                label="Create new directory"
+                tooltip="New directory"
                 onClick={() => {
                   setTouchMode("directory");
                   setNewItemName("");
                 }}
-              >
-                <FolderPlus className="h-4 w-4" />
-              </Button>
-              <Button
-                type="button"
+              />
+              <ActionIconButton
                 variant="outline"
-                size="icon"
-                className="h-8 w-8"
-                aria-label="Archive uploads directory"
+                icon={Archive}
+                label="Archive uploads directory"
+                tooltip="Archive uploads directory"
+                tone="warning"
+                loading={archiveMutation.isPending}
                 onClick={() => archiveMutation.mutate()}
-                disabled={archiveMutation.isPending}
-              >
-                <Archive className="h-4 w-4" />
-              </Button>
+              />
             </div>
           </div>
 
@@ -282,17 +270,16 @@ export function FileBrowserPanel({
                           <span className="text-xs text-muted-foreground tabular-nums">
                             {formatBytes(item.size)}
                           </span>
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="icon"
-                            aria-label={`Download ${item.name}`}
-                            className="h-8 w-8 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100 focus-visible:opacity-100"
+                          <ActionIconButton
+                            size="xs"
+                            icon={Download}
+                            label={`Download ${item.name}`}
+                            tooltip="Download file"
+                            tone="primary"
+                            className="opacity-100 sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100 focus-visible:opacity-100"
+                            loading={downloadMutation.isPending}
                             onClick={() => downloadMutation.mutate(item.path)}
-                            disabled={downloadMutation.isPending}
-                          >
-                            <Download className="h-3.5 w-3.5" />
-                          </Button>
+                          />
                         </>
                       )}
                     </div>

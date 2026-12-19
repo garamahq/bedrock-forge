@@ -6,13 +6,13 @@ import { z } from "zod";
 import {
   Pencil,
   Trash2,
-  MoreHorizontal,
   CheckCircle2,
   XCircle,
 } from "lucide-react";
 import { api } from "@/lib/api-client";
 import { toast } from "@/hooks/use-toast";
 import { useBillingSettings } from "@/hooks/useBillingSettings";
+import { ActionIconButton } from "@/components/ui/action-icon-button";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -33,13 +33,6 @@ import {
   DialogTitle,
   DialogFooter,
 } from "@/components/ui/dialog";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
-
 // ── Hosting ──────────────────────────────────────────────────────────────────
 
 interface HostingPackage {
@@ -458,29 +451,21 @@ function HostingTab() {
         rowKey={(p) => p.id}
         emptyMessage="No hosting packages yet."
         renderActions={(pkg) => (
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button
-                variant="ghost"
-                size="icon"
-                className="h-8 w-8"
-                aria-label={`Actions for ${pkg.name}`}
-              >
-                <MoreHorizontal className="h-4 w-4" />
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end">
-              <DropdownMenuItem onClick={() => setEditTarget(pkg)}>
-                <Pencil className="h-4 w-4 mr-2" /> Edit
-              </DropdownMenuItem>
-              <DropdownMenuItem
-                className="text-destructive focus:text-destructive"
-                onClick={() => setDeleteTarget(pkg)}
-              >
-                <Trash2 className="h-4 w-4 mr-2" /> Delete
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
+          <div className="flex items-center justify-end gap-1">
+            <ActionIconButton
+              icon={Pencil}
+              label={`Edit ${pkg.name}`}
+              tooltip="Edit package"
+              onClick={() => setEditTarget(pkg)}
+            />
+            <ActionIconButton
+              icon={Trash2}
+              label={`Delete ${pkg.name}`}
+              tooltip="Delete package"
+              tone="destructive"
+              onClick={() => setDeleteTarget(pkg)}
+            />
+          </div>
         )}
       />
       <Pagination
@@ -603,29 +588,21 @@ function SupportTab() {
         rowKey={(p) => p.id}
         emptyMessage="No support packages yet."
         renderActions={(pkg) => (
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button
-                variant="ghost"
-                size="icon"
-                className="h-8 w-8"
-                aria-label={`Actions for ${pkg.name}`}
-              >
-                <MoreHorizontal className="h-4 w-4" />
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end">
-              <DropdownMenuItem onClick={() => setEditTarget(pkg)}>
-                <Pencil className="h-4 w-4 mr-2" /> Edit
-              </DropdownMenuItem>
-              <DropdownMenuItem
-                className="text-destructive focus:text-destructive"
-                onClick={() => setDeleteTarget(pkg)}
-              >
-                <Trash2 className="h-4 w-4 mr-2" /> Delete
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
+          <div className="flex items-center justify-end gap-1">
+            <ActionIconButton
+              icon={Pencil}
+              label={`Edit ${pkg.name}`}
+              tooltip="Edit package"
+              onClick={() => setEditTarget(pkg)}
+            />
+            <ActionIconButton
+              icon={Trash2}
+              label={`Delete ${pkg.name}`}
+              tooltip="Delete package"
+              tone="destructive"
+              onClick={() => setDeleteTarget(pkg)}
+            />
+          </div>
         )}
       />
       <Pagination

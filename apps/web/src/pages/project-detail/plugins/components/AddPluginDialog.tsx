@@ -116,7 +116,7 @@ export function AddPluginDialog({
         >
           {/* Search field */}
           <div className="space-y-1.5">
-            <label className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+            <label className="text-xs font-semibold text-muted-foreground">
               Search WordPress.org
             </label>
             <div className="relative">

@@ -240,7 +240,7 @@ export function RestoreDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-lg">
         <DialogHeader>
-          <DialogTitle className="flex items-center gap-2 text-emerald-600 dark:text-emerald-400">
+          <DialogTitle className="flex items-center gap-2 text-success">
             <RotateCcw className="h-5 w-5" />
             Restore Project Archive
           </DialogTitle>
@@ -277,7 +277,6 @@ export function RestoreDialog({
           </Button>
           <Button
             variant="default"
-            className="bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white border-0"
             onClick={() => onConfirm(selections)}
             disabled={!canRestore || isPending}
           >

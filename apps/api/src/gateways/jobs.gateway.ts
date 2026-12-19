@@ -113,6 +113,11 @@ export class JobsGateway
       });
 
       qe.on("completed", async ({ jobId }) => {
+        if (queueName === QUEUES.NOTIFICATIONS) {
+          this.emitNotificationNew({ timestamp: new Date().toISOString() });
+          return;
+        }
+
         if (queueName === QUEUES.MONITORS) {
           if (jobId.startsWith("lighthouse-")) {
             const envId = await this.resolveEnvId(jobId);
@@ -275,14 +280,24 @@ export class JobsGateway
       socket.data.userId = payload.sub;
       socket.data.roles = payload.roles ?? [];
 
+      socket.join(`user:${payload.sub}`);
+
       // Only staff roles receive all-jobs broadcast events.
       // Client-role users subscribe to specific environments only.
-      const isStaff =
-        (socket.data.roles as string[]).some((r) =>
-          ["admin", "manager", "maintainer"].includes(r),
-        );
+      const roles = socket.data.roles as string[];
+      const isStaff = roles.some((r) =>
+        ["admin", "manager", "maintainer"].includes(r),
+      );
       if (isStaff) {
         socket.join("global:jobs");
+      }
+
+      // Only admin and manager roles receive security & operational alert broadcasts
+      const isAlertRecipient = roles.some((r) =>
+        ["admin", "manager"].includes(r),
+      );
+      if (isAlertRecipient) {
+        socket.join("role:alert-recipients");
       }
 
       this.logger.debug(
@@ -358,5 +373,16 @@ export class JobsGateway
     this.server
       .to(`env:${event.environmentId}`)
       .emit(WS_EVENTS.MONITOR_RESULT, event);
+  }
+
+  emitNotificationNew(event: { timestamp: string }) {
+    const localEmitter = (
+      this.server as unknown as {
+        local?: { to: (room: string) => { emit: (ev: string, data: unknown) => void } };
+      }
+    ).local;
+    (localEmitter ?? this.server)
+      .to("role:alert-recipients")
+      .emit(WS_EVENTS.NOTIFICATION_NEW, event);
   }
 }

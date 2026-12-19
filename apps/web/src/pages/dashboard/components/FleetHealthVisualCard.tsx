@@ -164,7 +164,7 @@ export function FleetHealthVisualCard({
                   <span className="text-xl font-bold text-foreground tabular-nums">
                     {avgHealthScore !== null ? avgHealthScore : "—"}
                   </span>
-                  <span className="text-[11px] text-muted-foreground font-medium">
+                  <span className="text-xs text-muted-foreground font-medium">
                     Avg Score
                   </span>
                 </div>
@@ -209,7 +209,7 @@ export function FleetHealthVisualCard({
               <div className="space-y-1.5">
                 {drivers.map((driver) => (
                   <div key={driver.label} className="space-y-1">
-                    <div className="flex items-center justify-between text-[11px]">
+                    <div className="flex items-center justify-between text-xs">
                       <span className="text-muted-foreground">
                         {driver.label}
                       </span>
@@ -233,7 +233,7 @@ export function FleetHealthVisualCard({
 
             {lowestEnvs.length > 0 && (
               <div className="space-y-1.5 pt-2.5 border-t border-border/50">
-                <p className="text-[11px] font-medium text-muted-foreground">
+                <p className="text-xs font-medium text-muted-foreground">
                   Lowest scoring environments
                 </p>
                 {lowestEnvs.map((env) => (

@@ -6,8 +6,10 @@ import {
   Injectable,
   Logger,
   NotFoundException,
+  Optional,
   forwardRef,
 } from "@nestjs/common";
+import { EncryptionService } from "../../common/encryption/encryption.service";
 import { EnvironmentsRepository } from "./environments.repository";
 import {
   CreateEnvironmentDto,
@@ -38,6 +40,7 @@ import {
   normalizeGoogleDriveFolderId,
   buildMysqlClientCnfLines,
 } from "@bedrock-forge/shared";
+import { resolveRemoteScriptsDir } from "@bedrock-forge/shared/remote-scripts";
 import { BackupSchedulesService } from "../backups/backup-schedules.service";
 import { PluginUpdateSchedulesService } from "../plugin-update-schedules/plugin-update-schedules.service";
 import {
@@ -92,6 +95,7 @@ export class EnvironmentsService {
     private readonly pluginUpdateSchedulesService: PluginUpdateSchedulesService,
     @InjectQueue(QUEUES.PROJECTS) private readonly projectsQueue: Queue,
     @InjectQueue(QUEUES.SECURITY) private readonly securityQueue: Queue,
+    @Optional() private readonly encryption?: EncryptionService,
   ) {}
 
   existsById(id: bigint): Promise<boolean> {
@@ -575,7 +579,7 @@ export class EnvironmentsService {
     );
     const executor = createRemoteExecutor(sshConfig);
 
-    const scriptsPath = join(__dirname, "../../../../worker/scripts");
+    const scriptsPath = resolveRemoteScriptsDir(__dirname);
     const ts = Date.now();
     const remoteScript = `/tmp/bf-wp-users-${ts}.php`;
     let remoteCredsFile = "";
@@ -731,7 +735,7 @@ export class EnvironmentsService {
     const remotePath = `${webRoot}/${filename}`;
 
     // Build the PHP file from the template
-    const scriptsPath = join(__dirname, "../../../../worker/scripts");
+    const scriptsPath = resolveRemoteScriptsDir(__dirname);
     const template = readFileSync(
       join(scriptsPath, "wp-quick-login.php"),
       "utf-8",
@@ -894,10 +898,22 @@ export class EnvironmentsService {
   async generateDeployWebhookToken(id: number) {
     await this.findOne(id);
     const token = randomBytes(24).toString("hex");
+    const storedToken = this.encryption ? this.encryption.encrypt(token) : token;
     await this.repo.updateGitDeployment(BigInt(id), {
-      deploy_webhook_token: token,
+      deploy_webhook_token: storedToken,
     });
     return { token };
+  }
+
+  private resolveWebhookToken(stored: string): string {
+    if (!this.encryption) return stored;
+    // Plaintext 48-hex legacy tokens are 48 chars of [0-9a-f]; encrypted envelopes start with v1: or are base64
+    if (/^[0-9a-f]{48}$/i.test(stored)) return stored;
+    try {
+      return this.encryption.decrypt(stored);
+    } catch {
+      return stored;
+    }
   }
 
   async triggerDeployWebhook(id: number, opts: string | DeployWebhookOptions) {
@@ -913,18 +929,20 @@ export class EnvironmentsService {
       );
     }
 
+    const webhookSecret = this.resolveWebhookToken(env.deploy_webhook_token);
+
     // 1. Authenticate via token or HMAC SHA256 signature
     let authenticated = false;
     if (
       options.token &&
-      safeEqualStrings(options.token, env.deploy_webhook_token)
+      safeEqualStrings(options.token, webhookSecret)
     ) {
       authenticated = true;
     } else if (options.signature && options.body) {
       try {
         const expectedSig =
           "sha256=" +
-          createHmac("sha256", env.deploy_webhook_token)
+          createHmac("sha256", webhookSecret)
             .update(options.rawBody ?? JSON.stringify(options.body))
             .digest("hex");
         if (

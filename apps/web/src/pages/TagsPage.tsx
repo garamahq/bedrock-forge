@@ -7,6 +7,7 @@ import { Tag, Pencil, Trash2, Plus } from "lucide-react";
 import { api } from "@/lib/api-client";
 import { useAuthStore } from "@/store/auth.store";
 import { toast } from "@/hooks/use-toast";
+import { ActionIconButton } from "@/components/ui/action-icon-button";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -268,16 +269,12 @@ export function TagsPage() {
   ];
 
   return (
-    <div className="space-y-4 max-w-3xl">
+    <div className="space-y-4">
       <PageHeader
         title="Tags"
         onCreate={isAdmin ? () => setCreateOpen(true) : undefined}
         createLabel="New Tag"
-      >
-        <div className="text-sm text-muted-foreground">
-          Organize clients with colored labels.
-        </div>
-      </PageHeader>
+      />
 
       <DataTable
         columns={columns}
@@ -300,24 +297,19 @@ export function TagsPage() {
           isAdmin
             ? (t) => (
                 <div className="flex items-center gap-1">
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    className="h-8 w-8"
-                    aria-label={`Edit tag ${t.name}`}
+                  <ActionIconButton
+                    icon={Pencil}
+                    label={`Edit tag ${t.name}`}
+                    tooltip="Edit tag"
                     onClick={() => setEditTarget(t)}
-                  >
-                    <Pencil className="h-3.5 w-3.5" />
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    className="h-8 w-8 text-destructive hover:text-destructive"
-                    aria-label={`Delete tag ${t.name}`}
+                  />
+                  <ActionIconButton
+                    icon={Trash2}
+                    label={`Delete tag ${t.name}`}
+                    tooltip="Delete tag"
+                    tone="destructive"
                     onClick={() => setDeleteTarget(t)}
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </Button>
+                  />
                 </div>
               )
             : undefined

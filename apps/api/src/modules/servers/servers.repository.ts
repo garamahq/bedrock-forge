@@ -55,6 +55,29 @@ export class ServersRepository {
           status: true,
           cyberpanel_version: true,
           host_key_fingerprint: true,
+          os_name: true,
+          kernel_version: true,
+          ols_version: true,
+          cpu_cores: true,
+          cpu_usage: true,
+          load_1m: true,
+          memory_used_mb: true,
+          memory_total_mb: true,
+          swap_used_mb: true,
+          swap_total_mb: true,
+          disk_used_gb: true,
+          disk_total_gb: true,
+          uptime_seconds: true,
+          last_reboot_at: true,
+          reboot_required: true,
+          pending_updates: true,
+          pending_security_updates: true,
+          raid_status: true,
+          raid_detail: true,
+          smart_status: true,
+          failed_services_count: true,
+          failed_services: true,
+          telemetry_updated_at: true,
           created_at: true,
           updated_at: true,
         },
@@ -78,6 +101,29 @@ export class ServersRepository {
         status: true,
         cyberpanel_version: true,
         host_key_fingerprint: true,
+        os_name: true,
+        kernel_version: true,
+        ols_version: true,
+        cpu_cores: true,
+        cpu_usage: true,
+        load_1m: true,
+        memory_used_mb: true,
+        memory_total_mb: true,
+        swap_used_mb: true,
+        swap_total_mb: true,
+        disk_used_gb: true,
+        disk_total_gb: true,
+        uptime_seconds: true,
+        last_reboot_at: true,
+        reboot_required: true,
+        pending_updates: true,
+        pending_security_updates: true,
+        raid_status: true,
+        raid_detail: true,
+        smart_status: true,
+        failed_services_count: true,
+        failed_services: true,
+        telemetry_updated_at: true,
         created_at: true,
         updated_at: true,
         environments: {
@@ -185,12 +231,50 @@ export class ServersRepository {
     });
   }
 
+  async updateTelemetrySummary(
+    serverId: bigint,
+    data: {
+      status?: "online" | "offline";
+      os_name?: string | null;
+      kernel_version?: string | null;
+      cyberpanel_version?: string | null;
+      ols_version?: string | null;
+      cpu_cores?: number | null;
+      cpu_usage?: number | null;
+      load_1m?: number | null;
+      memory_used_mb?: number | null;
+      memory_total_mb?: number | null;
+      swap_used_mb?: number | null;
+      swap_total_mb?: number | null;
+      disk_used_gb?: number | null;
+      disk_total_gb?: number | null;
+      uptime_seconds?: number | null;
+      last_reboot_at?: Date | null;
+      reboot_required?: boolean;
+      pending_updates?: number | null;
+      pending_security_updates?: number | null;
+      raid_status?: string | null;
+      raid_detail?: string | null;
+      smart_status?: string | null;
+      failed_services_count?: number | null;
+      failed_services?: string[];
+      telemetry_updated_at?: Date;
+    },
+  ) {
+    return this.prisma.server.update({
+      where: { id: serverId },
+      data,
+    });
+  }
+
   async recordMetric(
     serverId: bigint,
     data: {
       cpu_usage?: number | null;
       memory_used_mb?: number | null;
       memory_total_mb?: number | null;
+      swap_used_mb?: number | null;
+      swap_total_mb?: number | null;
       disk_used_gb?: number | null;
       disk_total_gb?: number | null;
       uptime_seconds?: number | null;
@@ -206,6 +290,8 @@ export class ServersRepository {
         cpu_usage: data.cpu_usage,
         memory_used_mb: data.memory_used_mb,
         memory_total_mb: data.memory_total_mb,
+        swap_used_mb: data.swap_used_mb,
+        swap_total_mb: data.swap_total_mb,
         disk_used_gb: data.disk_used_gb,
         disk_total_gb: data.disk_total_gb,
         uptime_seconds: data.uptime_seconds,

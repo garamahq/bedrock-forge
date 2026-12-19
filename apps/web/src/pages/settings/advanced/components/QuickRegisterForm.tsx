@@ -17,7 +17,6 @@ import {
   CardContent,
   CardHeader,
   CardTitle,
-  CardDescription,
 } from "@/components/ui/card";
 import { toast } from "@/hooks/use-toast";
 import { advancedApi } from "../api";
@@ -60,18 +59,11 @@ export function QuickRegisterForm() {
 
   return (
     <Card className="overflow-hidden shadow-sm">
-      <CardHeader className="bg-muted/40 pb-4">
-        <div className="flex items-center gap-3">
-          <div className="p-2 bg-muted rounded-lg">
-            <Plus className="h-5 w-5 text-muted-foreground" />
-          </div>
-          <div>
-            <CardTitle className="text-lg">Quick Register</CardTitle>
-            <CardDescription>
-              Add a new low-level configuration key.
-            </CardDescription>
-          </div>
-        </div>
+      <CardHeader className="pb-3 border-b border-border/50">
+        <CardTitle className="text-base flex items-center gap-2">
+          <Plus className="h-4 w-4 text-muted-foreground" />
+          Quick Register
+        </CardTitle>
       </CardHeader>
       <CardContent className="pt-6">
         <form
@@ -82,7 +74,7 @@ export function QuickRegisterForm() {
             <div className="flex items-center gap-1.5">
               <Label
                 htmlFor="new-key"
-                className="font-bold text-[10px] uppercase tracking-wider text-muted-foreground"
+                className="font-medium text-xs text-muted-foreground"
               >
                 Key Name
               </Label>
@@ -104,7 +96,7 @@ export function QuickRegisterForm() {
               className="font-mono text-xs bg-muted/20"
             />
             {newErrors.key && (
-              <p className="text-[10px] text-destructive font-bold uppercase">
+              <p className="text-xs text-destructive font-medium">
                 {newErrors.key.message}
               </p>
             )}
@@ -113,7 +105,7 @@ export function QuickRegisterForm() {
             <div className="flex items-center gap-1.5">
               <Label
                 htmlFor="new-val"
-                className="font-bold text-[10px] uppercase tracking-wider text-muted-foreground"
+                className="font-medium text-xs text-muted-foreground"
               >
                 Value
               </Label>
@@ -135,7 +127,7 @@ export function QuickRegisterForm() {
               className="bg-muted/20"
             />
             {newErrors.value && (
-              <p className="text-[10px] text-destructive font-bold uppercase">
+              <p className="text-xs text-destructive font-medium">
                 {newErrors.value.message}
               </p>
             )}

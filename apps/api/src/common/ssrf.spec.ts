@@ -68,6 +68,88 @@ describe("SSRF guard (@bedrock-forge/shared/ssrf) (#153)", () => {
     const lookupCb = jest.fn();
     capturedLookup!("webhook.example.test", {}, lookupCb);
     expect(lookupCb).toHaveBeenCalledWith(null, "93.184.216.34", 4);
+
+    // Node.js 22 autoSelectFamily passes { all: true } and requires an array of { address, family }
+    const lookupAllCb = jest.fn();
+    capturedLookup!("webhook.example.test", { all: true }, lookupAllCb);
+    expect(lookupAllCb).toHaveBeenCalledWith(null, [
+      { address: "93.184.216.34", family: 4 },
+    ]);
+  });
+
+  it("delivers payload over a real Node.js HTTP socket without 'Invalid IP address: undefined' (#Node22)", async () => {
+    let receivedBody = "";
+    const server = http.createServer((req, res) => {
+      req.on("data", (c: Buffer) => {
+        receivedBody += c.toString("utf8");
+      });
+      req.on("end", () => {
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end('{"ok":true}');
+      });
+    });
+
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const addr = server.address();
+    const port = typeof addr === "object" && addr ? addr.port : 0;
+
+    try {
+      // Simulate public DNS validation passing, then redirect pinned socket to local test server
+      jest
+        .spyOn(dnsPromises, "lookup")
+        .mockResolvedValue([{ address: "93.184.216.34", family: 4 }] as never);
+
+      const origRequest = http.request;
+      jest
+        .spyOn(http, "request")
+        .mockImplementation(((url: URL, opts: http.RequestOptions, cb: (res: http.IncomingMessage) => void) => {
+          const origLookup = opts.lookup;
+          return origRequest(
+            url,
+            {
+              ...opts,
+              port,
+              lookup: (hostname, lookupOpts, lookupCb) => {
+                // Invoke postSafeWebhook's actual lookup with Node 22's lookupOpts ({ all: true })
+                origLookup!(hostname, lookupOpts, ((err: NodeJS.ErrnoException | null, resAddr: unknown, resFam?: number) => {
+                  if (err) {
+                    (lookupCb as (e: NodeJS.ErrnoException | null) => void)(err);
+                    return;
+                  }
+                  if (Array.isArray(resAddr)) {
+                    expect(resAddr).toEqual([{ address: "93.184.216.34", family: 4 }]);
+                    (lookupCb as (e: null, a: Array<{ address: string; family: number }>) => void)(
+                      null,
+                      [{ address: "127.0.0.1", family: 4 }],
+                    );
+                  } else {
+                    expect(resAddr).toBe("93.184.216.34");
+                    expect(resFam).toBe(4);
+                    (lookupCb as (e: null, a: string, f: number) => void)(
+                      null,
+                      "127.0.0.1",
+                      4,
+                    );
+                  }
+                }) as never);
+              },
+            },
+            cb,
+          );
+        }) as never);
+
+      const res = await postSafeWebhook(`http://webhook.example.test:${port}/chat`, {
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text: "hello node 22" }),
+      });
+
+      expect(res.ok).toBe(true);
+      expect(res.status).toBe(200);
+      expect(await res.text()).toBe('{"ok":true}');
+      expect(receivedBody).toBe('{"text":"hello node 22"}');
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
   });
 
   it("blocks embedded credentials and .local/.internal hostnames", async () => {

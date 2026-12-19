@@ -26,6 +26,7 @@
     "db:deploy": "prisma migrate deploy --schema=prisma/schema.prisma",
     "db:seed": "prisma db seed --schema=prisma/schema.prisma",
     "db:studio": "prisma studio --schema=prisma/schema.prisma",
+    "forge:rotate-encryption-key": "pnpm --filter @bedrock-forge/api forge:rotate-encryption-key",
     "docker:setup": "./install.sh",
     "docker:update": "./update.sh",
     "docker:reset": "./reset.sh",

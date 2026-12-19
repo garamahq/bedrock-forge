@@ -10,7 +10,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { EnvEditorPanel } from "./components/EnvEditorPanel";
 import { EnvNotesPanel } from "./components/EnvNotesPanel";
 import { FileBrowserPanel } from "./components/FileBrowserPanel";
@@ -123,30 +122,41 @@ export function RemoteOpsTab({
     : "You have unsaved edits in the remote file editor. Switching now will discard your draft.";
 
   return (
-    <Tabs
-      value={localSubTab}
-      onValueChange={handleSubTabRequest}
-      className="space-y-4"
-    >
+    <div className="space-y-4">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <TabsList aria-label="Files and config sections">
-          <TabsTrigger value="files">
-            <FileCode2 className="h-3.5 w-3.5" />
-            <span>Files</span>
-          </TabsTrigger>
-          <TabsTrigger value="env">
-            <KeyRound className="h-3.5 w-3.5" />
-            <span>.env Editor</span>
-          </TabsTrigger>
-          <TabsTrigger value="logs">
-            <ScrollText className="h-3.5 w-3.5" />
-            <span>Logs</span>
-          </TabsTrigger>
-          <TabsTrigger value="notes">
-            <StickyNote className="h-3.5 w-3.5" />
-            <span>Notes</span>
-          </TabsTrigger>
-        </TabsList>
+        <div
+          role="group"
+          aria-label="Files and config sections"
+          className="inline-flex flex-wrap items-center gap-1 rounded-lg border border-border/60 bg-muted/40 p-1"
+        >
+          {(
+            [
+              { id: "files", label: "Files", icon: FileCode2 },
+              { id: "env", label: ".env Editor", icon: KeyRound },
+              { id: "logs", label: "Logs", icon: ScrollText },
+              { id: "notes", label: "Notes", icon: StickyNote },
+            ] as const
+          ).map((item) => {
+            const Icon = item.icon;
+            const active = localSubTab === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                aria-pressed={active}
+                onClick={() => handleSubTabRequest(item.id)}
+                className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1 text-xs font-medium transition-colors ${
+                  active
+                    ? "bg-background text-primary shadow-2xs border border-border/60"
+                    : "text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                <Icon className="h-3.5 w-3.5" />
+                <span>{item.label}</span>
+              </button>
+            );
+          })}
+        </div>
 
         {localSubTab !== "notes" && (
           <div className="w-full sm:w-56">
@@ -170,7 +180,7 @@ export function RemoteOpsTab({
         )}
       </div>
 
-      <TabsContent value="files" className="mt-0">
+      {localSubTab === "files" && (
         <FileBrowserPanel
           envId={selectedEnv.id}
           envType={selectedEnv.type}
@@ -184,9 +194,9 @@ export function RemoteOpsTab({
           }}
           onFileDraftChange={setFileDraft}
         />
-      </TabsContent>
+      )}
 
-      <TabsContent value="env" className="mt-0">
+      {localSubTab === "env" && (
         <EnvEditorPanel
           projectId={projectId}
           envId={selectedEnv.id}
@@ -195,15 +205,13 @@ export function RemoteOpsTab({
           envDraft={envDraft}
           onEnvDraftChange={setEnvDraft}
         />
-      </TabsContent>
+      )}
 
-      <TabsContent value="logs" className="mt-0">
-        <LogsViewerPanel envId={selectedEnv.id} />
-      </TabsContent>
+      {localSubTab === "logs" && <LogsViewerPanel envId={selectedEnv.id} />}
 
-      <TabsContent value="notes" className="mt-0">
+      {localSubTab === "notes" && (
         <EnvNotesPanel projectId={projectId} projectName={projectName} />
-      </TabsContent>
+      )}
 
       <AlertDialog
         open={pendingAction !== null}
@@ -216,6 +224,6 @@ export function RemoteOpsTab({
         confirmVariant="destructive"
         onConfirm={handleConfirmDiscard}
       />
-    </Tabs>
+    </div>
   );
 }

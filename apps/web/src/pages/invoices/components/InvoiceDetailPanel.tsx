@@ -38,7 +38,7 @@ export function InvoiceDetailPanel({
     <div className="bg-muted/30 border-t px-6 py-4">
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-sm">
         <div className="space-y-2">
-          <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide flex items-center gap-1.5">
+          <p className="text-xs font-semibold text-muted-foreground flex items-center gap-1.5">
             <Package className="h-3.5 w-3.5" />
             Packages
           </p>
@@ -61,7 +61,7 @@ export function InvoiceDetailPanel({
         </div>
 
         <div className="space-y-2">
-          <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">
+          <p className="text-xs font-semibold text-muted-foreground">
             Calculation
           </p>
           {hostingMonthly && (
@@ -89,7 +89,7 @@ export function InvoiceDetailPanel({
         </div>
 
         <div className="space-y-2">
-          <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">
+          <p className="text-xs font-semibold text-muted-foreground">
             Period
           </p>
           <div className="flex justify-between gap-2">

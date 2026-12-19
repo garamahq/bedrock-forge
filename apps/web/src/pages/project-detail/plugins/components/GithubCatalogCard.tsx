@@ -7,10 +7,12 @@ import {
   Key,
   Loader2,
   Plus,
+  Power,
   RefreshCw,
   RotateCcw,
   Trash2,
 } from "lucide-react";
+import { ActionIconButton } from "@/components/ui/action-icon-button";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { StatusBadge } from "@/components/ui/status-badge";
@@ -216,78 +218,77 @@ export function GithubCatalogCard({
                     )}
                   </td>
                   <td className="px-4 py-3 text-right">
-                    <div className="flex flex-wrap items-center justify-end gap-1.5">
+                    <div className="flex flex-wrap items-center justify-end gap-0.5">
                       {row.scanned &&
                         row.catalog.type === "plugin" &&
                         (row.scanned.status === "active" ? (
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            className="px-2.5 text-xs text-muted-foreground hover:bg-muted"
+                          <ActionIconButton
+                            size="xs"
+                            icon={Power}
+                            label={`Deactivate ${row.catalog.name}`}
+                            tooltip="Deactivate plugin"
+                            tone="warning"
                             disabled={isManaging}
                             onClick={() =>
                               onTogglePlugin(row.catalog.slug, "deactivate")
                             }
-                          >
-                            Deactivate
-                          </Button>
+                          />
                         ) : (
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            className="px-2.5 text-xs text-primary font-medium hover:bg-primary/5"
+                          <ActionIconButton
+                            size="xs"
+                            icon={Power}
+                            label={`Activate ${row.catalog.name}`}
+                            tooltip="Activate plugin"
+                            tone="success"
                             disabled={isManaging}
                             onClick={() =>
                               onTogglePlugin(row.catalog.slug, "activate")
                             }
-                          >
-                            Activate
-                          </Button>
+                          />
                         ))}
                       {!row.entry && !row.scanned ? (
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          className="px-2.5 text-xs text-primary font-medium hover:bg-primary/5"
+                        <ActionIconButton
+                          size="xs"
+                          icon={Plus}
+                          label={`Install ${row.catalog.name} release`}
+                          tooltip="Install release"
+                          tone="primary"
                           disabled={isManaging || isInstalling}
                           onClick={() => onInstall(row.catalog.id)}
-                        >
-                          <Plus className="h-3.5 w-3.5 mr-1" />
-                          Install Release
-                        </Button>
+                        />
                       ) : (
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          className={`px-2.5 text-xs ${
+                        <ActionIconButton
+                          size="xs"
+                          icon={RotateCcw}
+                          label={
                             row.updateAvailable
-                              ? "text-warning hover:text-warning hover:bg-warning/10 font-medium"
-                              : "hover:bg-muted"
-                          }`}
+                              ? `Update ${row.catalog.name} to ${row.latestVersion}`
+                              : !row.entry && row.scanned
+                                ? `Deploy latest release of ${row.catalog.name}`
+                                : `Re-deploy ${row.catalog.name}`
+                          }
+                          tooltip={
+                            row.updateAvailable
+                              ? `Update to ${row.latestVersion}`
+                              : !row.entry && row.scanned
+                                ? "Deploy latest release"
+                                : "Re-deploy release"
+                          }
+                          tone={row.updateAvailable ? "warning" : "primary"}
                           disabled={isManaging || isUpdating}
                           onClick={() => onUpdate(row.catalog.id)}
-                          title="Deploy latest GitHub Release tag onto this environment"
-                        >
-                          <RotateCcw className="h-3.5 w-3.5 mr-1" />
-                          {row.updateAvailable
-                            ? `Update to ${row.latestVersion}`
-                            : !row.entry && row.scanned
-                              ? "Deploy Latest Release"
-                              : "Re-deploy"}
-                        </Button>
+                        />
                       )}
                       {(row.entry || row.scanned) && (
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          className="px-2.5 text-xs text-destructive hover:text-destructive hover:bg-destructive/5"
+                        <ActionIconButton
+                          size="xs"
+                          icon={Trash2}
+                          label={`Remove ${row.catalog.name}`}
+                          tooltip="Remove custom plugin from this environment"
+                          tone="destructive"
                           disabled={isManaging || isUninstalling}
                           onClick={() => onUninstall(row.catalog.id)}
-                          title="Remove custom plugin from this environment"
-                        >
-                          <Trash2 className="h-3.5 w-3.5 mr-1" />
-                          Remove
-                        </Button>
+                        />
                       )}
                     </div>
                   </td>

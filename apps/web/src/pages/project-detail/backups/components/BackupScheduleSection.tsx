@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Clock, Calendar, Pencil, Plus, Trash2 } from "lucide-react";
+import { ActionIconButton } from "@/components/ui/action-icon-button";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Switch } from "@/components/ui/switch";
@@ -30,7 +31,7 @@ export function BackupScheduleSection({
   const [scheduleForm, setScheduleForm] = useState<BackupScheduleForm>({
     type: "full",
     frequency: "daily",
-    hour: 3,
+    hour: 22,
     minute: 0,
     day_of_week: 0,
     day_of_month: 1,
@@ -65,7 +66,7 @@ export function BackupScheduleSection({
         : {
             type: "full",
             frequency: "daily",
-            hour: 3,
+            hour: 22,
             minute: 0,
             day_of_week: 0,
             day_of_month: 1,
@@ -87,23 +88,27 @@ export function BackupScheduleSection({
           Backup Schedule
         </div>
         {!scheduleFormOpen && !scheduleError && (
-          <Button
-            size="sm"
-            variant="outline"
-            className="text-xs gap-1.5"
-            disabled={scheduleLoading}
-            onClick={() => openScheduleForm(scheduleData)}
-          >
-            {scheduleData ? (
-              <>
-                <Pencil className="h-3 w-3" /> Edit
-              </>
-            ) : (
-              <>
-                <Plus className="h-3 w-3" /> Set up schedule
-              </>
-            )}
-          </Button>
+          scheduleData ? (
+            <ActionIconButton
+              variant="outline"
+              size="xs"
+              icon={Pencil}
+              label="Edit backup schedule"
+              tooltip="Edit schedule"
+              disabled={scheduleLoading}
+              onClick={() => openScheduleForm(scheduleData)}
+            />
+          ) : (
+            <Button
+              size="sm"
+              variant="outline"
+              className="text-xs gap-1.5"
+              disabled={scheduleLoading}
+              onClick={() => openScheduleForm(scheduleData)}
+            >
+              <Plus className="h-3 w-3" /> Set up schedule
+            </Button>
+          )
         )}
       </div>
 
@@ -138,7 +143,9 @@ export function BackupScheduleSection({
                   )}
                 <span className="text-muted-foreground">
                   at {String(scheduleData.hour).padStart(2, "0")}:
-                  {String(scheduleData.minute).padStart(2, "0")} UTC
+                  {String(scheduleData.minute).padStart(2, "0")} UTC (
+                  {String((scheduleData.hour + 2) % 24).padStart(2, "0")}:
+                  {String(scheduleData.minute).padStart(2, "0")} Libya)
                 </span>
               </div>
               <Badge variant="outline" className="text-xs capitalize">
@@ -170,16 +177,16 @@ export function BackupScheduleSection({
                     : ""}
                 </span>
               )}
-              <Button
-                size="sm"
-                variant="ghost"
-                className="text-xs text-destructive hover:text-destructive ml-auto"
+              <ActionIconButton
+                size="xs"
+                icon={Trash2}
+                label="Remove backup schedule"
+                tooltip="Remove schedule"
+                tone="destructive"
+                className="ml-auto"
+                loading={deleteScheduleMutation.isPending}
                 onClick={() => deleteScheduleMutation.mutate()}
-                disabled={deleteScheduleMutation.isPending}
-              >
-                <Trash2 className="h-3 w-3 mr-1" />
-                Remove
-              </Button>
+              />
             </div>
           )}
 
@@ -254,7 +261,10 @@ export function BackupScheduleSection({
 
               {/* Hour */}
               <div className="space-y-1.5">
-                <Label className="text-xs">Hour (UTC 0–23)</Label>
+                <Label className="text-xs">
+                  Hour (UTC 0–23 · Libya {String((scheduleForm.hour + 2) % 24).padStart(2, "0")}:
+                  {String(scheduleForm.minute).padStart(2, "0")})
+                </Label>
                 <Input
                   type="number"
                   min={0}
@@ -366,7 +376,7 @@ export function BackupScheduleSection({
 
             {/* Retention policy */}
             <div className="border-t pt-4 space-y-3">
-              <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">
+              <p className="text-xs font-medium text-muted-foreground">
                 Retention Policy
               </p>
               <div className="grid grid-cols-2 gap-3">

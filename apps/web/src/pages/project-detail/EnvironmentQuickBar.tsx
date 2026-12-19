@@ -93,12 +93,28 @@ export function EnvironmentQuickBar({
   // Fast Flush Cache mutation
   const flushCacheMutation = useMutation({
     mutationFn: async () => {
-      if (!currentEnv?.id) return;
-      return api.post(`/environments/${currentEnv.id}/wp-actions/cli`, {
+      if (!currentEnv?.id) return null;
+      return api.post<{
+        exitCode: number;
+        stdout?: string;
+        stderr?: string;
+      }>(`/environments/${currentEnv.id}/wp-actions/cli`, {
         command: "cache flush",
       });
     },
-    onSuccess: () => {
+    onSuccess: (res) => {
+      if (!res) return;
+      if (res.exitCode !== 0) {
+        toast({
+          title: "Cache Flush Failed",
+          description:
+            res.stderr?.trim() ||
+            res.stdout?.trim() ||
+            `WP-CLI exited with code ${res.exitCode}`,
+          variant: "destructive",
+        });
+        return;
+      }
       toast({
         title: "Cache Flushed",
         description: `Object and rewrite cache cleared on ${currentEnv?.type || "environment"}.`,

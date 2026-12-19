@@ -2,6 +2,7 @@ import { Injectable, Logger } from "@nestjs/common";
 import { InjectQueue } from "@nestjs/bullmq";
 import { Queue } from "bullmq";
 import type { Job } from "bullmq";
+import { promises as dns } from "dns";
 import { PrismaService } from "../../prisma/prisma.service";
 import { SshKeyService } from "../../services/ssh-key.service";
 import { createRemoteExecutor } from "@bedrock-forge/remote-executor";
@@ -9,6 +10,7 @@ import { QUEUES, JOB_TYPES } from "@bedrock-forge/shared";
 
 const FAILED_LOGIN_SPIKE_THRESHOLD = 10;
 const MAX_RAW_LOG_EXCERPT = 500;
+const TRUSTED_IP_CACHE_TTL_MS = 15 * 60_000;
 
 type FileSnapshotEntry = {
   hash: string;
@@ -56,6 +58,7 @@ export const DEFAULT_SECURITY_ALERT_WATCH_PATHS = [
 @Injectable()
 export class SecurityAlertPollerService {
   private readonly logger = new Logger(SecurityAlertPollerService.name);
+  private trustedIpsCache: { ips: Set<string>; expiresAt: number } | null = null;
 
   constructor(
     private readonly prisma: PrismaService,
@@ -63,6 +66,54 @@ export class SecurityAlertPollerService {
     @InjectQueue(QUEUES.NOTIFICATIONS)
     private readonly notificationsQueue: Queue,
   ) {}
+
+  /**
+   * Returns Forge's own IP(s) and any operator-allowlisted SSH source IPs so
+   * automated Forge polling does not generate self-inflicted ssh_login noise.
+   */
+  private async getTrustedSshIps(): Promise<Set<string>> {
+    const now = Date.now();
+    if (this.trustedIpsCache && this.trustedIpsCache.expiresAt > now) {
+      return this.trustedIpsCache.ips;
+    }
+
+    const ips = new Set<string>();
+    const rawList = [
+      process.env.FORGE_SELF_IP ?? "",
+      process.env.SECURITY_SSH_ALLOWLIST_IPS ?? "",
+    ].join(",");
+    for (const token of rawList.split(",")) {
+      const trimmed = token.trim();
+      if (trimmed) ips.add(trimmed);
+    }
+
+    const origin = process.env.CORS_ORIGIN ?? process.env.FRONTEND_URL ?? "";
+    if (origin) {
+      try {
+        const hostname = new URL(origin).hostname;
+        if (
+          hostname &&
+          hostname !== "localhost" &&
+          !/^\d{1,3}(\.\d{1,3}){3}$/.test(hostname)
+        ) {
+          const resolved = await dns.lookup(hostname, { all: true });
+          for (const entry of resolved) {
+            if (entry.address) ips.add(entry.address);
+          }
+        } else if (/^\d{1,3}(\.\d{1,3}){3}$/.test(hostname)) {
+          ips.add(hostname);
+        }
+      } catch {
+        // Ignore DNS resolution failures; explicit env allowlist still applies.
+      }
+    }
+
+    this.trustedIpsCache = {
+      ips,
+      expiresAt: now + TRUSTED_IP_CACHE_TTL_MS,
+    };
+    return ips;
+  }
 
   async processAlertPoll(job: Job) {
     const data = job.data as { serverId?: number; force?: boolean };
@@ -162,7 +213,11 @@ export class SecurityAlertPollerService {
     if (!output.trim()) return;
 
     const successful = this.parseSuccessfulLogins(output);
+    const trustedIps = await this.getTrustedSshIps();
     for (const login of successful) {
+      if (trustedIps.has(login.sourceIp)) {
+        continue;
+      }
       if (!suppressNotifications) {
         await this.notificationsQueue.add(
           JOB_TYPES.NOTIFICATION_SEND,
@@ -304,25 +359,33 @@ export class SecurityAlertPollerService {
       .join(" -o ");
 
     return [
-      "bash -lc",
+      "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin bash -c",
       this.shellQuote(`
 shopt -s nullglob
+TMP_LIST=$(mktemp /tmp/bf-fwatch-XXXXXX 2>/dev/null || echo "/tmp/bf-fwatch-$$")
+trap 'rm -f "$TMP_LIST" "$TMP_LIST.h" "$TMP_LIST.s"' EXIT
 for target in ${args}; do
   [ -e "$target" ] || continue
   if [ -d "$target" ]; then
-    find "$target" \\( ${excludes} \\) -prune -o -type f -size -5M -exec sh -c '
-      for file do
-        hash=$(sha256sum "$file" 2>/dev/null | awk "{print \\$1}") || continue
-        meta=$(stat -c "%s	%Y" "$file" 2>/dev/null) || continue
-        printf "%s	%s	%s\\n" "$hash" "$meta" "$file"
-      done
-    ' sh {} +
+    find "$target" \\( ${excludes} -o -path "*/.git/*" \\) -prune -o -type f -size -5M -print0 2>/dev/null >> "$TMP_LIST"
   elif [ -f "$target" ]; then
-    hash=$(sha256sum "$target" 2>/dev/null | awk "{print \\$1}") || continue
-    meta=$(stat -c "%s	%Y" "$target" 2>/dev/null) || continue
-    printf "%s	%s	%s\\n" "$hash" "$meta" "$target"
+    printf '%s\\0' "$target" >> "$TMP_LIST"
   fi
 done
+[ -s "$TMP_LIST" ] || exit 0
+head -z -n 10000 "$TMP_LIST" 2>/dev/null > "$TMP_LIST.c" && mv "$TMP_LIST.c" "$TMP_LIST" || true
+xargs -0 -r sha256sum 2>/dev/null < "$TMP_LIST" > "$TMP_LIST.h" || true
+xargs -0 -r stat -c $'%s\\t%Y\\t%n' 2>/dev/null < "$TMP_LIST" > "$TMP_LIST.s" || true
+awk 'NR==FNR {
+  h=$1; sub(/^[0-9a-fA-F]+[ \\t]+\\*?/, ""); hashes[$0]=h; next
+}
+{
+  t1=index($0, "\\t"); if (!t1) next;
+  sz=substr($0, 1, t1-1); rest=substr($0, t1+1);
+  t2=index(rest, "\\t"); if (!t2) next;
+  mt=substr(rest, 1, t2-1); fp=substr(rest, t2+1);
+  if (fp in hashes) printf "%s\\t%s\\t%s\\t%s\\n", hashes[fp], sz, mt, fp;
+}' "$TMP_LIST.h" "$TMP_LIST.s"
 `),
     ].join(" ");
   }

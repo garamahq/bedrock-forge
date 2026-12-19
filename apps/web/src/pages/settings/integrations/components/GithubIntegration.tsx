@@ -11,12 +11,12 @@ import {
 import {
   Card,
   CardContent,
-  CardDescription,
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { StatusBadge } from "@/components/ui/status-badge";
+import { ActionIconButton } from "@/components/ui/action-icon-button";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -56,8 +56,16 @@ export function GithubIntegration() {
 
   async function handleTest() {
     setTestResult(null);
-    const res = await testMutation.mutateAsync();
-    setTestResult({ success: res.success, message: res.message });
+    try {
+      const res = await testMutation.mutateAsync();
+      setTestResult({ success: res.success, message: res.message });
+    } catch (err) {
+      setTestResult({
+        success: false,
+        message:
+          err instanceof Error ? err.message : "GitHub connection test failed.",
+      });
+    }
   }
 
   async function handleDelete() {
@@ -68,21 +76,11 @@ export function GithubIntegration() {
 
   return (
     <Card className="overflow-hidden">
-      <CardHeader className="bg-muted/40 pb-4">
-        <div className="flex items-center gap-3">
-          <div className="p-2 bg-primary/10 text-primary rounded-lg border border-primary/20">
-            <Github className="h-5 w-5" />
-          </div>
-          <div>
-            <CardTitle className="text-base font-semibold">
-              GitHub Private Repositories &amp; Releases
-            </CardTitle>
-            <CardDescription>
-              Configure a GitHub Personal Access Token (PAT) so Forge can read
-              releases and deploy private custom plugins or themes.
-            </CardDescription>
-          </div>
-        </div>
+      <CardHeader className="pb-3 border-b border-border/50">
+        <CardTitle className="text-base flex items-center gap-2">
+          <Github className="h-4 w-4 text-primary" />
+          GitHub Private Repositories &amp; Releases
+        </CardTitle>
       </CardHeader>
       <CardContent className="pt-6 space-y-6">
         <div className="border rounded-xl p-5 bg-muted/20 space-y-4">
@@ -129,20 +127,15 @@ export function GithubIntegration() {
                   )}
                   Test Connection
                 </Button>
-                <Button
+                <ActionIconButton
                   variant="outline"
-                  size="sm"
-                  className="text-destructive hover:text-destructive hover:bg-destructive/10 border-destructive/20 gap-1.5"
+                  icon={Trash2}
+                  label="Remove GitHub token"
+                  tooltip="Remove token"
+                  tone="destructive"
+                  loading={deleteMutation.isPending}
                   onClick={() => setConfirmDeleteOpen(true)}
-                  disabled={deleteMutation.isPending}
-                >
-                  {deleteMutation.isPending ? (
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  ) : (
-                    <Trash2 className="h-3.5 w-3.5" />
-                  )}
-                  Remove
-                </Button>
+                />
               </div>
             )}
           </div>
@@ -191,7 +184,7 @@ export function GithubIntegration() {
                 Save Token
               </Button>
             </div>
-            <p className="text-[11px] text-muted-foreground flex items-center gap-1 flex-wrap">
+            <p className="text-xs text-muted-foreground flex items-center gap-1 flex-wrap">
               <span>
                 Create a fine-grained token with read-only{" "}
                 <code className="font-mono">Contents</code> permission for your

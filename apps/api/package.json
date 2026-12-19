@@ -6,6 +6,7 @@
     "build": "nest build",
     "dev": "node ../../tools/with-msgpackr-native-disabled.cjs nest start --watch",
     "start": "node ../../tools/with-msgpackr-native-disabled.cjs node dist/main.js",
+    "forge:rotate-encryption-key": "node ../../tools/with-msgpackr-native-disabled.cjs node dist/cli/rotate-encryption-key.js",
     "lint": "tsc --noEmit",
     "test": "node ../../tools/with-msgpackr-native-disabled.cjs jest --passWithNoTests --maxWorkers=2",
     "test:cov": "node ../../tools/with-msgpackr-native-disabled.cjs jest --coverage --maxWorkers=2",

@@ -279,3 +279,131 @@ describe("MaintenanceService syncOrphanedRepeatableJobs (#140)", () => {
     );
   });
 });
+
+describe("MaintenanceService rehydrateRepeatableJobs (DR empty Redis recovery)", () => {
+  it("re-registers active monitors, backup schedules, plugin update schedules, and system backup schedules on startup", async () => {
+    const repo = {
+      failInterruptedJobs: jest.fn().mockResolvedValue({ count: 0 }),
+      findActiveMonitors: jest
+        .fn()
+        .mockResolvedValue([{ id: BigInt(12), interval_seconds: 300 }]),
+      findActiveBackupSchedules: jest.fn().mockResolvedValue([
+        {
+          id: BigInt(4),
+          environment_id: BigInt(101),
+          type: "full",
+          frequency: "daily",
+          hour: 2,
+          minute: 30,
+          day_of_week: null,
+          day_of_month: null,
+        },
+      ]),
+      findActivePluginUpdateSchedules: jest.fn().mockResolvedValue([
+        {
+          id: BigInt(7),
+          environment_id: BigInt(101),
+          frequency: "weekly",
+          hour: 4,
+          minute: 15,
+          day_of_week: 1,
+          day_of_month: null,
+        },
+      ]),
+      findActiveSystemBackupSchedules: jest.fn().mockResolvedValue([
+        {
+          id: BigInt(1),
+          frequency: "daily",
+          hour: 3,
+          minute: 0,
+          day_of_week: null,
+          day_of_month: null,
+        },
+      ]),
+      findMonitor: jest.fn().mockResolvedValue({ id: BigInt(12), enabled: true }),
+      findBackupSchedule: jest
+        .fn()
+        .mockResolvedValue({ id: BigInt(4), enabled: true }),
+      findPluginUpdateSchedule: jest
+        .fn()
+        .mockResolvedValue({ id: BigInt(7), enabled: true }),
+      findSystemBackupSchedule: jest
+        .fn()
+        .mockResolvedValue({ id: BigInt(1), enabled: true }),
+    };
+
+    const makeQueue = () => ({
+      upsertJobScheduler: jest.fn().mockResolvedValue({ id: "ok" }),
+      getJobSchedulers: jest.fn().mockResolvedValue([]),
+      getRepeatableJobs: jest.fn().mockResolvedValue([]),
+      removeJobScheduler: jest.fn().mockResolvedValue(true),
+      removeRepeatableByKey: jest.fn().mockResolvedValue(true),
+    });
+
+    const monitorsQueue = makeQueue();
+    const backupsQueue = makeQueue();
+    const pluginUpdatesQueue = makeQueue();
+    const systemBackupsQueue = makeQueue();
+
+    const module = await Test.createTestingModule({
+      providers: [
+        MaintenanceService,
+        { provide: MaintenanceRepository, useValue: repo },
+        {
+          provide: CleanupSchedulesRepository,
+          useValue: {
+            findAllEnabled: jest.fn().mockResolvedValue([]),
+            updateLastRun: jest.fn(),
+          },
+        },
+        { provide: WpActionsService, useValue: { enqueueCleanup: jest.fn() } },
+        { provide: getQueueToken(QUEUES.MONITORS), useValue: monitorsQueue },
+        { provide: getQueueToken(QUEUES.BACKUPS), useValue: backupsQueue },
+        {
+          provide: getQueueToken(QUEUES.PLUGIN_UPDATES),
+          useValue: pluginUpdatesQueue,
+        },
+        {
+          provide: getQueueToken(QUEUES.SYSTEM_BACKUPS),
+          useValue: systemBackupsQueue,
+        },
+      ],
+    }).compile();
+
+    const svc = module.get(MaintenanceService);
+    await svc.onApplicationBootstrap();
+
+    expect(monitorsQueue.upsertJobScheduler).toHaveBeenCalledWith(
+      "monitor-12",
+      { every: 300_000 },
+      expect.objectContaining({
+        name: "monitor:check",
+        data: { monitorId: 12 },
+      }),
+    );
+    expect(backupsQueue.upsertJobScheduler).toHaveBeenCalledWith(
+      "backup-schedule-4",
+      { pattern: "30 2 * * *" },
+      expect.objectContaining({
+        name: "backup:scheduled",
+        data: { scheduleId: 4, environmentId: 101, type: "full" },
+      }),
+    );
+    expect(pluginUpdatesQueue.upsertJobScheduler).toHaveBeenCalledWith(
+      "plugin-update-schedule-7",
+      { pattern: "15 4 * * 1" },
+      expect.objectContaining({
+        name: "plugin:scheduled-update",
+        data: { scheduleId: 7, environmentId: 101 },
+      }),
+    );
+    expect(systemBackupsQueue.upsertJobScheduler).toHaveBeenCalledWith(
+      "system-backup-schedule-1",
+      { pattern: "0 3 * * *" },
+      expect.objectContaining({
+        name: "system-backup:scheduled",
+        data: { scheduleId: 1 },
+      }),
+    );
+  });
+});

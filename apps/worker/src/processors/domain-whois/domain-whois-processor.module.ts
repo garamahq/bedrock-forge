@@ -4,7 +4,12 @@ import { QUEUES } from "@bedrock-forge/shared";
 import { DomainWhoisProcessor } from "./domain-whois.processor";
 
 @Module({
-  imports: [BullModule.registerQueue({ name: QUEUES.DOMAINS })],
+  imports: [
+    BullModule.registerQueue(
+      { name: QUEUES.DOMAINS },
+      { name: QUEUES.NOTIFICATIONS },
+    ),
+  ],
   providers: [DomainWhoisProcessor],
 })
 export class DomainWhoisProcessorModule {}

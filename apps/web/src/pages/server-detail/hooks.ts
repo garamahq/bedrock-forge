@@ -44,13 +44,26 @@ export function useTestServerConnectionMutation(id: string | undefined) {
     onSuccess: (result) => {
       void qc.invalidateQueries({ queryKey: ["server", id] });
       void qc.invalidateQueries({ queryKey: ["servers"] });
+      void qc.invalidateQueries({ queryKey: ["ssh-health", Number(id)] });
+      if (!result.success) {
+        toast({
+          title: "Server is unreachable",
+          description: result.message || "SSH connection test failed.",
+          variant: "destructive",
+        });
+        return;
+      }
       const versionLine = result.cyberpanelVersion
         ? ` · CyberPanel ${result.cyberpanelVersion}`
         : "";
       toast({ title: `Server is reachable${versionLine}` });
     },
-    onError: () =>
-      toast({ title: "Connection test failed", variant: "destructive" }),
+    onError: (err) =>
+      toast({
+        title: "Connection test failed",
+        description: err instanceof Error ? err.message : undefined,
+        variant: "destructive",
+      }),
   });
 }
 

@@ -5,11 +5,11 @@ import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import {
+  Eye,
   Globe,
   Pencil,
   Trash2,
   RefreshCw,
-  MoreHorizontal,
   AlertTriangle,
   Clock,
   ShieldCheck,
@@ -17,6 +17,7 @@ import {
 import { api } from "@/lib/api-client";
 import { toast } from "@/hooks/use-toast";
 import { useAuthStore } from "@/store/auth.store";
+import { ActionIconButton } from "@/components/ui/action-icon-button";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -36,12 +37,6 @@ import {
   DialogTitle,
   DialogFooter,
 } from "@/components/ui/dialog";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
 import { BulkActionsBar } from "@/components/ui/bulk-actions-bar";
 
 interface Domain {
@@ -288,6 +283,11 @@ export function DomainsPage() {
         variant: failed === results.length ? "destructive" : "default",
       });
     },
+    onError: () =>
+      toast({
+        title: "WHOIS bulk refresh failed",
+        variant: "destructive",
+      }),
   });
 
   const bulkSslRefresh = useMutation({
@@ -316,6 +316,11 @@ export function DomainsPage() {
         variant: failed === results.length ? "destructive" : "default",
       });
     },
+    onError: () =>
+      toast({
+        title: "SSL bulk refresh failed",
+        variant: "destructive",
+      }),
   });
 
   async function handleWhoisRefresh(domain: Domain) {
@@ -478,57 +483,46 @@ export function DomainsPage() {
           ) : undefined
         }
         renderActions={(d) => (
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button
-                variant="ghost"
-                size="icon"
-                className="h-8 w-8"
-                aria-label={`Actions for ${d.name}`}
-              >
-                <MoreHorizontal className="h-4 w-4" />
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end">
-              <DropdownMenuItem
-                onClick={() => handleWhoisRefresh(d)}
-                disabled={refreshingId === d.id}
-              >
-                <RefreshCw
-                  className={`h-4 w-4 mr-2 ${refreshingId === d.id ? "animate-spin" : ""}`}
-                />
-                Refresh WHOIS
-              </DropdownMenuItem>
-              <DropdownMenuItem
-                onClick={() => handleSslRefresh(d)}
-                disabled={refreshingSslId === d.id}
-              >
-                <RefreshCw
-                  className={`h-4 w-4 mr-2 ${refreshingSslId === d.id ? "animate-spin" : ""}`}
-                />
-                Refresh SSL
-              </DropdownMenuItem>
-              {d.whois_json && (
-                <DropdownMenuItem onClick={() => setWhoisTarget(d)}>
-                  <Globe className="h-4 w-4 mr-2" />
-                  View WHOIS
-                </DropdownMenuItem>
-              )}
-              <DropdownMenuItem onClick={() => openEdit(d)}>
-                <Pencil className="h-4 w-4 mr-2" />
-                Edit
-              </DropdownMenuItem>
-              {isAdmin && (
-                <DropdownMenuItem
-                  className="text-destructive focus:text-destructive"
-                  onClick={() => setDeleteTarget(d)}
-                >
-                  <Trash2 className="h-4 w-4 mr-2" />
-                  Delete
-                </DropdownMenuItem>
-              )}
-            </DropdownMenuContent>
-          </DropdownMenu>
+          <div className="flex items-center justify-end gap-0.5">
+            <ActionIconButton
+              icon={RefreshCw}
+              label={`Refresh WHOIS for ${d.name}`}
+              tooltip="Refresh WHOIS"
+              loading={refreshingId === d.id}
+              onClick={() => handleWhoisRefresh(d)}
+            />
+            <ActionIconButton
+              icon={ShieldCheck}
+              label={`Refresh SSL for ${d.name}`}
+              tooltip="Refresh SSL"
+              tone="primary"
+              loading={refreshingSslId === d.id}
+              onClick={() => handleSslRefresh(d)}
+            />
+            {d.whois_json && (
+              <ActionIconButton
+                icon={Eye}
+                label={`View WHOIS for ${d.name}`}
+                tooltip="View WHOIS"
+                onClick={() => setWhoisTarget(d)}
+              />
+            )}
+            <ActionIconButton
+              icon={Pencil}
+              label={`Edit ${d.name}`}
+              tooltip="Edit domain"
+              onClick={() => openEdit(d)}
+            />
+            {isAdmin && (
+              <ActionIconButton
+                icon={Trash2}
+                label={`Delete ${d.name}`}
+                tooltip="Delete domain"
+                tone="destructive"
+                onClick={() => setDeleteTarget(d)}
+              />
+            )}
+          </div>
         )}
       />
 

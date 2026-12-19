@@ -50,15 +50,12 @@ export function WpDebugCard({
           <Bug className="h-4 w-4" />
           WP_DEBUG Mode
         </CardTitle>
-        <CardDescription>
-          Enable or disable WordPress debug logging.
-          {selectedEnv?.type === "production" && (
-            <span className="inline-flex items-center gap-1 text-warning ml-1.5 font-medium">
-              <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-              Production environment — use with caution
-            </span>
-          )}
-        </CardDescription>
+        {selectedEnv?.type === "production" && (
+          <CardDescription className="inline-flex items-center gap-1 text-warning font-medium">
+            <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            Production environment — use with caution
+          </CardDescription>
+        )}
       </CardHeader>
       <CardContent>
         <div className="flex flex-wrap items-center gap-6">

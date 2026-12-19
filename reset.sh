@@ -37,8 +37,9 @@ generate_env_file
 "$SCRIPT_DIR/doctor.sh"
 
 # ── Build & start ─────────────────────────────────────────────────────────────
+source "$SCRIPT_DIR/tools/compose-helpers.sh"
 echo "Building image…"
-docker compose build
+build_compose_images
 
 echo "Starting services…"
 docker compose up -d
@@ -49,7 +50,7 @@ wait_for_api_healthy 3001 40
 # ── Seed ──────────────────────────────────────────────────────────────────────
 echo "Seeding database…"
 bootstrap_admin_password="$(openssl rand -hex 24)"
-docker compose exec -T forge sh -c 'IFS= read -r ADMIN_BOOTSTRAP_PASSWORD; export ADMIN_BOOTSTRAP_PASSWORD; exec node prisma/seed.js' <<< "$bootstrap_admin_password"
+docker compose exec -T forge-api sh -c 'IFS= read -r ADMIN_BOOTSTRAP_PASSWORD; export ADMIN_BOOTSTRAP_PASSWORD; exec node prisma/seed.js' <<< "$bootstrap_admin_password"
 
 echo ""
 echo "Reset complete. Fresh installation ready."

@@ -355,9 +355,10 @@ $ownedMycnf = false;
 if (isset($opts['mycnf'])) {
     $mycnf = $opts['mycnf'];
 } else {
+    $quoteSrCnf = static fn(string $val): string => '"' . str_replace(['\\', '"'], ['\\\\', '\\"'], str_replace(["\r", "\n"], '', $val)) . '"';
     $mycnf = tempnam(sys_get_temp_dir(), 'forge_sr_mycnf_');
     file_put_contents($mycnf,
-        "[client]\nuser={$opts['db-user']}\npassword={$opts['db-pass']}\nhost={$opts['db-host']}\n"
+        "[client]\nuser=" . $quoteSrCnf((string)$opts['db-user']) . "\npassword=" . $quoteSrCnf((string)$opts['db-pass']) . "\nhost=" . $quoteSrCnf((string)$opts['db-host']) . "\n"
     );
     chmod($mycnf, 0600);
     $ownedMycnf = true;

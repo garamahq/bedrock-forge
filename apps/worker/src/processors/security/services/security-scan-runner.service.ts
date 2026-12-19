@@ -1,4 +1,4 @@
-import { Injectable, Logger } from "@nestjs/common";
+import { Injectable, Logger, Optional } from "@nestjs/common";
 import { InjectQueue } from "@nestjs/bullmq";
 import { Queue, Job } from "bullmq";
 import { PrismaService } from "../../../prisma/prisma.service";
@@ -6,11 +6,16 @@ import { SshKeyService } from "../../../services/ssh-key.service";
 import { createRemoteExecutor } from "@bedrock-forge/remote-executor";
 import { QUEUES, JOB_TYPES } from "@bedrock-forge/shared";
 import type {
+  SecurityFinding,
   SecurityServerScanPayload,
   SecurityEnvironmentScanPayload,
   SecurityScanType,
   SecurityScanSummary,
 } from "@bedrock-forge/shared";
+import {
+  acquireServerScanLockOrDefer,
+  type EnvLockHandle,
+} from "../../../utils/env-lock";
 import { calculateScore, buildSummary } from "../scoring";
 import {
   runSshAudit,
@@ -39,6 +44,8 @@ import { StepTracker } from "../../../services/step-tracker";
 import { FindingDeduplicationService } from "./finding-deduplication.service";
 import { SecurityIncidentCorrelationService } from "./security-incident-correlation.service";
 import { SecurityAlertRuleEngineService } from "./security-alert-rule-engine.service";
+import { SecurityVulnerabilityScannerService } from "./security-vulnerability-scanner.service";
+import { SecurityExtendedChecksService } from "./security-extended-checks.service";
 
 @Injectable()
 export class SecurityScanRunnerService {
@@ -52,6 +59,13 @@ export class SecurityScanRunnerService {
     private readonly alertRuleEngine: SecurityAlertRuleEngineService,
     @InjectQueue(QUEUES.NOTIFICATIONS)
     private readonly notificationsQueue: Queue,
+    @Optional()
+    @InjectQueue(QUEUES.SECURITY)
+    private readonly securityQueue?: Queue,
+    @Optional()
+    private readonly vulnScanner?: SecurityVulnerabilityScannerService,
+    @Optional()
+    private readonly extendedChecks?: SecurityExtendedChecksService,
   ) {}
 
   async processServerScan(job: Job) {
@@ -65,7 +79,15 @@ export class SecurityScanRunnerService {
       job,
     );
 
+    let serverLock: EnvLockHandle | null = null;
     try {
+      serverLock = await acquireServerScanLockOrDefer({
+        queue: this.securityQueue,
+        job,
+        serverId,
+        logger: this.logger,
+      });
+
       const server = await this.prisma.server.findUnique({
         where: { id: BigInt(serverId) },
       });
@@ -90,6 +112,10 @@ export class SecurityScanRunnerService {
         );
       }
 
+      const scheduleId = (job.data as { scheduleId?: number }).scheduleId;
+      const actionableFindings: SecurityFinding[] = [];
+      let totalAutoResolved = 0;
+
       for (let i = 0; i < scanTypes.length; i++) {
         const scanType = scanTypes[i] as SecurityScanType;
         const scanId = scanIds?.[i];
@@ -108,6 +134,7 @@ export class SecurityScanRunnerService {
           const score = calculateScore(findings);
           const summary = buildSummary(findings);
 
+          let alertCandidates: SecurityFinding[] = findings;
           if (scanId) {
             await this.prisma.securityScan.update({
               where: { id: BigInt(scanId) },
@@ -122,19 +149,29 @@ export class SecurityScanRunnerService {
               },
             });
 
-            await this.findingDedup.upsertFindings({
+            const dedupOutcome = await this.findingDedup.upsertFindings({
               serverId,
               scanId,
+              scanType,
               findings,
-              scannerVersion: "1.0.0",
+              scannerVersion: "1.1.0",
             });
+            if (dedupOutcome) {
+              totalAutoResolved += dedupOutcome.autoResolvedCount;
+              alertCandidates = scheduleId
+                ? [...dedupOutcome.newlyOpened, ...dedupOutcome.reopened]
+                : dedupOutcome.activeOpen;
+              actionableFindings.push(...alertCandidates);
+            }
           }
 
-          await this.alertRuleEngine.evaluateFindings(
-            serverId,
-            undefined,
-            findings,
-          );
+          if (alertCandidates.length > 0) {
+            await this.alertRuleEngine.evaluateFindings(
+              serverId,
+              undefined,
+              alertCandidates,
+            );
+          }
 
           this.logger.log(
             `[Server ${serverId}] ${scanType} completed — score: ${score}, findings: ${findings.length}`,
@@ -158,18 +195,41 @@ export class SecurityScanRunnerService {
       await this.incidentCorrelation.correlateServerIncidents(serverId);
       await tracker.complete();
 
-      const scheduleId = (job.data as { scheduleId?: number }).scheduleId;
+      if (totalAutoResolved > 0 && actionableFindings.length === 0) {
+        await this.notificationsQueue.add(
+          JOB_TYPES.NOTIFICATION_SEND,
+          {
+            eventType: "security.finding_resolved",
+            payload: {
+              serverId,
+              targetName: server.name,
+              resolvedCount: totalAutoResolved,
+            },
+          },
+          { removeOnComplete: 100, removeOnFail: 100 },
+        );
+      }
+
       if (scanIds?.length) {
         await this.maybeNotify(
           "server",
           serverId,
           scanIds,
           Boolean(scheduleId),
+          {
+            targetName: server.name,
+            actionableFindings,
+          },
         );
       }
     } catch (err: unknown) {
+      if (err instanceof Error && err.name === "DelayedError") {
+        throw err;
+      }
       await tracker.fail(err, "Server scan");
       throw err;
+    } finally {
+      await serverLock?.release();
     }
   }
 
@@ -184,14 +244,22 @@ export class SecurityScanRunnerService {
       job,
     );
 
+    let serverLock: EnvLockHandle | null = null;
     try {
       const environment = await this.prisma.environment.findUnique({
         where: { id: BigInt(environmentId) },
-        include: { server: true },
+        include: { server: true, project: { select: { id: true, name: true } } },
       });
       if (!environment) {
         throw new Error(`Environment ${environmentId} not found`);
       }
+
+      serverLock = await acquireServerScanLockOrDefer({
+        queue: this.securityQueue,
+        job,
+        serverId: Number(environment.server_id),
+        logger: this.logger,
+      });
 
       let remoteExecutor: ReturnType<typeof createRemoteExecutor>;
       try {
@@ -209,6 +277,18 @@ export class SecurityScanRunnerService {
           `SSH key resolution failed: ${err instanceof Error ? err.message : String(err)}`,
         );
       }
+
+      const scheduleId = (job.data as { scheduleId?: number }).scheduleId;
+      const actionableFindings: SecurityFinding[] = [];
+      let totalAutoResolved = 0;
+      const envRecord = environment as unknown as {
+        project?: { id: bigint; name: string };
+        type?: string;
+        url?: string;
+      };
+      const targetName = envRecord.project?.name
+        ? `${envRecord.project.name} (${envRecord.type ?? "env"})`
+        : envRecord.url ?? `Environment #${environmentId}`;
 
       for (let i = 0; i < scanTypes.length; i++) {
         const scanType = scanTypes[i] as SecurityScanType;
@@ -228,10 +308,14 @@ export class SecurityScanRunnerService {
             scanType,
             remoteExecutor,
             environment.root_path,
+            environmentId,
+            envRecord.type,
+            envRecord.url,
           );
           const score = calculateScore(findings);
           const summary = buildSummary(findings);
 
+          let alertCandidates: SecurityFinding[] = findings;
           if (scanId) {
             await this.prisma.securityScan.update({
               where: { id: BigInt(scanId) },
@@ -246,19 +330,29 @@ export class SecurityScanRunnerService {
               },
             });
 
-            await this.findingDedup.upsertFindings({
+            const dedupOutcome = await this.findingDedup.upsertFindings({
               environmentId,
               scanId,
+              scanType,
               findings,
-              scannerVersion: "1.0.0",
+              scannerVersion: "1.1.0",
             });
+            if (dedupOutcome) {
+              totalAutoResolved += dedupOutcome.autoResolvedCount;
+              alertCandidates = scheduleId
+                ? [...dedupOutcome.newlyOpened, ...dedupOutcome.reopened]
+                : dedupOutcome.activeOpen;
+              actionableFindings.push(...alertCandidates);
+            }
           }
 
-          await this.alertRuleEngine.evaluateFindings(
-            undefined,
-            environmentId,
-            findings,
-          );
+          if (alertCandidates.length > 0) {
+            await this.alertRuleEngine.evaluateFindings(
+              undefined,
+              environmentId,
+              alertCandidates,
+            );
+          }
 
           this.logger.log(
             `[Env ${environmentId}] ${scanType} completed — score: ${score}, findings: ${findings.length}`,
@@ -281,20 +375,55 @@ export class SecurityScanRunnerService {
         );
       }
 
+      if (
+        typeof this.incidentCorrelation.correlateEnvironmentIncidents ===
+        "function"
+      ) {
+        await this.incidentCorrelation.correlateEnvironmentIncidents(
+          environmentId,
+          Number(environment.server_id),
+          targetName,
+        );
+      }
       await tracker.complete();
 
-      const scheduleId = (job.data as { scheduleId?: number }).scheduleId;
+      if (totalAutoResolved > 0 && actionableFindings.length === 0) {
+        await this.notificationsQueue.add(
+          JOB_TYPES.NOTIFICATION_SEND,
+          {
+            eventType: "security.finding_resolved",
+            payload: {
+              environmentId,
+              targetName,
+              siteUrl: envRecord.url,
+              resolvedCount: totalAutoResolved,
+            },
+          },
+          { removeOnComplete: 100, removeOnFail: 100 },
+        );
+      }
+
       if (scanIds?.length) {
         await this.maybeNotify(
           "environment",
           environmentId,
           scanIds,
           Boolean(scheduleId),
+          {
+            targetName,
+            siteUrl: envRecord.url,
+            actionableFindings,
+          },
         );
       }
     } catch (err: unknown) {
+      if (err instanceof Error && err.name === "DelayedError") {
+        throw err;
+      }
       await tracker.fail(err, "Environment scan");
       throw err;
+    } finally {
+      await serverLock?.release();
     }
   }
 
@@ -349,16 +478,39 @@ export class SecurityScanRunnerService {
     scanType: SecurityScanType,
     executor: ReturnType<typeof createRemoteExecutor>,
     rootPath: string,
+    _environmentId?: number,
+    _envType?: string,
+    _siteUrl?: string,
   ) {
     switch (scanType) {
-      case "WP_AUDIT":
-        return runWpAudit(executor, rootPath);
+      case "WP_AUDIT": {
+        const baseWpFindings = await runWpAudit(executor, rootPath);
+        const extFindings = this.extendedChecks
+          ? await this.extendedChecks.runExtendedEnvironmentAudit({
+              exec: executor,
+              rootPath,
+              environmentId: _environmentId,
+              envType: _envType,
+              siteUrl: _siteUrl,
+            })
+          : [];
+        return [...baseWpFindings, ...extFindings];
+      }
       case "PROJECT_MALWARE":
         return runProjectMalware(executor, rootPath);
       case "BACKDOOR_SEARCH":
         return runBackdoorSearch(executor, rootPath);
-      case "PLUGIN_AUDIT":
-        return runPluginAudit(executor, rootPath);
+      case "PLUGIN_AUDIT": {
+        const baseFindings = await runPluginAudit(executor, rootPath);
+        const liveVulnFindings = this.vulnScanner
+          ? await this.vulnScanner.runLiveVulnerabilityAudit(
+              executor,
+              rootPath,
+              _environmentId,
+            )
+          : [];
+        return [...baseFindings, ...liveVulnFindings];
+      }
       default:
         return [];
     }
@@ -369,8 +521,23 @@ export class SecurityScanRunnerService {
     id: number,
     scanIds: number[],
     isScheduled = true,
+    context?: {
+      targetName?: string;
+      siteUrl?: string;
+      actionableFindings?: SecurityFinding[];
+    },
   ) {
     try {
+      // If dedup ran and every finding in this scheduled run was already ignored/acknowledged/seen,
+      // skip re-sending external noise!
+      if (
+        isScheduled &&
+        context?.actionableFindings &&
+        context.actionableFindings.length === 0
+      ) {
+        return;
+      }
+
       const schedule = isScheduled
         ? await this.prisma.securityScanSchedule.findUnique({
             where:
@@ -395,16 +562,26 @@ export class SecurityScanRunnerService {
         info: 0,
       };
       let minScore = 100;
-      for (const scan of scans) {
-        const s = scan.summary as SecurityScanSummary | null;
-        if (s) {
-          agg.critical += s.critical ?? 0;
-          agg.high += s.high ?? 0;
-          agg.medium += s.medium ?? 0;
-          agg.low += s.low ?? 0;
-          agg.info += s.info ?? 0;
+
+      if (context?.actionableFindings && context.actionableFindings.length > 0) {
+        for (const f of context.actionableFindings) {
+          agg[f.severity] = (agg[f.severity] ?? 0) + 1;
         }
-        if (scan.score !== null && scan.score < minScore) minScore = scan.score;
+        for (const scan of scans) {
+          if (scan.score !== null && scan.score < minScore) minScore = scan.score;
+        }
+      } else {
+        for (const scan of scans) {
+          const s = scan.summary as SecurityScanSummary | null;
+          if (s) {
+            agg.critical += s.critical ?? 0;
+            agg.high += s.high ?? 0;
+            agg.medium += s.medium ?? 0;
+            agg.low += s.low ?? 0;
+            agg.info += s.info ?? 0;
+          }
+          if (scan.score !== null && scan.score < minScore) minScore = scan.score;
+        }
       }
 
       const severityOrder: Array<keyof SecurityScanSummary> = [
@@ -434,14 +611,37 @@ export class SecurityScanRunnerService {
             ? "security.high_found"
             : "security.scan_completed";
 
+      const topFindings = (context?.actionableFindings ?? [])
+        .filter((f) => f.severity === "critical" || f.severity === "high")
+        .slice(0, 4)
+        .map((f) => ({
+          title: f.title,
+          severity: f.severity,
+          cve:
+            typeof f.metadata?.cve === "string" ? f.metadata.cve : undefined,
+        }));
+
       await this.notificationsQueue.add(
         JOB_TYPES.NOTIFICATION_SEND,
         {
           eventType,
           payload:
             type === "server"
-              ? { serverId: id, score: minScore, summary: agg }
-              : { environmentId: id, score: minScore, summary: agg },
+              ? {
+                  serverId: id,
+                  score: minScore,
+                  summary: agg,
+                  ...(context?.targetName ? { targetName: context.targetName } : {}),
+                  ...(topFindings.length > 0 ? { topFindings } : {}),
+                }
+              : {
+                  environmentId: id,
+                  score: minScore,
+                  summary: agg,
+                  ...(context?.targetName ? { targetName: context.targetName } : {}),
+                  ...(context?.siteUrl ? { siteUrl: context.siteUrl } : {}),
+                  ...(topFindings.length > 0 ? { topFindings } : {}),
+                },
         },
         { removeOnComplete: 100, removeOnFail: 100 },
       );

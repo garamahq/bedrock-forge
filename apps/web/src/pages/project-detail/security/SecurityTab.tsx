@@ -1,12 +1,21 @@
-import React, { useState } from "react";
+import React, { useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import {
+  AlertCircle,
   AlertTriangle,
+  CheckCircle2,
+  Clock,
+  Database,
+  FileCode2,
+  GlobeLock,
   Loader2,
   Lock,
+  PackageCheck,
   RefreshCw,
+  Settings2,
   Shield,
 } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import {
@@ -56,6 +65,68 @@ function isOpenFindingEntry(row: FindingEntry): boolean {
   return !CLOSED_FINDING_STATUSES.has(row.status);
 }
 
+type PillarId = "core_env" | "plugins_cves" | "admins_db" | "malware_files" | "ssl_headers";
+
+const SITE_PILLARS: Array<{
+  id: PillarId;
+  label: string;
+  categories: string[];
+  icon: React.ComponentType<{ className?: string }>;
+}> = [
+  {
+    id: "core_env",
+    label: "Core & .env Config",
+    categories: [
+      "WORDPRESS_CORE",
+      "WP_CONFIG",
+      "FILE_PERMISSIONS",
+      "VERSION_DISCLOSURE",
+      "PHP_CONFIG",
+      "CONFIG_DRIFT",
+    ],
+    icon: Settings2,
+  },
+  {
+    id: "plugins_cves",
+    label: "Plugins, Themes & Composer",
+    categories: [
+      "VULNERABLE_PLUGINS",
+      "ABANDONED_PLUGINS",
+      "INACTIVE_PLUGINS",
+      "VULNERABLE_THEMES",
+      "INACTIVE_THEMES",
+      "COMPOSER_VULNERABILITIES",
+    ],
+    icon: PackageCheck,
+  },
+  {
+    id: "admins_db",
+    label: "Admins & Database",
+    categories: ["WP_USERS", "WP_DATABASE", "EXPOSED_BACKUPS"],
+    icon: Database,
+  },
+  {
+    id: "malware_files",
+    label: "Malware & Integrity",
+    categories: [
+      "MALWARE",
+      "MALWARE_INDICATORS",
+      "SUSPICIOUS_FILES",
+      "HTACCESS",
+      "WORLD_WRITABLE",
+      "BASE_DRIFT",
+      "WEB_LOG_THREATS",
+    ],
+    icon: FileCode2,
+  },
+  {
+    id: "ssl_headers",
+    label: "SSL, Headers & DNS",
+    categories: ["SSL_TLS", "HTTP_HEADERS", "DNS_SECURITY"],
+    icon: GlobeLock,
+  },
+];
+
 export function SecurityTab({
   projectId,
   environments,
@@ -73,6 +144,7 @@ export function SecurityTab({
   const [selectedHardening, setSelectedHardening] = useState<string[]>(
     DEFAULT_ENVIRONMENT_HARDENING_ACTION_IDS,
   );
+  const [activePillar, setActivePillar] = useState<PillarId | null>(null);
   const [hardenExecId, setHardenExecId] = useState<number | null>(null);
   const [ackDialog, setAckDialog] = useState<FindingEntry | null>(null);
   const [secureGuardPreset, setSecureGuardPreset] =
@@ -101,9 +173,46 @@ export function SecurityTab({
   const envSummary = overviewQuery.data?.environments?.find(
     (e) => e.id === selectedEnvId,
   );
-  const openFindings = (findingsQuery.data?.data ?? []).filter(
-    isOpenFindingEntry,
+  const openFindings = useMemo(
+    () => (findingsQuery.data?.data ?? []).filter(isOpenFindingEntry),
+    [findingsQuery.data?.data],
   );
+
+  const hasBeenScanned = Boolean(envSummary?.last_scanned_at);
+
+  const pillarSummaries = useMemo(() => {
+    return SITE_PILLARS.map((pillar) => {
+      const matched = openFindings.filter((f) =>
+        pillar.categories.includes(f.category),
+      );
+      const urgent = matched.filter(
+        (f) => f.severity === "critical" || f.severity === "high",
+      ).length;
+      const status: "unscanned" | "urgent" | "review" | "healthy" =
+        !hasBeenScanned && matched.length === 0
+          ? "unscanned"
+          : urgent > 0
+            ? "urgent"
+            : matched.length > 0
+              ? "review"
+              : "healthy";
+      return {
+        ...pillar,
+        count: matched.length,
+        urgent,
+        status,
+      };
+    });
+  }, [openFindings, hasBeenScanned]);
+
+  const activePillarDef = SITE_PILLARS.find((p) => p.id === activePillar) ?? null;
+
+  const visibleFindings = useMemo(() => {
+    if (!activePillarDef) return openFindings;
+    return openFindings.filter((f) =>
+      activePillarDef.categories.includes(f.category),
+    );
+  }, [openFindings, activePillarDef]);
 
   const confirmRiskyHardeningActions = (actions: string[]): boolean => {
     const risky = actions.filter(isRiskyEnvironmentHardeningAction);
@@ -203,7 +312,7 @@ export function SecurityTab({
       <div className="space-y-6">
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 bg-muted/30 border p-4 rounded-xl">
           <div className="space-y-1">
-            <Label className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
+            <Label className="text-xs font-semibold text-muted-foreground">
               Select Environment
             </Label>
             <Select
@@ -211,6 +320,7 @@ export function SecurityTab({
               onValueChange={(v) => {
                 const id = Number(v);
                 setHardenExecId(null);
+                setActivePillar(null);
                 setSearchParams((prev) => {
                   const next = new URLSearchParams(prev);
                   next.set("env", String(id));
@@ -283,6 +393,89 @@ export function SecurityTab({
           />
         )}
 
+        {/* 5-Pillar Site Security Health Summary (clickable filter cards) */}
+        <div
+          className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3"
+          role="group"
+          aria-label="Site security pillars"
+        >
+          {pillarSummaries.map((pillar) => {
+            const Icon = pillar.icon;
+            const isSelected = activePillar === pillar.id;
+            return (
+              <button
+                key={pillar.id}
+                type="button"
+                aria-pressed={isSelected}
+                onClick={() =>
+                  setActivePillar((prev) =>
+                    prev === pillar.id ? null : pillar.id,
+                  )
+                }
+                className={`text-left rounded-xl border p-3.5 transition-all space-y-2 ${
+                  isSelected
+                    ? "border-primary bg-primary/5 ring-1 ring-primary"
+                    : "border-border/70 bg-card hover:border-border"
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <Icon className="h-4 w-4 text-primary shrink-0" />
+                  {pillar.status === "urgent" ? (
+                    <Badge
+                      variant="destructive"
+                      className="text-xs px-1.5 py-0 gap-1"
+                    >
+                      <AlertCircle className="h-2.5 w-2.5" />
+                      {pillar.count} issue{pillar.count !== 1 ? "s" : ""}
+                    </Badge>
+                  ) : pillar.status === "review" ? (
+                    <Badge
+                      variant="warning"
+                      className="text-xs px-1.5 py-0"
+                    >
+                      {pillar.count} tip{pillar.count !== 1 ? "s" : ""}
+                    </Badge>
+                  ) : pillar.status === "healthy" ? (
+                    <Badge
+                      variant="success"
+                      className="text-xs px-1.5 py-0 gap-1"
+                    >
+                      <CheckCircle2 className="h-2.5 w-2.5" />
+                      Healthy
+                    </Badge>
+                  ) : (
+                    <Badge
+                      variant="outline"
+                      className="text-xs px-1.5 py-0 text-muted-foreground gap-1"
+                    >
+                      <Clock className="h-2.5 w-2.5" />
+                      Not checked
+                    </Badge>
+                  )}
+                </div>
+                <p className="text-xs font-semibold text-foreground leading-snug">
+                  {pillar.label}
+                </p>
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Open Findings first so urgent vulnerabilities are never buried */}
+        {selectedEnvId && (
+          <FindingsPanel
+            openFindings={visibleFindings}
+            isLoading={findingsQuery.isFetching}
+            onFix={handleFixFinding}
+            onAck={(r) => setAckDialog(r)}
+            activePillarLabel={activePillarDef?.label ?? null}
+            onClearPillar={() => setActivePillar(null)}
+            projectId={projectId}
+            selectedEnvId={selectedEnvId}
+          />
+        )}
+
+        {/* Preventive Hardening Controls below active findings */}
         <HardeningPanel
           selectedHardening={selectedHardening}
           onToggleHardening={toggleHardening}
@@ -293,15 +486,6 @@ export function SecurityTab({
           isScanning={scanMutation.isPending}
           onVerifyScan={() => scanMutation.mutate()}
         />
-
-        {selectedEnvId && (
-          <FindingsPanel
-            openFindings={openFindings}
-            isLoading={findingsQuery.isFetching}
-            onFix={handleFixFinding}
-            onAck={(r) => setAckDialog(r)}
-          />
-        )}
 
         {selectedEnvId && (
           <SchedulePanel

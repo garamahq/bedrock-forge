@@ -1,4 +1,6 @@
 import {
+  runSshAudit,
+  runMalwareScan,
   runSystemAudit,
   runProcessAudit,
   runNetworkAudit,
@@ -74,6 +76,18 @@ describe("Server Checks - Deep Collectors", () => {
       expect(findings.some((f) => f.title.includes("MySQL / MariaDB"))).toBe(true);
       expect(findings.some((f) => f.title.includes("Redis"))).toBe(true);
       expect(findings.some((f) => f.title.includes("Telnet"))).toBe(true);
+    });
+
+    it("does NOT false-positive when MySQL/Redis bind to 127.0.0.1 even with 0.0.0.0:* peer column", async () => {
+      const exec = createMockExecutor({
+        "ss -tlnp":
+          "LISTEN 0 128 127.0.0.1:3306 0.0.0.0:* users:((\"mysqld\",pid=100))\n" +
+          "LISTEN 0 128 127.0.0.1:6379 0.0.0.0:* users:((\"redis-server\",pid=101))\n" +
+          "LISTEN 0 128 [::1]:11211 [::]:* users:((\"memcached\",pid=102))",
+      });
+
+      const findings = await runNetworkAudit(exec);
+      expect(findings).toHaveLength(0);
     });
   });
 
@@ -199,6 +213,47 @@ describe("Server Checks - Deep Collectors", () => {
 
       const userFindings = await runUserAudit(exec);
       expect(userFindings.some((f) => f.title.includes("NOPASSWD"))).toBe(false);
+    });
+
+    it("detects hidden service-account SSH keys (/var/www/.ssh), php2shell/polyglot backdoors, and OLS broken lsphp handlers", async () => {
+      const exec = createMockExecutor({
+        "/etc/passwd": "www-data:33:/var/www:/usr/sbin/nologin",
+        "/var/www/.ssh/authorized_keys": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIattacker backdoor@shell",
+        "php2shell": "/home/client/public_html/wp-content/cache/php2shell.php",
+        '--include="*.ico"': "/home/client/public_html/wp-content/uploads/2026/12/favicon.ico",
+        "AddType[[:space:]]+application/x-httpd-php":
+          "/home/client/public_html/wp-content/uploads/.htaccess",
+        "openlitespeed -t":
+          "2026-12-18 [ERROR] [config:vhost:mail.client.ly] use static file handler for suffix [php]",
+      });
+
+      const sshFindings = await runSshAudit(exec);
+      expect(
+        sshFindings.some(
+          (f) =>
+            f.severity === "critical" &&
+            f.category === "AUTHORIZED_KEYS" &&
+            f.title.includes('service account "www-data"'),
+        ),
+      ).toBe(true);
+
+      const malwareFindings = await runMalwareScan(exec);
+      expect(
+        malwareFindings.some((f) => f.title.includes("php2shell")),
+      ).toBe(true);
+      expect(
+        malwareFindings.some((f) => f.title.includes("Polyglot PHP")),
+      ).toBe(true);
+      expect(
+        malwareFindings.some((f) => f.title.includes("PHP handler hijack")),
+      ).toBe(true);
+
+      const cpFindings = await runCyberPanelAudit(exec);
+      expect(
+        cpFindings.some((f) =>
+          f.title.includes("static file handler fallback for .php"),
+        ),
+      ).toBe(true);
     });
   });
 });

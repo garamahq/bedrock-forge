@@ -87,8 +87,8 @@ import appConfig from "./config/app.config";
         defaultJobOptions: {
           attempts: 3,
           backoff: { type: "exponential", delay: 1000 },
-          removeOnComplete: 1000,
-          removeOnFail: 5000,
+          removeOnComplete: 200,
+          removeOnFail: 500,
         },
       }),
     }),

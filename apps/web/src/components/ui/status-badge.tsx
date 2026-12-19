@@ -5,19 +5,25 @@ import { cn } from "@/lib/utils";
 export type StatusVariant = NonNullable<BadgeProps["variant"]>;
 
 const STATUS_VARIANT_MAP: Record<string, StatusVariant> = {
-  // Success states
+  // Success states (health & execution only — distinct from environment tier)
   completed: "success",
   success: "success",
   online: "success",
   up: "success",
   healthy: "success",
-  production: "success",
-  prod: "success",
   ready: "success",
   verified: "success",
   resolved: "success",
   clean: "success",
   in_sync: "success",
+
+  // Environment tiers (explicit visual separation from operational health)
+  production: "default",
+  prod: "default",
+  staging: "outline",
+  stage: "outline",
+  development: "secondary",
+  dev: "secondary",
 
   // Info / active states
   active: "info",
@@ -25,8 +31,6 @@ const STATUS_VARIANT_MAP: Record<string, StatusVariant> = {
   in_progress: "info",
   queued: "info",
   pending: "info",
-  staging: "info",
-  stage: "info",
   info: "info",
 
   // Warning states
@@ -53,8 +57,6 @@ const STATUS_VARIANT_MAP: Record<string, StatusVariant> = {
   archived: "secondary",
   unknown: "secondary",
   bedrock: "secondary",
-  development: "secondary",
-  dev: "secondary",
   inactive: "secondary",
   disabled: "secondary",
 };

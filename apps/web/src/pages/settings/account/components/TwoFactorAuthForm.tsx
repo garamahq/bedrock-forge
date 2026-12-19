@@ -6,7 +6,6 @@ import {
   CardContent,
   CardHeader,
   CardTitle,
-  CardDescription,
 } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -68,31 +67,20 @@ export function TwoFactorAuthForm() {
 
   return (
     <Card className="overflow-hidden">
-      <CardHeader className="bg-muted/40 pb-4">
+      <CardHeader className="pb-4">
         <div className="flex items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <div
-              className={`p-2 rounded-lg ${isEnabled ? "bg-emerald-500/10 text-emerald-500" : "bg-primary/10 text-primary"}`}
-            >
-              {isEnabled ? (
-                <ShieldCheck className="h-5 w-5" />
-              ) : (
-                <ShieldAlert className="h-5 w-5" />
-              )}
-            </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <CardTitle className="text-lg">
-                  Two-Factor Authentication (2FA)
-                </CardTitle>
-                <Badge variant={isEnabled ? "success" : "secondary"}>
-                  {isEnabled ? "Enabled" : "Disabled"}
-                </Badge>
-              </div>
-              <CardDescription>
-                Secure your operator account with a 6-digit verification code.
-              </CardDescription>
-            </div>
+          <div className="flex items-center gap-2.5">
+            {isEnabled ? (
+              <ShieldCheck className="h-4 w-4 text-success" />
+            ) : (
+              <ShieldAlert className="h-4 w-4 text-primary" />
+            )}
+            <CardTitle className="text-base">
+              Two-Factor Authentication (2FA)
+            </CardTitle>
+            <Badge variant={isEnabled ? "success" : "secondary"}>
+              {isEnabled ? "Enabled" : "Disabled"}
+            </Badge>
           </div>
         </div>
       </CardHeader>
@@ -100,8 +88,8 @@ export function TwoFactorAuthForm() {
       <CardContent className="pt-6">
         {isEnabled ? (
           <div className="space-y-4">
-            <div className="p-4 bg-emerald-50 dark:bg-emerald-950/20 border border-emerald-200 dark:border-emerald-900/40 rounded-xl">
-              <p className="text-sm text-emerald-800 dark:text-emerald-300">
+            <div className="p-4 bg-success/10 border border-success/25 rounded-xl">
+              <p className="text-sm text-success">
                 Your account is currently protected by two-factor
                 authentication. You will be prompted for a verification code
                 from your authenticator app every time you sign in.
@@ -187,7 +175,7 @@ export function TwoFactorAuthForm() {
                       onClick={handleCopySecret}
                     >
                       {copied ? (
-                        <Check className="h-3.5 w-3.5 text-emerald-500" />
+                        <Check className="h-3.5 w-3.5 text-success" />
                       ) : (
                         <Copy className="h-3.5 w-3.5" />
                       )}

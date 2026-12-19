@@ -107,4 +107,107 @@ export class MaintenanceRepository {
       },
     });
   }
+
+  async findSystemBackupSchedule(id: bigint): Promise<{
+    id: bigint;
+    enabled: boolean;
+  } | null> {
+    return this.prisma.systemBackupSchedule.findUnique({
+      where: { id },
+      select: { id: true, enabled: true },
+    });
+  }
+
+  async findActiveMonitors(): Promise<
+    Array<{ id: bigint; interval_seconds: number }>
+  > {
+    return this.prisma.monitor.findMany({
+      where: {
+        enabled: true,
+        environment: { project: { status: { not: "archived" } } },
+      },
+      select: { id: true, interval_seconds: true },
+    });
+  }
+
+  async findActiveBackupSchedules(): Promise<
+    Array<{
+      id: bigint;
+      environment_id: bigint;
+      type: string;
+      frequency: string;
+      hour: number;
+      minute: number;
+      day_of_week: number | null;
+      day_of_month: number | null;
+    }>
+  > {
+    return this.prisma.backupSchedule.findMany({
+      where: {
+        enabled: true,
+        environment: { project: { status: { not: "archived" } } },
+      },
+      select: {
+        id: true,
+        environment_id: true,
+        type: true,
+        frequency: true,
+        hour: true,
+        minute: true,
+        day_of_week: true,
+        day_of_month: true,
+      },
+    });
+  }
+
+  async findActivePluginUpdateSchedules(): Promise<
+    Array<{
+      id: bigint;
+      environment_id: bigint;
+      frequency: string;
+      hour: number;
+      minute: number;
+      day_of_week: number | null;
+      day_of_month: number | null;
+    }>
+  > {
+    return this.prisma.pluginUpdateSchedule.findMany({
+      where: {
+        enabled: true,
+        environment: { project: { status: { not: "archived" } } },
+      },
+      select: {
+        id: true,
+        environment_id: true,
+        frequency: true,
+        hour: true,
+        minute: true,
+        day_of_week: true,
+        day_of_month: true,
+      },
+    });
+  }
+
+  async findActiveSystemBackupSchedules(): Promise<
+    Array<{
+      id: bigint;
+      frequency: string;
+      hour: number;
+      minute: number;
+      day_of_week: number | null;
+      day_of_month: number | null;
+    }>
+  > {
+    return this.prisma.systemBackupSchedule.findMany({
+      where: { enabled: true },
+      select: {
+        id: true,
+        frequency: true,
+        hour: true,
+        minute: true,
+        day_of_week: true,
+        day_of_month: true,
+      },
+    });
+  }
 }

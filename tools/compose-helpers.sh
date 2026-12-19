@@ -77,6 +77,7 @@ verify_running_compose_image() {
 verify_all_app_images() {
   local image_tag
   image_tag="$(resolve_env_value IMAGE_TAG latest)"
-  verify_running_compose_image forge "bedrock-forge/forge:${image_tag}"
+  verify_running_compose_image forge-api "bedrock-forge/forge:${image_tag}"
+  verify_running_compose_image forge-worker "bedrock-forge/forge:${image_tag}"
   verify_running_compose_image web "bedrock-forge/web:${image_tag}"
 }

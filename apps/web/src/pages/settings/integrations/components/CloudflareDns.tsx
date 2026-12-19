@@ -3,7 +3,6 @@ import { Cloud, Loader2, RefreshCw } from "lucide-react";
 import {
   Card,
   CardContent,
-  CardDescription,
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
@@ -66,15 +65,10 @@ export function CloudflareDns() {
 
   return (
     <Card>
-      <CardHeader className="bg-muted/40 pb-4">
-        <div className="flex items-center gap-3">
-          <div className="p-2 bg-info/10 rounded-lg">
-            <Cloud className="h-5 w-5 text-info" />
-          </div>
-          <div>
-            <CardTitle className="text-lg">Cloudflare</CardTitle>
-            <CardDescription>DNS, cache, and zone controls.</CardDescription>
-          </div>
+      <CardHeader className="pb-4">
+        <div className="flex items-center gap-2.5">
+          <Cloud className="h-4 w-4 text-info" />
+          <CardTitle className="text-base">Cloudflare</CardTitle>
         </div>
       </CardHeader>
       <CardContent className="pt-6 space-y-6">

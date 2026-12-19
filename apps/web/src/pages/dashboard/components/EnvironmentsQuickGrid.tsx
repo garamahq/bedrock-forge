@@ -263,7 +263,7 @@ export function EnvironmentsQuickGrid({
                           <Server className="h-3 w-3 opacity-75 shrink-0" />
                           <span className="truncate">{env.server.name}</span>
                           {env.php_version && (
-                            <span className="text-[11px] text-muted-foreground/90 border border-border/60 rounded px-1 py-0 bg-muted/50 shrink-0">
+                            <span className="text-xs text-muted-foreground/90 border border-border/60 rounded px-1.5 py-0 bg-muted/50 shrink-0">
                               PHP {env.php_version}
                             </span>
                           )}

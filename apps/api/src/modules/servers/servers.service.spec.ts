@@ -190,4 +190,55 @@ describe("ServersService", () => {
       );
     });
   });
+
+  describe("testConnection", () => {
+    it("returns success: false with stderr/error message when SSH fails or returns non-zero", async () => {
+      const repository = {
+        findByIdWithKey: jest.fn().mockResolvedValue({
+          id: BigInt(7),
+          name: "Down Server",
+          ip_address: "192.0.2.55",
+          ssh_port: 22,
+          ssh_user: "root",
+          ssh_private_key_encrypted: null,
+          host_key_fingerprint: null,
+        }),
+        updateStatus: jest.fn().mockResolvedValue({}),
+        updateHostKeyFingerprint: jest.fn(),
+        updateCyberPanelVersion: jest.fn(),
+      };
+      const settings = {
+        getDecrypted: jest
+          .fn()
+          .mockResolvedValue(
+            "-----BEGIN OPENSSH PRIVATE KEY-----test-----END OPENSSH PRIVATE KEY-----",
+          ),
+      };
+      const service = new ServersService(
+        repository as unknown as ServersRepository,
+        { decrypt: jest.fn() } as unknown as EncryptionService,
+        settings as unknown as SettingsService,
+      );
+
+      const execute = jest
+        .fn()
+        .mockResolvedValueOnce({ code: 1, stdout: "", stderr: "Permission denied" })
+        .mockRejectedValueOnce(new Error("connect ETIMEDOUT 192.0.2.55:22"));
+      (createRemoteExecutor as jest.Mock).mockReturnValue({ execute });
+
+      const nonZero = await service.testConnection(7);
+      expect(nonZero).toEqual({
+        success: false,
+        message: "Permission denied",
+        cyberpanelVersion: undefined,
+      });
+      expect(repository.updateStatus).toHaveBeenCalledWith(BigInt(7), "offline");
+
+      const thrown = await service.testConnection(7);
+      expect(thrown).toEqual({
+        success: false,
+        message: "connect ETIMEDOUT 192.0.2.55:22",
+      });
+    });
+  });
 });

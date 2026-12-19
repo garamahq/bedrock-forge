@@ -17,7 +17,6 @@ import {
   CardContent,
   CardHeader,
   CardTitle,
-  CardDescription,
 } from "@/components/ui/card";
 import { REVERT_OPTIONS } from "../utils";
 import { useMaintenanceStatusQuery, useMaintenanceMutation } from "../hooks";
@@ -47,9 +46,6 @@ export function MaintenanceModeCard({
           <ShieldAlert className="h-4 w-4" />
           Maintenance Mode
         </CardTitle>
-        <CardDescription>
-          Take WordPress temporarily offline and restore access automatically
-        </CardDescription>
       </CardHeader>
       <CardContent>
         <div className="flex flex-wrap items-center gap-6">

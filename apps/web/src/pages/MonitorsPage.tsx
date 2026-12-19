@@ -1,9 +1,12 @@
-import { useMemo, useState } from "react";
-import { useNavigate, useSearchParams } from "react-router-dom";
+import { useCallback, useMemo, useState } from "react";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import { isMonitorWorking } from "@bedrock-forge/shared";
+import { formatRelativeTime } from "@/lib/utils";
 import {
   Activity,
+  Calendar,
+  Gauge,
   Pause,
   Pencil,
   Play,
@@ -17,10 +20,11 @@ import {
   SearchBar,
   type Column,
 } from "@/components/crud";
+import { ActionIconButton } from "@/components/ui/action-icon-button";
 import { AlertDialog } from "@/components/ui/alert-dialog";
+import { Badge } from "@/components/ui/badge";
 import { BulkActionsBar } from "@/components/ui/bulk-actions-bar";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { useAuthStore } from "@/store/auth.store";
 import {
@@ -56,20 +60,57 @@ export function MonitorsPage() {
   const [deleteTarget, setDeleteTarget] = useState<Monitor | null>(null);
   const [bulkDeleteConfirmOpen, setBulkDeleteConfirmOpen] = useState(false);
   const [editTarget, setEditTarget] = useState<Monitor | null>(null);
+  const [quickFilter, setQuickFilter] = useState<"all" | "issues" | "paused">("all");
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
 
   const { monitorsQuery, environmentsQuery } = useMonitorsQueries(page, search);
   const { data, isLoading, isError, refetch } = monitorsQuery;
   const environments = environmentsQuery.data ?? [];
-  const monitors = data?.items ?? [];
+  const monitors = useMemo(() => data?.items ?? [], [data?.items]);
   const totalPages = data ? Math.ceil(data.total / MONITOR_PAGE_LIMIT) : 1;
 
-  const visibleSelectedIds = useMemo(() => {
-    const visibleIds = new Set(monitors.map((monitor) => monitor.id));
-    return new Set([...selectedIds].filter((id) => visibleIds.has(id)));
-  }, [monitors, selectedIds]);
+  const issuesCount = useMemo(
+    () =>
+      monitors.filter(
+        (m) =>
+          (m.last_status !== null || m.last_is_up != null) &&
+          !isMonitorWorking(m),
+      ).length,
+    [monitors],
+  );
+  const pausedCount = useMemo(
+    () => monitors.filter((m) => !m.enabled).length,
+    [monitors],
+  );
 
-  const clearSelection = () => setSelectedIds(new Set());
+  const displayedMonitors = useMemo(() => {
+    if (quickFilter === "issues") {
+      return monitors.filter(
+        (m) =>
+          (m.last_status !== null || m.last_is_up != null) &&
+          !isMonitorWorking(m),
+      );
+    }
+    if (quickFilter === "paused") {
+      return monitors.filter((m) => !m.enabled);
+    }
+    return monitors;
+  }, [monitors, quickFilter]);
+
+  const visibleSelectedIds = useMemo(() => {
+    const visibleIds = new Set(displayedMonitors.map((monitor) => monitor.id));
+    return new Set([...selectedIds].filter((id) => visibleIds.has(id)));
+  }, [displayedMonitors, selectedIds]);
+
+  const visibleSelectedIdsArray = useMemo(
+    () => Array.from(visibleSelectedIds),
+    [visibleSelectedIds],
+  );
+
+  const clearSelection = useCallback(() => setSelectedIds(new Set()), []);
+  const handleSelectionChange = useCallback((ids: (string | number)[]) => {
+    setSelectedIds(new Set(ids.map(Number)));
+  }, []);
 
   const {
     toggleMutation,
@@ -90,77 +131,45 @@ export function MonitorsPage() {
     onEdited: () => setEditTarget(null),
   });
 
-  const toggleSelect = (id: number) => {
-    const next = new Set(visibleSelectedIds);
-    if (next.has(id)) next.delete(id);
-    else next.add(id);
-    setSelectedIds(next);
-  };
-
-  const isAllSelected =
-    monitors.length > 0 && monitors.every((m) => visibleSelectedIds.has(m.id));
-
-  const toggleAll = () => {
-    const next = new Set(visibleSelectedIds);
-    if (isAllSelected) {
-      monitors.forEach((m) => next.delete(m.id));
-    } else {
-      monitors.forEach((m) => next.add(m.id));
-    }
-    setSelectedIds(next);
-  };
-
   const columns: Column<Monitor>[] = [
     {
-      header: "",
-      headerClassName: "w-10 px-4 py-3",
-      render: (m) => (
-        <Checkbox
-          checked={visibleSelectedIds.has(m.id)}
-          aria-label={`Select monitor ${m.environment.url}`}
-          onCheckedChange={() => toggleSelect(m.id)}
-        />
-      ),
-    },
-    {
       header: "Status",
+      sortable: true,
+      sortValue: (m) =>
+        m.last_status === null && m.last_is_up == null
+          ? 1
+          : isMonitorWorking(m)
+            ? 2
+            : 0,
       render: (m) => {
         const isPending = m.last_status === null && m.last_is_up == null;
         const working = isMonitorWorking(m);
         return (
           <div className="flex flex-col gap-0.5">
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                className="flex items-center gap-1.5"
-                onClick={() => navigate(`/monitors/${m.id}`)}
+            <Link
+              to={`/monitors/${m.id}`}
+              className="inline-flex items-center gap-1.5 hover:underline w-fit"
+            >
+              <StatusDot status={m.last_status} isUp={m.last_is_up} />
+              <span
+                className={`text-xs font-medium tabular-nums ${
+                  isPending
+                    ? "text-muted-foreground"
+                    : working
+                      ? "text-success"
+                      : "text-destructive"
+                }`}
               >
-                <StatusDot status={m.last_status} isUp={m.last_is_up} />
-                <span
-                  className={`text-xs font-medium tabular-nums ${
-                    isPending
-                      ? "text-muted-foreground"
-                      : working
-                        ? "text-success"
-                        : "text-destructive"
-                  }`}
-                >
-                  {isPending
-                    ? "pending"
-                    : !working && m.last_status === 200
-                      ? "200 (Fatal)"
-                      : (m.last_status ?? "DOWN")}
-                </span>
-              </button>
-              <div className="flex items-center gap-1">
-                <SslBadge monitor={m} />
-                <DnsBadge monitor={m} />
-                <KeywordBadge monitor={m} />
-              </div>
-            </div>
+                {isPending
+                  ? "pending"
+                  : !working && m.last_status === 200
+                    ? "200 (Fatal)"
+                    : (m.last_status ?? "DOWN")}
+              </span>
+            </Link>
             {!working && m.last_error && (
               <p
-                className="text-xs text-destructive truncate max-w-[260px]"
+                className="text-xs text-destructive truncate max-w-[240px]"
                 title={m.last_error}
               >
                 {m.last_error}
@@ -171,31 +180,69 @@ export function MonitorsPage() {
       },
     },
     {
-      header: "URL",
+      header: "Environment",
+      sortable: true,
+      sortValue: (m) => m.environment.url,
       render: (m) => (
-        <button
-          type="button"
-          className="font-mono text-xs text-primary underline truncate max-w-[200px] block text-left"
-          onClick={() => navigate(`/monitors/${m.id}`)}
-        >
-          {m.environment.url}
-        </button>
+        <div className="space-y-0.5 min-w-0">
+          <Link
+            to={`/monitors/${m.id}`}
+            className="font-mono text-xs font-medium text-primary hover:underline truncate max-w-[220px] block"
+          >
+            {m.environment.url}
+          </Link>
+          <span className="text-[11px] text-muted-foreground capitalize block">
+            {m.environment.type.toLowerCase()}
+          </span>
+        </div>
       ),
     },
     {
-      header: "Type",
+      header: "Checks",
+      render: (m) => {
+        const hasChecks =
+          m.check_ssl || m.check_dns || (m.check_keyword && m.keyword);
+        if (!hasChecks) {
+          return <span className="text-xs text-muted-foreground">—</span>;
+        }
+        return (
+          <div className="flex items-center gap-2">
+            <SslBadge monitor={m} />
+            <DnsBadge monitor={m} />
+            <KeywordBadge monitor={m} />
+          </div>
+        );
+      },
+    },
+    {
+      header: "Response",
+      sortable: true,
+      sortValue: (m) => m.last_response_ms ?? Number.MAX_SAFE_INTEGER,
       render: (m) => (
-        <span className="capitalize">{m.environment.type.toLowerCase()}</span>
+        <span className="font-mono text-xs text-muted-foreground tabular-nums">
+          {m.last_response_ms !== null ? `${m.last_response_ms}ms` : "—"}
+        </span>
       ),
     },
-    { header: "Interval", render: (m) => <span>{m.interval_seconds}s</span> },
+    {
+      header: "Interval",
+      sortable: true,
+      sortValue: (m) => m.interval_seconds,
+      render: (m) => (
+        <span className="text-xs text-muted-foreground tabular-nums">
+          {m.interval_seconds}s
+        </span>
+      ),
+    },
     {
       header: "Uptime",
+      sortable: true,
+      sortValue: (m) => parseFloat(String(m.uptime_pct ?? 0)),
       render: (m) => {
         const pct = parseFloat(String(m.uptime_pct ?? 0));
         return (
           <span
-            className={`font-mono tabular-nums ${pct >= 99 ? "text-success" : pct >= 95 ? "text-warning" : "text-destructive"}`}
+            className={`font-mono text-xs font-medium tabular-nums ${pct >= 99 ? "text-success" : pct >= 95 ? "text-warning" : "text-destructive"}`}
           >
             {pct.toFixed(2)}%
           </span>
@@ -204,11 +251,19 @@ export function MonitorsPage() {
     },
     {
       header: "Last Check",
+      sortable: true,
+      sortValue: (m) =>
+        m.last_checked_at ? new Date(m.last_checked_at).getTime() : 0,
       render: (m) => (
-        <span className="text-muted-foreground text-xs">
-          {m.last_checked_at
-            ? new Date(m.last_checked_at).toLocaleString()
-            : "—"}
+        <span
+          className="text-muted-foreground text-xs tabular-nums"
+          title={
+            m.last_checked_at
+              ? new Date(m.last_checked_at).toLocaleString()
+              : undefined
+          }
+        >
+          {m.last_checked_at ? formatRelativeTime(m.last_checked_at) : "—"}
         </span>
       ),
     },
@@ -238,37 +293,109 @@ export function MonitorsPage() {
         title="Monitors"
         onCreate={() => setCreateOpen(true)}
         createLabel="New Monitor"
-      />
+      >
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={() => navigate("/lighthouse")}
+        >
+          <Gauge className="h-3.5 w-3.5 mr-1.5" />
+          Lighthouse
+        </Button>
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={() => navigate("/maintenance-windows")}
+        >
+          <Calendar className="h-3.5 w-3.5 mr-1.5" />
+          Maintenance
+        </Button>
+      </PageHeader>
 
-      <SearchBar
-        value={searchInput}
-        onChange={(value) => setSearchInputDraft(value)}
-        onSearch={() => {
-          const trimmed = searchInput.trim();
-          setSearchInputDraft(null);
-          setPageState({ key: trimmed, page: 1 });
-          setSearchParams((previous) => {
-            const next = new URLSearchParams(previous);
-            if (trimmed) next.set("search", trimmed);
-            else next.delete("search");
-            return next;
-          });
-        }}
-        onClear={() => {
-          setSearchInputDraft(null);
-          setPageState({ key: "", page: 1 });
-          setSearchParams((previous) => {
-            const next = new URLSearchParams(previous);
-            next.delete("search");
-            return next;
-          });
-        }}
-        placeholder="Search by URL…"
-        totalCount={data?.total ?? 0}
-        totalLabel="total monitors"
-      />
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div
+          className="flex flex-wrap items-center gap-1.5"
+          role="group"
+          aria-label="Monitor health filters"
+        >
+          <Button
+            type="button"
+            size="sm"
+            variant={quickFilter === "all" ? "default" : "outline"}
+            aria-pressed={quickFilter === "all"}
+            onClick={() => setQuickFilter("all")}
+            className="h-8 text-xs"
+          >
+            All
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant={quickFilter === "issues" ? "default" : "outline"}
+            aria-pressed={quickFilter === "issues"}
+            onClick={() => setQuickFilter("issues")}
+            className="h-8 gap-1.5 text-xs"
+          >
+            <span>Issues</span>
+            {issuesCount > 0 && (
+              <Badge
+                variant={quickFilter === "issues" ? "secondary" : "destructive"}
+                className="h-4 px-1.5 text-[10px] tabular-nums"
+              >
+                {issuesCount}
+              </Badge>
+            )}
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant={quickFilter === "paused" ? "default" : "outline"}
+            aria-pressed={quickFilter === "paused"}
+            onClick={() => setQuickFilter("paused")}
+            className="h-8 gap-1.5 text-xs"
+          >
+            <span>Paused</span>
+            {pausedCount > 0 && (
+              <Badge
+                variant="secondary"
+                className="h-4 px-1.5 text-[10px] tabular-nums"
+              >
+                {pausedCount}
+              </Badge>
+            )}
+          </Button>
+        </div>
 
-      {!isLoading && monitors.length === 0 ? (
+        <SearchBar
+          value={searchInput}
+          onChange={(value) => setSearchInputDraft(value)}
+          onSearch={() => {
+            const trimmed = searchInput.trim();
+            setSearchInputDraft(null);
+            setPageState({ key: trimmed, page: 1 });
+            setSearchParams((previous) => {
+              const next = new URLSearchParams(previous);
+              if (trimmed) next.set("search", trimmed);
+              else next.delete("search");
+              return next;
+            });
+          }}
+          onClear={() => {
+            setSearchInputDraft(null);
+            setPageState({ key: "", page: 1 });
+            setSearchParams((previous) => {
+              const next = new URLSearchParams(previous);
+              next.delete("search");
+              return next;
+            });
+          }}
+          placeholder="Search by URL…"
+          totalCount={data?.total ?? 0}
+          totalLabel="total monitors"
+        />
+      </div>
+
+      {!isLoading && !isError && monitors.length === 0 ? (
         <EmptyState
           icon={Activity}
           title="No monitors found"
@@ -283,57 +410,54 @@ export function MonitorsPage() {
       ) : (
         <DataTable
           columns={columns}
-          data={monitors}
+          data={displayedMonitors}
           isLoading={isLoading}
           isError={isError}
           onRetry={refetch}
           rowKey={(m) => m.id}
-          actionsHeader={
-            <Checkbox
-              checked={isAllSelected}
-              aria-label="Select all monitors"
-              onCheckedChange={toggleAll}
-            />
+          selectedIds={visibleSelectedIdsArray}
+          onSelectionChange={handleSelectionChange}
+          emptyMessage="No monitors match this filter"
+          emptyDescription="Switch back to All monitors to see the full list."
+          emptyAction={
+            quickFilter !== "all" ? (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setQuickFilter("all")}
+              >
+                Show all monitors
+              </Button>
+            ) : undefined
           }
           renderActions={(m) => {
             const isPending =
               triggerMutation.isPending && triggerMutation.variables === m.id;
             return (
-              <div className="flex items-center gap-1">
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  className="h-8 w-8 text-muted-foreground hover:text-foreground"
-                  onClick={() => triggerMutation.mutate(m.id)}
+              <div className="flex items-center gap-0.5">
+                <ActionIconButton
+                  icon={RefreshCw}
+                  label="Trigger monitor check now"
+                  tooltip="Trigger check now"
+                  tone="primary"
+                  loading={isPending}
                   disabled={triggerMutation.isPending}
-                  title="Trigger check now"
-                  aria-label="Trigger monitor check now"
-                >
-                  <RefreshCw
-                    className={`h-4 w-4 ${isPending ? "animate-spin" : ""}`}
-                  />
-                </Button>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  className="h-8 w-8 text-muted-foreground hover:text-foreground"
+                  onClick={() => triggerMutation.mutate(m.id)}
+                />
+                <ActionIconButton
+                  icon={Pencil}
+                  label="Edit monitor"
+                  tooltip="Edit monitor"
                   onClick={() => setEditTarget(m)}
-                  title="Edit monitor"
-                  aria-label="Edit monitor"
-                >
-                  <Pencil className="h-4 w-4" />
-                </Button>
+                />
                 {isAdmin && (
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    className="h-8 w-8 text-destructive hover:text-destructive"
+                  <ActionIconButton
+                    icon={Trash2}
+                    label="Delete monitor"
+                    tooltip="Delete monitor"
+                    tone="destructive"
                     onClick={() => setDeleteTarget(m)}
-                    title="Delete monitor"
-                    aria-label="Delete monitor"
-                  >
-                    <Trash2 className="h-4 w-4" />
-                  </Button>
+                  />
                 )}
               </div>
             );

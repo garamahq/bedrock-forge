@@ -48,6 +48,16 @@ function isRcloneNotFoundError(err: unknown): boolean {
   );
 }
 
+function isTransientRcloneError(err: unknown): boolean {
+  const msg =
+    err instanceof Error
+      ? `${err.message} ${String((err as { stderr?: unknown }).stderr ?? "")}`
+      : String(err);
+  return /rateLimitExceeded|userRateLimitExceeded|Quota exceeded|429|500|502|503|Connection is closed|EOF|timeout|reset by peer|temporarily unavailable/i.test(
+    msg,
+  );
+}
+
 /**
  * RcloneService
  *
@@ -69,6 +79,10 @@ export class RcloneService {
   ) {
     this.configPath = this.config.get<string>("rclone.configPath")!;
     this.remoteName = this.config.get<string>("rclone.remoteName")!;
+  }
+
+  getConfigPath(): string {
+    return this.configPath;
   }
 
   private runWithConfigLock<T>(fn: () => Promise<T>): Promise<T> {
@@ -277,19 +291,43 @@ export class RcloneService {
       `Uploading ${localFilePath} → gdrive:${normalizedFolderId}/${filename}`,
     );
     try {
-      await execFileAsync(
-        "rclone",
-        [
-          "copyto",
-          "--config",
-          this.configPath,
-          "--drive-root-folder-id",
-          normalizedFolderId,
-          localFilePath,
-          `${this.remoteName}:${filename}`,
-        ],
-        { timeout: 2 * 60 * 60 * 1_000 }, // 2-hour max for large file uploads
-      );
+      const maxAttempts = 3;
+      for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+        try {
+          await execFileAsync(
+            "rclone",
+            [
+              "copyto",
+              "--config",
+              this.configPath,
+              "--drive-root-folder-id",
+              normalizedFolderId,
+              "--retries",
+              "5",
+              "--low-level-retries",
+              "10",
+              "--tpslimit",
+              "4",
+              "--drive-pacer-min-sleep",
+              "100ms",
+              localFilePath,
+              `${this.remoteName}:${filename}`,
+            ],
+            { timeout: 2 * 60 * 60 * 1_000 }, // 2-hour max for large file uploads
+          );
+          return `gdrive:${normalizedFolderId}/${filename}`;
+        } catch (err) {
+          if (attempt < maxAttempts && isTransientRcloneError(err)) {
+            const backoffMs = attempt * 15_000;
+            this.logger.warn(
+              `Transient rclone upload error for ${filename} (attempt ${attempt}/${maxAttempts}); retrying in ${backoffMs / 1000}s`,
+            );
+            await new Promise((resolve) => setTimeout(resolve, backoffMs));
+            continue;
+          }
+          throw err;
+        }
+      }
       return `gdrive:${normalizedFolderId}/${filename}`;
     } finally {
       await this.syncRefreshedConfig().catch(() => undefined);

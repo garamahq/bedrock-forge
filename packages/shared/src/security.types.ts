@@ -20,6 +20,7 @@ export type SecurityFindingCategory =
   | "OPEN_PORTS"
   | "WP_CONFIG"
   | "WP_USERS"
+  | "WP_DATABASE"
   | "FILE_PERMISSIONS"
   | "PHP_CONFIG"
   | "SUSPICIOUS_FILES"
@@ -47,10 +48,264 @@ export type SecurityFindingCategory =
   | "VULNERABLE_PLUGINS"
   | "ABANDONED_PLUGINS"
   | "INACTIVE_THEMES"
+  | "VULNERABLE_THEMES"
+  | "COMPOSER_VULNERABILITIES"
+  | "HTTP_HEADERS"
+  | "SSL_TLS"
+  | "DNS_SECURITY"
+  | "WEB_LOG_THREATS"
   | "CONFIG_DRIFT"
   | "BASE_DRIFT"
   | "INCIDENT"
   | "SECURE_GUARD";
+
+export type SecurityFindingIntentGroup =
+  | "active_threat"
+  | "vulnerability"
+  | "exposure"
+  | "hardening";
+
+export interface SecurityCategoryMeta {
+  label: string;
+  group: SecurityFindingIntentGroup;
+  summary: string;
+}
+
+export const SECURITY_CATEGORY_META: Record<
+  SecurityFindingCategory,
+  SecurityCategoryMeta
+> = {
+  MALWARE: {
+    label: "Malware & Webshells",
+    group: "active_threat",
+    summary: "Malicious code, backdoors, or obfuscated payloads detected on disk.",
+  },
+  MALWARE_INDICATORS: {
+    label: "Malware Indicators",
+    group: "active_threat",
+    summary: "Behavioral or file-level indicators associated with compromise.",
+  },
+  REVERSE_SHELL: {
+    label: "Reverse Shell",
+    group: "active_threat",
+    summary: "Active remote command control channel inside scripts or processes.",
+  },
+  PROCESS_ANOMALY: {
+    label: "Suspicious Process",
+    group: "active_threat",
+    summary: "Unexpected runtime process behaviour such as shells from PHP or /tmp.",
+  },
+  DELETED_EXECUTABLE: {
+    label: "Stealth Process",
+    group: "active_threat",
+    summary: "Running binary unlinked from disk — common stealth malware technique.",
+  },
+  SUSPICIOUS_FILES: {
+    label: "Suspicious Files",
+    group: "active_threat",
+    summary: "Executable PHP in uploads, hidden scripts, or tampered core files.",
+  },
+  HTACCESS: {
+    label: "Malicious .htaccess",
+    group: "active_threat",
+    summary: "Injected redirects or execution rules inside .htaccess configuration.",
+  },
+  CRON_JOBS: {
+    label: "Suspicious Cron Tasks",
+    group: "active_threat",
+    summary: "Scheduled jobs downloading external scripts or running from /tmp.",
+  },
+  INCIDENT: {
+    label: "Correlated Incident",
+    group: "active_threat",
+    summary: "Multiple related threat indicators grouped into an active incident.",
+  },
+  WEB_LOG_THREATS: {
+    label: "Web Attack Activity",
+    group: "active_threat",
+    summary: "Brute-force spikes or suspicious POST requests observed in web logs.",
+  },
+  VULNERABLE_PLUGINS: {
+    label: "Plugin Vulnerability (CVE)",
+    group: "vulnerability",
+    summary: "Installed WordPress plugin matches a known security advisory or pending fix.",
+  },
+  ABANDONED_PLUGINS: {
+    label: "Abandoned / Closed Plugin",
+    group: "vulnerability",
+    summary: "Plugin removed from WordPress.org or unmaintained for over 2 years.",
+  },
+  VULNERABLE_THEMES: {
+    label: "Theme Vulnerability (CVE)",
+    group: "vulnerability",
+    summary: "Installed WordPress theme matches a known security advisory.",
+  },
+  COMPOSER_VULNERABILITIES: {
+    label: "Composer Package CVE",
+    group: "vulnerability",
+    summary: "PHP vendor dependency in composer.lock has a published security advisory.",
+  },
+  WORDPRESS_CORE: {
+    label: "WordPress Core CVE",
+    group: "vulnerability",
+    summary: "WordPress core version has known published security vulnerabilities.",
+  },
+  CYBERPANEL: {
+    label: "Hosting Panel Security",
+    group: "vulnerability",
+    summary: "CyberPanel version posture and management port exposure.",
+  },
+  OS_UPDATES: {
+    label: "Pending OS Updates",
+    group: "vulnerability",
+    summary: "Unpatched Linux packages requiring system updates.",
+  },
+  EXPOSED_BACKUPS: {
+    label: "Exposed Backup / Dump",
+    group: "exposure",
+    summary: "Database SQL dump or archive accessible inside public web directory.",
+  },
+  VERSION_DISCLOSURE: {
+    label: "Exposed File / Info",
+    group: "exposure",
+    summary: "Sensitive file (.env, debug.log, .git) or user list reachable over HTTP.",
+  },
+  WP_USERS: {
+    label: "WordPress Admin Accounts",
+    group: "exposure",
+    summary: "New, excessive, or unexpected administrator users and application passwords.",
+  },
+  WP_DATABASE: {
+    label: "WordPress Database Security",
+    group: "exposure",
+    summary: "Risky wp_options settings, open admin registration, or injected scripts in DB.",
+  },
+  OPEN_PORTS: {
+    label: "Unexpected Open Ports",
+    group: "exposure",
+    summary: "Non-standard network ports listening on the server.",
+  },
+  LISTENING_PORTS: {
+    label: "Exposed Internal Service",
+    group: "exposure",
+    summary: "Database or cache service bound to public network interfaces.",
+  },
+  FAILED_LOGINS: {
+    label: "SSH Brute-Force Activity",
+    group: "exposure",
+    summary: "Repeated failed SSH authentication attempts from external IPs.",
+  },
+  USERS: {
+    label: "Privileged Linux Accounts",
+    group: "exposure",
+    summary: "UID 0 accounts or passwordless sudo rules on the server.",
+  },
+  SSL_TLS: {
+    label: "SSL / TLS Certificate",
+    group: "exposure",
+    summary: "Untrusted certificate chain, weak TLS protocol, or upcoming expiry.",
+  },
+  DNS_SECURITY: {
+    label: "Domain & Email DNS (SPF/DMARC)",
+    group: "hardening",
+    summary: "Missing anti-spoofing SPF/DMARC records or approaching domain expiration.",
+  },
+  HTTP_HEADERS: {
+    label: "HTTP Security Headers",
+    group: "hardening",
+    summary: "Missing browser protection headers (HSTS, CSP, X-Frame-Options, nosniff).",
+  },
+  WP_CONFIG: {
+    label: "WordPress & .env Config",
+    group: "hardening",
+    summary: "Configuration hardening for wp-config.php, Bedrock .env, debug mode, and XML-RPC.",
+  },
+  FILE_PERMISSIONS: {
+    label: "File Permissions",
+    group: "hardening",
+    summary: "Overly permissive file modes on sensitive configuration files.",
+  },
+  WORLD_WRITABLE: {
+    label: "World-Writable Files",
+    group: "hardening",
+    summary: "Files writable by any local user on the server.",
+  },
+  PHP_CONFIG: {
+    label: "PHP Runtime Hardening",
+    group: "hardening",
+    summary: "PHP version lifecycle, dangerous functions, and cross-site isolation.",
+  },
+  SSH_CONFIG: {
+    label: "SSH Daemon Hardening",
+    group: "hardening",
+    summary: "SSH authentication rules, root login policy, and key permissions.",
+  },
+  AUTHORIZED_KEYS: {
+    label: "Authorized SSH Keys",
+    group: "hardening",
+    summary: "Inventory of public SSH keys granted login access.",
+  },
+  SUCCESSFUL_LOGINS: {
+    label: "Recent SSH Logins",
+    group: "hardening",
+    summary: "Audit trail of accepted SSH sessions.",
+  },
+  FIREWALL: {
+    label: "Host Firewall",
+    group: "hardening",
+    summary: "UFW / CSF / iptables packet filtering enforcement.",
+  },
+  FAIL2BAN: {
+    label: "Fail2Ban Protection",
+    group: "hardening",
+    summary: "Automated IP banning jails for brute-force mitigation.",
+  },
+  SECURITY_TOOLS: {
+    label: "Defensive Agents",
+    group: "hardening",
+    summary: "Availability of Fail2Ban, ClamAV, UFW, and AppArmor.",
+  },
+  SUID_BINARIES: {
+    label: "SUID Binaries",
+    group: "hardening",
+    summary: "Set-UID executables capable of privilege elevation.",
+  },
+  SERVICES: {
+    label: "System Services",
+    group: "hardening",
+    summary: "Failed systemd services or non-standard unit binary paths.",
+  },
+  SYSTEM_HEALTH: {
+    label: "System Resource Health",
+    group: "hardening",
+    summary: "Disk capacity, inodes, memory pressure, NTP sync, and pending reboots.",
+  },
+  INACTIVE_PLUGINS: {
+    label: "Inactive Plugins",
+    group: "hardening",
+    summary: "Unused plugins left on disk that expand the attack surface.",
+  },
+  INACTIVE_THEMES: {
+    label: "Inactive Themes",
+    group: "hardening",
+    summary: "Unused themes left on disk that should be removed if unneeded.",
+  },
+  SECURE_GUARD: {
+    label: "Forge Secure Guard",
+    group: "hardening",
+    summary: "Bedrock Forge runtime REST protection plugin and MU watchdog.",
+  },
+  CONFIG_DRIFT: {
+    label: "Environment Drift",
+    group: "hardening",
+    summary: "Plugin or PHP configuration differences relative to project baseline.",
+  },
+  BASE_DRIFT: {
+    label: "Baseline Drift",
+    group: "exposure",
+    summary: "Changes in users, ports, services, keys, or extensions since baseline snapshot.",
+  },
+};
 
 export interface SecurityFinding {
   id: string;
@@ -159,6 +414,49 @@ export const ENVIRONMENT_SCAN_TYPES: SecurityScanType[] = [
   "BACKDOOR_SEARCH",
   "PLUGIN_AUDIT",
 ];
+
+/**
+ * Authoritative mapping from each `SecurityScanType` to the exact finding
+ * categories it exclusively produces on a given target scope, used to safely
+ * auto-resolve remediated findings without closing findings from other scan types.
+ */
+export const SCAN_TYPE_OWNED_CATEGORIES: Partial<
+  Record<SecurityScanType, SecurityFindingCategory[]>
+> = {
+  SSH_AUDIT: [
+    "SSH_CONFIG",
+    "AUTHORIZED_KEYS",
+    "FAILED_LOGINS",
+    "SUCCESSFUL_LOGINS",
+    "OPEN_PORTS",
+  ],
+  PROCESS_AUDIT: ["DELETED_EXECUTABLE", "PROCESS_ANOMALY"],
+  NETWORK_AUDIT: ["LISTENING_PORTS", "FIREWALL", "FAIL2BAN"],
+  FILESYSTEM_AUDIT: ["EXPOSED_BACKUPS"],
+  CYBERPANEL_AUDIT: ["CYBERPANEL"],
+  PHP_AUDIT: ["PHP_CONFIG"],
+  WP_AUDIT: [
+    "WP_CONFIG",
+    "FILE_PERMISSIONS",
+    "WP_USERS",
+    "WP_DATABASE",
+    "VERSION_DISCLOSURE",
+    "HTTP_HEADERS",
+    "SSL_TLS",
+    "DNS_SECURITY",
+    "EXPOSED_BACKUPS",
+  ],
+  PLUGIN_AUDIT: [
+    "INACTIVE_PLUGINS",
+    "VULNERABLE_PLUGINS",
+    "ABANDONED_PLUGINS",
+    "INACTIVE_THEMES",
+    "VULNERABLE_THEMES",
+    "WORDPRESS_CORE",
+    "COMPOSER_VULNERABILITIES",
+    "SECURE_GUARD",
+  ],
+};
 // ─── Schedule Types ──────────────────────────────────────────────────────────
 
 export type SecurityScheduleFrequency = "daily" | "weekly" | "monthly";

@@ -19,7 +19,6 @@ import {
 import {
   Card,
   CardContent,
-  CardDescription,
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
@@ -63,10 +62,7 @@ export function BillingCurrencyForm() {
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Billing Currency</CardTitle>
-        <CardDescription>
-          Controls how package prices and invoices are displayed.
-        </CardDescription>
+        <CardTitle className="text-base">Billing Currency</CardTitle>
       </CardHeader>
       <CardContent className="space-y-4">
         <div className="grid gap-4 sm:grid-cols-2">

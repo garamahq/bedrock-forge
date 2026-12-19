@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
+import { ActionIconButton } from "@/components/ui/action-icon-button";
 import { Button } from "@/components/ui/button";
 import { StatusBadge } from "@/components/ui/status-badge";
 import {
@@ -182,7 +183,7 @@ export function FailedJobsAssistant({
                   </p>
                 </div>
 
-                <div className="flex items-center gap-2 shrink-0 self-end sm:self-center">
+                <div className="flex items-center gap-1.5 shrink-0 self-end sm:self-center">
                   <Button
                     size="sm"
                     variant="default"
@@ -193,28 +194,20 @@ export function FailedJobsAssistant({
                     <RotateCcw className={`h-3.5 w-3.5 ${isRetrying ? "animate-spin" : ""}`} />
                     Retry
                   </Button>
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    className="text-muted-foreground hover:text-foreground px-2.5"
+                  <ActionIconButton
+                    icon={Terminal}
+                    label="View Raw Command"
+                    tooltip="View raw command"
                     onClick={() =>
                       setExpandedLogId(isLogExpanded ? null : job.id)
                     }
-                    title="View Raw Command"
-                    aria-label="View Raw Command"
-                  >
-                    <Terminal className="h-3.5 w-3.5" />
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    className="h-8 w-8 p-0 text-muted-foreground hover:text-foreground"
+                  />
+                  <ActionIconButton
+                    icon={X}
+                    label="Dismiss"
+                    tooltip="Dismiss"
                     onClick={() => handleDismiss(job.id)}
-                    title="Dismiss"
-                    aria-label="Dismiss"
-                  >
-                    <X className="h-3.5 w-3.5" />
-                  </Button>
+                  />
                 </div>
               </div>
 

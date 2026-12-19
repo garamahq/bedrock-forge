@@ -13,6 +13,7 @@ import {
   WpCliBuilder,
   resolveBestEffortPhpBinary,
 } from "@bedrock-forge/shared";
+import { resolveRemoteScriptsDir } from "@bedrock-forge/shared/remote-scripts";
 import { WpActionsRepository } from "./wp-actions.repository";
 import { ServersService } from "../servers/servers.service";
 import { JobOrchestratorService } from "../job-executions/job-orchestrator.service";
@@ -152,7 +153,7 @@ export class WpActionsService {
 
   async getDebugStatus(envId: number) {
     const { executor, env } = await this.connectToEnv(envId);
-    const scriptsPath = join(__dirname, "../../../../worker/scripts");
+    const scriptsPath = resolveRemoteScriptsDir(__dirname);
     const remoteScript = `/tmp/wp_debug_status_${Date.now()}.php`;
     await executor.pushFile({
       remotePath: remoteScript,
@@ -179,7 +180,7 @@ export class WpActionsService {
 
   async getLogs(envId: number, query: WpLogsQueryDto) {
     const { executor, env } = await this.connectToEnv(envId);
-    const scriptsPath = join(__dirname, "../../../../worker/scripts");
+    const scriptsPath = resolveRemoteScriptsDir(__dirname);
     const remoteScript = `/tmp/wp_logs_${Date.now()}.php`;
     await executor.pushFile({
       remotePath: remoteScript,
@@ -209,7 +210,7 @@ export class WpActionsService {
 
   async getCron(envId: number) {
     const { executor, env } = await this.connectToEnv(envId);
-    const scriptsPath = join(__dirname, "../../../../worker/scripts");
+    const scriptsPath = resolveRemoteScriptsDir(__dirname);
     const remoteScript = `/tmp/wp_cron_${Date.now()}.php`;
     await executor.pushFile({
       remotePath: remoteScript,

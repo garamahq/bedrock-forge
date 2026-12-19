@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import { Link } from "react-router-dom";
 import { api } from "@/lib/api-client";
+import { ActionIconButton } from "@/components/ui/action-icon-button";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/EmptyState";
@@ -311,7 +312,6 @@ export function ProblemsPage() {
     <div className="space-y-5">
       <PageHeader
         title="Work Queue"
-        description="Open operational issues and security findings, linked directly to their source records."
         icon={<ShieldAlert className="h-4 w-4" />}
       />
 
@@ -629,24 +629,25 @@ export function ProblemsPage() {
                       )}
                     </div>
                   </div>
-                  <div className="flex items-center gap-2 shrink-0 self-end sm:self-center">
+                  <div className="flex items-center gap-1 shrink-0 self-end sm:self-center">
                     {isSecurityItem && (
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="sm"
-                        disabled={dismissingId === item.id}
+                      <ActionIconButton
+                        icon={Ban}
+                        label="Mark as false positive"
+                        tooltip="Mark as false positive"
+                        tone="warning"
+                        loading={dismissingId === item.id}
                         onClick={() => dismissMutation.mutate(item)}
-                        className="text-muted-foreground hover:text-foreground"
-                        title="Mark as false positive"
-                      >
-                        <Ban className="h-3.5 w-3.5 mr-1.5" aria-hidden="true" />
-                        False Positive
-                      </Button>
+                      />
                     )}
-                    <Button asChild variant="outline" size="sm">
-                      <Link to={item.href}>Review</Link>
-                    </Button>
+                    <ActionIconButton
+                      variant="outline"
+                      icon={ExternalLink}
+                      label="Review"
+                      tooltip="Open & review"
+                      tone="primary"
+                      to={item.href}
+                    />
                   </div>
                 </div>
               );

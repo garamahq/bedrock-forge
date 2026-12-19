@@ -1,7 +1,13 @@
 import { useState, useEffect } from "react";
-import { useParams, useNavigate, useSearchParams } from "react-router-dom";
+import {
+  Link,
+  useParams,
+  useNavigate,
+  useSearchParams,
+} from "react-router-dom";
 import { useAuthStore } from "@/store/auth.store";
 import { PageHeader } from "@/components/crud";
+import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   Key,
@@ -10,6 +16,8 @@ import {
   Puzzle,
   Database,
   CircleDollarSign,
+  ClipboardCheck,
+  FileBarChart,
   Settings as SettingsIcon,
 } from "lucide-react";
 
@@ -94,7 +102,6 @@ export function SettingsPage() {
       <div className="space-y-6 w-full">
         <PageHeader
           title="Settings"
-          description="Manage your account profile, password, and two-factor authentication."
           icon={<SettingsIcon className="h-4 w-4" />}
         />
         {requestedIntegrations && (
@@ -113,9 +120,21 @@ export function SettingsPage() {
     <div className="space-y-6 w-full">
       <PageHeader
         title="Settings"
-        description="Configure platform integrations, automation schedules, custom plugin catalogs, and system backups."
         icon={<SettingsIcon className="h-4 w-4" />}
-      />
+      >
+        <Button variant="outline" size="sm" asChild>
+          <Link to="/audit-logs">
+            <ClipboardCheck className="h-3.5 w-3.5 mr-1.5" />
+            Audit Logs
+          </Link>
+        </Button>
+        <Button variant="outline" size="sm" asChild>
+          <Link to="/reports">
+            <FileBarChart className="h-3.5 w-3.5 mr-1.5" />
+            Reports
+          </Link>
+        </Button>
+      </PageHeader>
 
       <div className="md:hidden max-w-sm space-y-1.5">
         <Label

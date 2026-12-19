@@ -230,9 +230,9 @@ export function DataTable<T>({
   }, [data, onSelectionChange, rowKey, selectedIds]);
 
   return (
-    <div className="bg-card border border-border/75 rounded-xl overflow-hidden shadow-2xs">
+    <div className="bg-card border border-border rounded-xl overflow-hidden shadow-2xs">
       {tableId && (
-        <div className="flex justify-end px-4 py-2 border-b border-border/40 bg-muted/20">
+        <div className="flex justify-end px-4 py-2 border-b border-border/60 bg-muted/40">
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button variant="outline" size="sm" className="h-8 text-xs border-border/60 hover:bg-muted/60">

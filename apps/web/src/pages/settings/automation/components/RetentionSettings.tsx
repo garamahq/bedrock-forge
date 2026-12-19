@@ -13,7 +13,6 @@ import {
   CardContent,
   CardHeader,
   CardTitle,
-  CardDescription,
 } from "@/components/ui/card";
 
 interface RetentionSettingsProps {
@@ -31,18 +30,11 @@ export function RetentionSettings({
 }: RetentionSettingsProps) {
   return (
     <Card className="overflow-hidden">
-      <CardHeader className="bg-muted/40 pb-4">
-        <div className="flex items-center gap-3">
-          <div className="p-2 bg-info/10 rounded-lg">
-            <Clock className="h-5 w-5 text-info" />
-          </div>
-          <div>
-            <CardTitle className="text-lg">Retention & Cleanup</CardTitle>
-            <CardDescription>
-              Automated housekeeping to keep your storage and logs clean.
-            </CardDescription>
-          </div>
-        </div>
+      <CardHeader className="pb-3 border-b border-border/50">
+        <CardTitle className="text-base flex items-center gap-2">
+          <Clock className="h-4 w-4 text-primary" />
+          Retention &amp; Cleanup
+        </CardTitle>
       </CardHeader>
       <CardContent className="pt-6 space-y-6">
         <div className="space-y-3">
@@ -79,10 +71,10 @@ export function RetentionSettings({
                       onUpdate("monitor_log_retention_days", val);
                     }
                   }}
-                  className="w-24 h-9 pr-12 text-right font-mono text-xs"
+                  className="w-24 h-9 pr-14 text-right font-mono text-xs tabular-nums"
                 />
-                <span className="absolute right-3 top-1/2 -translate-y-1/2 text-[10px] font-bold text-muted-foreground pointer-events-none">
-                  DAYS
+                <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs font-medium text-muted-foreground pointer-events-none">
+                  days
                 </span>
               </div>
             </div>

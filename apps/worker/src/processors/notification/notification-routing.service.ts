@@ -1,4 +1,7 @@
-import { Injectable, Logger } from "@nestjs/common";
+import { Injectable, Logger, Optional } from "@nestjs/common";
+import { InjectQueue } from "@nestjs/bullmq";
+import type { Queue } from "bullmq";
+import { QUEUES } from "@bedrock-forge/shared";
 import { PrismaService } from "../../prisma/prisma.service";
 
 export type NotificationSeverity = "critical" | "high" | "medium" | "low";
@@ -33,8 +36,16 @@ const FAILURE_EVENT_TO_GROUP: Record<string, string> = {
   "monitor.down": "monitor",
   "monitor.degraded": "monitor",
   "monitor.dns_failed": "monitor",
+  "domain.expiring": "domain",
   "security.critical_found": "security",
   "security.high_found": "security",
+  "security.attack_detected": "security-attack",
+  "security.incident_detected": "security-incident",
+  "security.watcher_offline": "security-watcher",
+  "security.wpscan_key_warning": "security-wpscan-key",
+  "server.resource_critical": "server-resource",
+  "server.hardware_degraded": "server-hardware",
+  "server.updates_pending": "server-updates",
 };
 
 const RECOVERY_EVENT_TO_GROUP: Record<string, string> = {
@@ -55,16 +66,26 @@ const IMMEDIATE_EVENTS = new Set<string>([
   "monitor.degraded",
   "monitor.dns_failed",
   "monitor.ssl_expiry",
+  "domain.expiring",
   "invoice.overdue",
   "security.critical_found",
   "security.high_found",
   "security.attack_detected",
   "security.webshell_detected",
   "security.incident_detected",
+  "security.watcher_offline",
+  "security.baseline_drift",
+  "security.process_anomaly",
   "security.ssh_failed_login_spike",
   "security.new_ssh_key",
   "security.new_privileged_user",
   "security.finding_resolved",
+  "security.wpscan_key_warning",
+  "server.rebooted",
+  "server.updates_pending",
+  "server.resource_critical",
+  "server.hardware_degraded",
+  "maintenance.completed",
 ]);
 
 function readPositiveId(value: unknown): number | null {
@@ -83,7 +104,61 @@ export class NotificationRoutingService {
   private readonly resourceStates = new Map<string, ResourceAlertState>();
   private readonly digestBuffer: DigestEntry[] = [];
 
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    @Optional()
+    @InjectQueue(QUEUES.NOTIFICATIONS)
+    private readonly notifQueue?: Queue,
+  ) {}
+
+  private async readResourceState(
+    resourceKey: string,
+  ): Promise<ResourceAlertState | undefined> {
+    const inMem = this.resourceStates.get(resourceKey);
+    if (!this.notifQueue?.client) return inMem;
+    try {
+      const redis = (await this.notifQueue.client) as unknown as {
+        get?: (k: string) => Promise<string | null>;
+      } | null;
+      if (typeof redis?.get !== "function") return inMem;
+      const raw = await redis.get(`forge:notif:state:${resourceKey}`);
+      if (!raw) return inMem;
+      const parsed = JSON.parse(raw) as ResourceAlertState;
+      if (
+        parsed &&
+        (parsed.status === "OPEN" || parsed.status === "RESOLVED") &&
+        typeof parsed.lastAlertAt === "number"
+      ) {
+        this.resourceStates.set(resourceKey, parsed);
+        return parsed;
+      }
+    } catch {
+      // Fallback to in-memory state if Redis is unavailable
+    }
+    return inMem;
+  }
+
+  private async writeResourceState(
+    resourceKey: string,
+    state: ResourceAlertState,
+  ): Promise<void> {
+    this.resourceStates.set(resourceKey, state);
+    if (!this.notifQueue?.client) return;
+    try {
+      const redis = (await this.notifQueue.client) as unknown as {
+        set?: (...args: unknown[]) => Promise<unknown>;
+      } | null;
+      if (typeof redis?.set !== "function") return;
+      await redis.set(
+        `forge:notif:state:${resourceKey}`,
+        JSON.stringify(state),
+        "PX",
+        24 * 3600_000,
+      );
+    } catch {
+      // Non-fatal; in-memory state remains updated
+    }
+  }
 
   classifySeverity(
     eventType: string,
@@ -93,6 +168,7 @@ export class NotificationRoutingService {
       eventType === "security.critical_found" ||
       eventType === "security.attack_detected" ||
       eventType === "security.webshell_detected" ||
+      eventType === "server.hardware_degraded" ||
       eventType === "monitor.down"
     ) {
       return "critical";
@@ -123,11 +199,50 @@ export class NotificationRoutingService {
       return monitorId ? `monitor:${monitorId}` : null;
     }
 
-    if (group === "security") {
+    if (group === "domain") {
+      const domainId = readPositiveId(payload.domainId);
+      return domainId ? `domain:${domainId}` : null;
+    }
+
+    if (group === "security-wpscan-key") {
+      return "security:wpscan-key";
+    }
+
+    if (
+      group === "server-resource" ||
+      group === "server-hardware" ||
+      group === "server-updates"
+    ) {
+      const serverId = readPositiveId(payload.serverId);
+      return serverId ? `${group}:server:${serverId}` : null;
+    }
+
+    if (group === "security-attack") {
+      const attackerIp =
+        typeof payload.attackerIp === "string" && payload.attackerIp.trim()
+          ? payload.attackerIp.trim()
+          : null;
+      if (attackerIp) return `security-attack:ip:${attackerIp}`;
       const serverId = readPositiveId(payload.serverId);
       const envId = readPositiveId(payload.environmentId);
-      if (serverId) return `security:server:${serverId}`;
-      if (envId) return `security:env:${envId}`;
+      if (serverId) return `security-attack:server:${serverId}`;
+      if (envId) return `security-attack:env:${envId}`;
+      return "security-attack:global";
+    }
+
+    if (
+      group === "security" ||
+      group === "security-incident" ||
+      group === "security-watcher"
+    ) {
+      const incidentId = readPositiveId(payload.incidentId);
+      if (group === "security-incident" && incidentId) {
+        return `security-incident:${incidentId}`;
+      }
+      const serverId = readPositiveId(payload.serverId);
+      const envId = readPositiveId(payload.environmentId);
+      if (serverId) return `${group}:server:${serverId}`;
+      if (envId) return `${group}:env:${envId}`;
       return null;
     }
 
@@ -221,7 +336,10 @@ export class NotificationRoutingService {
     const isFailure = eventType in FAILURE_EVENT_TO_GROUP;
     const isRecoveryEvent = eventType in RECOVERY_EVENT_TO_GROUP;
 
-    if (await this.isWithinMaintenanceWindow(payload, new Date(nowMs))) {
+    if (
+      eventType !== "maintenance.completed" &&
+      (await this.isWithinMaintenanceWindow(payload, new Date(nowMs)))
+    ) {
       this.logger.debug(
         `Suppressing ${eventType} due to active maintenance window`,
       );
@@ -248,7 +366,7 @@ export class NotificationRoutingService {
             );
       const cooldownMs = cooldownMinutes * 60_000;
 
-      const prev = this.resourceStates.get(resourceKey);
+      const prev = await this.readResourceState(resourceKey);
       if (
         prev &&
         prev.status === "OPEN" &&
@@ -267,16 +385,16 @@ export class NotificationRoutingService {
         };
       }
 
-      this.resourceStates.set(resourceKey, {
+      await this.writeResourceState(resourceKey, {
         status: "OPEN",
         lastEventType: eventType,
         lastAlertAt: nowMs,
       });
     } else if (resourceKey && isRecoveryEvent) {
-      const prev = this.resourceStates.get(resourceKey);
+      const prev = await this.readResourceState(resourceKey);
       if (prev && prev.status === "OPEN") {
         isRecovery = true;
-        this.resourceStates.set(resourceKey, {
+        await this.writeResourceState(resourceKey, {
           status: "RESOLVED",
           lastEventType: eventType,
           lastAlertAt: nowMs,

@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Bell, Clock, Plus } from "lucide-react";
+import { Bell, Clock, Pencil, Plus } from "lucide-react";
+import { ActionIconButton } from "@/components/ui/action-icon-button";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { api } from "@/lib/api-client";
@@ -182,9 +183,18 @@ function ServerScheduleRow({
         </Button>
       </td>
       <td className="px-3 py-2 text-right">
-        <Button variant="ghost" size="sm" className="h-7 px-2" onClick={onEdit}>
-          {schedule ? "Edit" : <Plus className="h-3.5 w-3.5" />}
-        </Button>
+        <ActionIconButton
+          size="xs"
+          icon={schedule ? Pencil : Plus}
+          label={
+            schedule
+              ? `Edit scan schedule for ${server.name}`
+              : `Configure scan schedule for ${server.name}`
+          }
+          tooltip={schedule ? "Edit schedule" : "Configure schedule"}
+          tone={schedule ? "neutral" : "primary"}
+          onClick={onEdit}
+        />
       </td>
     </tr>
   );
@@ -325,9 +335,18 @@ function EnvironmentScheduleRow({
         )}
       </td>
       <td className="px-3 py-2 text-right">
-        <Button variant="ghost" size="sm" className="h-7 px-2" onClick={onEdit}>
-          {schedule ? "Edit" : <Plus className="h-3.5 w-3.5" />}
-        </Button>
+        <ActionIconButton
+          size="xs"
+          icon={schedule ? Pencil : Plus}
+          label={
+            schedule
+              ? `Edit scan schedule for ${env.project.name} ${env.type}`
+              : `Configure scan schedule for ${env.project.name} ${env.type}`
+          }
+          tooltip={schedule ? "Edit schedule" : "Configure schedule"}
+          tone={schedule ? "neutral" : "primary"}
+          onClick={onEdit}
+        />
       </td>
     </tr>
   );

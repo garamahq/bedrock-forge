@@ -1,6 +1,5 @@
 import { BadRequestException, Injectable, Logger } from "@nestjs/common";
-import { existsSync, readFileSync } from "fs";
-import { resolve } from "path";
+import { readFileSync } from "fs";
 import { createRemoteExecutor } from "@bedrock-forge/remote-executor";
 import {
   ExtensionManagement,
@@ -10,6 +9,7 @@ import {
   VersionDiffStatus,
   resolveBestEffortPhpBinary,
 } from "@bedrock-forge/shared";
+import { resolveRemoteScriptPath } from "@bedrock-forge/shared/remote-scripts";
 import { SyncRepository } from "./sync.repository";
 import { ServersService } from "../servers/servers.service";
 import { UpdatesCompareDto } from "./dto/sync.dto";
@@ -60,16 +60,7 @@ function shellQuote(value: string): string {
 }
 
 function resolveCompareScriptPath(): string {
-  const candidates = [
-    resolve(__dirname, "../../../../../apps/worker/scripts/updates-compare.php"),
-    resolve(__dirname, "../../../../worker/scripts/updates-compare.php"),
-    resolve(process.cwd(), "apps/worker/scripts/updates-compare.php"),
-    resolve(process.cwd(), "../worker/scripts/updates-compare.php"),
-  ];
-  for (const path of candidates) {
-    if (existsSync(path)) return path;
-  }
-  throw new Error("Could not locate updates-compare.php script");
+  return resolveRemoteScriptPath("updates-compare.php", __dirname);
 }
 
 function normalizeVersionParts(raw: string): number[] | null {

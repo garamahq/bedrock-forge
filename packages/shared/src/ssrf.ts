@@ -296,8 +296,27 @@ export async function postSafeWebhook(
           "Content-Length": Buffer.byteLength(options.body, "utf8"),
         },
         timeout: timeoutMs,
-        lookup: (_hostname, _opts, cb) => {
-          cb(null, target.address, target.family);
+        lookup: (_hostname, lookupOpts, cb) => {
+          const wantsAll =
+            typeof lookupOpts === "object" &&
+            lookupOpts !== null &&
+            Boolean((lookupOpts as { all?: boolean }).all);
+          if (wantsAll) {
+            (
+              cb as (
+                err: NodeJS.ErrnoException | null,
+                addresses: Array<{ address: string; family: number }>,
+              ) => void
+            )(null, [{ address: target.address, family: target.family }]);
+            return;
+          }
+          (
+            cb as (
+              err: NodeJS.ErrnoException | null,
+              address: string,
+              family: number,
+            ) => void
+          )(null, target.address, target.family);
         },
       },
       (res) => {

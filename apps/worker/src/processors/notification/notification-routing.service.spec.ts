@@ -178,4 +178,31 @@ describe("NotificationRoutingService & NotificationProcessor", () => {
 
     spy.mockRestore();
   });
+
+  it("deduplicates repeated cross-server security.attack_detected alerts by attackerIp within cooldown", async () => {
+    const t0 = 1_700_000_000_000;
+
+    const first = await routing.evaluate(
+      "security.attack_detected",
+      { attackerIp: "203.0.113.55", cooldownMinutes: 30 },
+      t0,
+    );
+    expect(first.deliver).toBe(true);
+    expect(first.resourceKey).toBe("security-attack:ip:203.0.113.55");
+
+    const repeated = await routing.evaluate(
+      "security.attack_detected",
+      { attackerIp: "203.0.113.55", cooldownMinutes: 30 },
+      t0 + 5 * 60_000,
+    );
+    expect(repeated.deliver).toBe(false);
+    expect(repeated.suppressedReason).toBe("cooldown");
+
+    const otherIp = await routing.evaluate(
+      "security.attack_detected",
+      { attackerIp: "198.51.100.77", cooldownMinutes: 30 },
+      t0 + 5 * 60_000,
+    );
+    expect(otherIp.deliver).toBe(true);
+  });
 });

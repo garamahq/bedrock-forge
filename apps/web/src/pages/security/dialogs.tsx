@@ -249,7 +249,7 @@ export function HardenDialog({
 
               {groupedActions.map((group) => (
                 <div key={group.group} className="space-y-2">
-                  <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                  <p className="text-xs font-semibold text-muted-foreground">
                     {group.label}
                   </p>
                   {group.actions.map((a) => (

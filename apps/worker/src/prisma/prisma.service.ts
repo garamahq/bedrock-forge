@@ -48,6 +48,9 @@ export class PrismaService
     const pool = wrapPgPoolSequentialClientQueries(
       new pg.Pool({
         connectionString: process.env.DATABASE_URL ?? "",
+        max: Number(process.env.PG_POOL_MAX ?? 15),
+        idleTimeoutMillis: 30_000,
+        connectionTimeoutMillis: 5_000,
       }),
     );
     const adapter = new PrismaPg(pool);

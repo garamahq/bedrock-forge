@@ -18,7 +18,7 @@ export class CreateChannelDto {
 
   @IsOptional()
   @IsString()
-  @IsIn(["slack", "google_chat", "webhook", "discord"])
+  @IsIn(["slack", "google_chat", "webhook", "discord", "telegram"])
   type?: string;
 
   @IsOptional()
@@ -48,6 +48,24 @@ export class CreateChannelDto {
   @MaxLength(500)
   webhook_secret?: string;
 
+  /** Telegram Bot API token issued by @BotFather */
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  telegram_bot_token?: string;
+
+  /** Telegram destination chat ID (user, group -100..., or @channelusername) */
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  telegram_chat_id?: string;
+
+  /** Optional Telegram supergroup topic message_thread_id */
+  @IsOptional()
+  @IsString()
+  @MaxLength(64)
+  telegram_thread_id?: string;
+
   @IsArray()
   @IsString({ each: true })
   events!: string[];
@@ -58,3 +76,27 @@ export class CreateChannelDto {
 }
 
 export class UpdateChannelDto extends PartialType(CreateChannelDto) {}
+
+export class TestTelegramInlineDto {
+  @IsString()
+  @MinLength(10)
+  @MaxLength(500)
+  telegram_bot_token!: string;
+
+  @IsString()
+  @MinLength(2)
+  @MaxLength(100)
+  telegram_chat_id!: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(64)
+  telegram_thread_id?: string;
+}
+
+export class VerifyTelegramBotDto {
+  @IsString()
+  @MinLength(10)
+  @MaxLength(500)
+  telegram_bot_token!: string;
+}

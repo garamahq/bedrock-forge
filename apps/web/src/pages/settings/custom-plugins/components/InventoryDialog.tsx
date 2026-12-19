@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Loader2, AlertTriangle, Play, Trash2 } from "lucide-react";
+import { ActionIconButton } from "@/components/ui/action-icon-button";
 import { AlertDialog } from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -128,7 +129,7 @@ export function InventoryDialog({
               <div className="flex items-center gap-2 shrink-0">
                 <Button
                   size="sm"
-                  className="bg-emerald-600 hover:bg-emerald-700 text-white gap-1.5 transition-all shadow-sm"
+                  className="gap-1.5"
                   disabled={
                     installableSelected.length === 0 ||
                     bulkInstallMutation.isPending
@@ -201,12 +202,12 @@ export function InventoryDialog({
                           aria-label="Select all environments"
                         />
                       </th>
-                      <th className="text-left px-4 py-3 font-semibold text-xs text-muted-foreground uppercase tracking-wider">Environment</th>
-                      <th className="text-left px-4 py-3 font-semibold text-xs text-muted-foreground uppercase tracking-wider">Status</th>
-                      <th className="text-left px-4 py-3 font-semibold text-xs text-muted-foreground uppercase tracking-wider">Version</th>
-                      <th className="text-left px-4 py-3 font-semibold text-xs text-muted-foreground uppercase tracking-wider">Latest</th>
-                      <th className="text-left px-4 py-3 font-semibold text-xs text-muted-foreground uppercase tracking-wider">Last Scan</th>
-                      <th className="w-24 px-4 py-3 text-right font-semibold text-xs text-muted-foreground uppercase tracking-wider">Action</th>
+                      <th className="text-left px-4 py-3 font-medium text-xs text-muted-foreground">Environment</th>
+                      <th className="text-left px-4 py-3 font-medium text-xs text-muted-foreground">Status</th>
+                      <th className="text-left px-4 py-3 font-medium text-xs text-muted-foreground">Version</th>
+                      <th className="text-left px-4 py-3 font-medium text-xs text-muted-foreground">Latest</th>
+                      <th className="text-left px-4 py-3 font-medium text-xs text-muted-foreground">Last Scan</th>
+                      <th className="w-24 px-4 py-3 text-right font-medium text-xs text-muted-foreground">Action</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y">
@@ -261,7 +262,7 @@ export function InventoryDialog({
                                       ? "info"
                                       : "outline"
                               }
-                              className="capitalize font-semibold text-[10px] px-1.5 py-0.5"
+                              className="capitalize font-medium text-xs px-1.5 py-0.5"
                             >
                               {row.outdated ? "outdated" : row.status}
                             </Badge>
@@ -278,15 +279,13 @@ export function InventoryDialog({
                               : "Never"}
                           </td>
                           <td className="px-4 py-3 text-right">
-                            {isMutatingThis ? (
-                              <div className="inline-flex justify-end pr-3">
-                                <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />
-                              </div>
-                            ) : row.installed ? (
-                              <Button
-                                size="sm"
-                                variant="ghost"
-                                className="h-8 text-xs text-destructive hover:bg-destructive/5 hover:text-destructive gap-1 px-2.5"
+                            {row.installed ? (
+                              <ActionIconButton
+                                icon={Trash2}
+                                label={`Uninstall ${plugin.name} from ${row.environment.project.name} (${row.environment.type})`}
+                                tooltip="Uninstall"
+                                tone="destructive"
+                                loading={isMutatingThis}
                                 onClick={() =>
                                   setUninstallConfirm({
                                     mode: "single",
@@ -294,25 +293,21 @@ export function InventoryDialog({
                                     label: `${row.environment.project.name} (${row.environment.type})`,
                                   })
                                 }
-                              >
-                                <Trash2 className="h-3.5 w-3.5" />
-                                Uninstall
-                              </Button>
+                              />
                             ) : (
-                              <Button
-                                size="sm"
-                                variant="ghost"
-                                className="h-8 text-xs text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-950/20 hover:text-emerald-700 gap-1 px-2.5"
+                              <ActionIconButton
+                                icon={Play}
+                                label={`Install ${plugin.name} on ${row.environment.project.name} (${row.environment.type})`}
+                                tooltip="Install"
+                                tone="primary"
+                                loading={isMutatingThis}
                                 onClick={() =>
                                   installMutation.mutate({
                                     envId: row.environment.id,
                                     pluginId: plugin.id,
                                   })
                                 }
-                              >
-                                <Play className="h-3 w-3 fill-current" />
-                                Install
-                              </Button>
+                              />
                             )}
                           </td>
                         </tr>

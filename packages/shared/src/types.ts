@@ -436,10 +436,19 @@ export const NOTIFICATION_EVENTS = {
     "monitor.ssl_expiry",
     "monitor.dns_failed",
     "monitor.keyword_missing",
+    "domain.expiring",
   ],
   billing: ["invoice.created", "invoice.overdue"],
   users: ["user.registered", "user.login"],
-  servers: ["server.created", "server.deleted"],
+  servers: [
+    "server.created",
+    "server.deleted",
+    "server.rebooted",
+    "server.updates_pending",
+    "server.resource_critical",
+    "server.hardware_degraded",
+    "maintenance.completed",
+  ],
   reports: ["report.weekly"],
   security: [
     "security.critical_found",
@@ -457,6 +466,8 @@ export const NOTIFICATION_EVENTS = {
     "security.new_ssh_key",
     "security.new_privileged_user",
     "security.finding_resolved",
+    "security.wpscan_key_warning",
+    "config.drift_detected",
   ],
 } as const;
 
@@ -474,12 +485,18 @@ export type NotificationEventType =
   | "monitor.ssl_expiry"
   | "monitor.dns_failed"
   | "monitor.keyword_missing"
+  | "domain.expiring"
   | "invoice.created"
   | "invoice.overdue"
   | "user.registered"
   | "user.login"
   | "server.created"
   | "server.deleted"
+  | "server.rebooted"
+  | "server.updates_pending"
+  | "server.resource_critical"
+  | "server.hardware_degraded"
+  | "maintenance.completed"
   | "report.weekly"
   | "security.critical_found"
   | "security.high_found"
@@ -495,7 +512,213 @@ export type NotificationEventType =
   | "security.webshell_detected"
   | "security.new_ssh_key"
   | "security.new_privileged_user"
-  | "security.finding_resolved";
+  | "security.finding_resolved"
+  | "security.wpscan_key_warning"
+  | "config.drift_detected";
+
+export const NOTIFICATION_EVENT_LABELS: Record<
+  NotificationEventType,
+  { label: string; description: string; recommendedSecurity?: boolean }
+> = {
+  "backup.completed": {
+    label: "Backup Completed",
+    description: "Scheduled or manual backup finished successfully.",
+  },
+  "backup.failed": {
+    label: "Backup Failed",
+    description: "A site or system backup encountered an error.",
+    recommendedSecurity: true,
+  },
+  "plugin-scan.completed": {
+    label: "Plugin Inventory Scanned",
+    description: "Plugin version scan finished for an environment.",
+  },
+  "plugin-update.completed": {
+    label: "Plugin Updates Applied",
+    description: "Automated or manual plugin updates succeeded.",
+  },
+  "plugin-update.failed": {
+    label: "Plugin Update Failed / Rolled Back",
+    description: "Plugin update failed health verification or Composer install.",
+    recommendedSecurity: true,
+  },
+  "sync.completed": {
+    label: "Environment Sync Completed",
+    description: "Clone or push operation between environments succeeded.",
+  },
+  "sync.failed": {
+    label: "Environment Sync Failed",
+    description: "Clone or push operation failed.",
+  },
+  "monitor.down": {
+    label: "Website Down",
+    description: "Site failed HTTP health or PHP fatal-error check.",
+    recommendedSecurity: true,
+  },
+  "monitor.up": {
+    label: "Website Recovered",
+    description: "Previously offline site passed recovery verification.",
+    recommendedSecurity: true,
+  },
+  "monitor.degraded": {
+    label: "Website Slow (Degraded)",
+    description: "Site responded slower than the 5-second threshold.",
+  },
+  "monitor.ssl_expiry": {
+    label: "SSL Certificate Expiring",
+    description: "TLS certificate is approaching its expiration threshold.",
+    recommendedSecurity: true,
+  },
+  "monitor.dns_failed": {
+    label: "DNS Resolution Failed",
+    description: "Domain hostname failed to resolve during monitoring.",
+    recommendedSecurity: true,
+  },
+  "monitor.keyword_missing": {
+    label: "Expected Page Keyword Missing",
+    description: "Configured verification text was missing from page HTML.",
+  },
+  "domain.expiring": {
+    label: "Domain Registration Expiring (WHOIS)",
+    description: "Domain ownership registration is approaching expiration.",
+    recommendedSecurity: true,
+  },
+  "invoice.created": {
+    label: "Invoice Created",
+    description: "New client billing invoice generated.",
+  },
+  "invoice.overdue": {
+    label: "Invoice Overdue",
+    description: "Unpaid invoice passed its due date.",
+  },
+  "user.registered": {
+    label: "Forge User Registered",
+    description: "A new operator or client user account was created.",
+  },
+  "user.login": {
+    label: "Forge User Login",
+    description: "User signed in to the Bedrock Forge dashboard.",
+  },
+  "server.created": {
+    label: "Server Added",
+    description: "New managed Linux server registered in Forge.",
+  },
+  "server.deleted": {
+    label: "Server Removed",
+    description: "Managed server deleted from Forge.",
+  },
+  "server.rebooted": {
+    label: "Server Rebooted",
+    description: "Managed server rebooted (planned or unexpected uptime reset).",
+    recommendedSecurity: true,
+  },
+  "server.updates_pending": {
+    label: "Server Updates / Reboot Required",
+    description: "Pending OS security packages or kernel reboot required.",
+    recommendedSecurity: true,
+  },
+  "server.resource_critical": {
+    label: "Server Resource / Service Critical",
+    description: "CPU, RAM, Swap, Disk, or failed systemd service crossed critical threshold.",
+    recommendedSecurity: true,
+  },
+  "server.hardware_degraded": {
+    label: "Server RAID / Disk Hardware Degraded",
+    description: "Software RAID array degraded ([U_]) or SMART disk failure detected.",
+    recommendedSecurity: true,
+  },
+  "maintenance.completed": {
+    label: "Maintenance Window Completed",
+    description: "Final post-maintenance health summary after scheduled server or site work.",
+    recommendedSecurity: true,
+  },
+  "report.weekly": {
+    label: "Weekly Operations Digest",
+    description: "Summary report of backups, uptime, and security posture.",
+  },
+  "security.critical_found": {
+    label: "Critical Security Threat / CVE",
+    description: "Critical vulnerability, malware, or exposure detected.",
+    recommendedSecurity: true,
+  },
+  "security.high_found": {
+    label: "High-Severity Security Issue",
+    description: "High-risk CVE or misconfiguration detected.",
+    recommendedSecurity: true,
+  },
+  "security.scan_completed": {
+    label: "Security Scan Completed (Clean/Low)",
+    description: "Routine scan finished without critical or high findings.",
+  },
+  "security.attack_detected": {
+    label: "Coordinated Attack / Mass Infection",
+    description: "Cross-site malware wave or multi-target attack pattern.",
+    recommendedSecurity: true,
+  },
+  "security.ssh_login": {
+    label: "Accepted SSH Login",
+    description: "Someone logged into a managed server over SSH.",
+  },
+  "security.ssh_failed_login_spike": {
+    label: "SSH Brute-Force Spike",
+    description: "Burst of failed SSH login attempts from an external IP.",
+    recommendedSecurity: true,
+  },
+  "security.file_changes": {
+    label: "Sensitive File Modified",
+    description: "Changes detected in watched SSH, cron, or WordPress files.",
+    recommendedSecurity: true,
+  },
+  "security.incident_detected": {
+    label: "Correlated Security Incident",
+    description: "Multiple threat signals correlated into an active incident.",
+    recommendedSecurity: true,
+  },
+  "security.watcher_offline": {
+    label: "Security Watcher Offline",
+    description: "Server threat watcher stopped reporting heartbeats.",
+    recommendedSecurity: true,
+  },
+  "security.baseline_drift": {
+    label: "Security Baseline Drift",
+    description: "Server or WordPress state drifted from approved baseline.",
+    recommendedSecurity: true,
+  },
+  "security.process_anomaly": {
+    label: "Anomalous Server Process",
+    description: "Process running from /tmp or shell spawned by PHP.",
+    recommendedSecurity: true,
+  },
+  "security.webshell_detected": {
+    label: "Webshell Backdoor Detected",
+    description: "Definitive webshell or backdoor script detected.",
+    recommendedSecurity: true,
+  },
+  "security.new_ssh_key": {
+    label: "New Authorized SSH Key",
+    description: "New SSH public key added to root or user authorized_keys.",
+    recommendedSecurity: true,
+  },
+  "security.new_privileged_user": {
+    label: "New Admin / Privileged Account",
+    description: "New WordPress administrator or Linux root-equivalent user.",
+    recommendedSecurity: true,
+  },
+  "security.finding_resolved": {
+    label: "Security Finding Resolved",
+    description: "Previously open security issue verified fixed on rescan.",
+    recommendedSecurity: true,
+  },
+  "security.wpscan_key_warning": {
+    label: "WPScan API Key Expiry / Quota Alert",
+    description: "WPScan key is expiring soon, invalid, or out of quota.",
+    recommendedSecurity: true,
+  },
+  "config.drift_detected": {
+    label: "Project Environment Drift",
+    description: "Plugin versions or PHP settings drifted from baseline env.",
+  },
+};
 
 // ─── Pagination ───────────────────────────────────────────────────────────────
 
@@ -537,6 +760,32 @@ export const GdriveConfigResponseSchema = z.object({
   configured: z.boolean(),
 });
 export type GdriveConfigResponse = z.infer<typeof GdriveConfigResponseSchema>;
+
+export const SecurityFeedsConfigResponseSchema = z.object({
+  wpvulnEnabled: z.boolean(),
+  osvComposerEnabled: z.boolean(),
+  hasWpscanKey: z.boolean(),
+  wpscanKeySource: z.enum(["database", "env", "none"]),
+  wpscanKeyPreview: z.string().nullable(),
+  wpscanKeyExpiresAt: z.string().nullable(),
+  wpscanKeyDaysRemaining: z.number().int().nullable(),
+  wpscanStatus: z.enum([
+    "active",
+    "expiring_soon",
+    "expired",
+    "quota_exhausted",
+    "invalid",
+    "unconfigured",
+  ]),
+  wpscanPlan: z.string().nullable(),
+  wpscanRequestsRemaining: z.number().int().nullable(),
+  wpscanRequestsLimit: z.number().int().nullable(),
+  wpscanLastCheckedAt: z.string().nullable(),
+  wpscanLastError: z.string().nullable(),
+});
+export type SecurityFeedsConfigResponse = z.infer<
+  typeof SecurityFeedsConfigResponseSchema
+>;
 
 export interface WpOrgSearchResult {
   name: string;
